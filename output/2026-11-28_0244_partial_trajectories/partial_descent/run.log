@@ -1,0 +1,97 @@
+info [initial.default_mass] zero-fuel mass not given: OEW + 60 % of the maximum payload = 54540 kg (at initial.zero_fuel_mass)
+info [compile.predicted_speed] fix transitions sized from the predicted ground speed at each fix (at compile)
+info [profile.vnav] descending start: no climb, cruise at the initial level 24000 ft; TOD 76.7122 NM before the end (at profile)
+info [initial.planned_fuel] fuel not given: planned 2976 kg (burn to the end + 5 %, final reserve, gate-to-landing burn) (at initial.fuel)
+scenario: Partial: start mid-route, already descending at FL240, to the approach gate (friendly input)
+legs:
+  IF SYNA (LEG 0 SYNA)
+  TF SYNB (LEG 1 SYNB) spd AT OR BELOW 280 KT
+  TF SYNG (LEG 2 SYNG)
+baseline: FL240 M0.780, descent 280 kt, TOD 76.7 NM before gate, decel 30.0 NM before gate, config F1>F2>GEAR>F3>FULL
+status reached_gate, all constraints satisfied
+  ETA 2026-11-27T06:45:30.346Z (+2730.3 s), fuel 1548.5 kg, objective 1548.5
+  RK4 (event-aligned): 981 steps, 4080 RHS evaluations, 9 event localizations, 22.3 ms wall
+  model SYN-TWIN-1@0.1.0, weather scenario-column-weather/1
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+SYNB           828.1  2026-11-27T06:13:48.141Z     FL240    277.6   0.654    367.2     56879  0.00
+SYNG          2730.3  2026-11-27T06:45:30.346Z      2700    140.0   0.229    133.3     55967  4.00
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             14.69  kt           116.0  LEG 1 SYNB
+envelope.mmo                            0.0400  Mach         116.0  LEG 1 SYNB
+envelope.min_speed                       21.17  kt          2490.2  LEG 2 SYNG
+envelope.lift                            1.065  g           2482.2  LEG 2 SYNG
+envelope.buffet                          1.014  g           2122.4  LEG 2 SYNG
+envelope.buffet_reserve                  1.121  g            828.1  LEG 2 SYNG
+envelope.bank                            11.82  deg          816.0  LEG 2 SYNG
+envelope.bank_available                  12.38  deg          816.0  LEG 2 SYNG
+envelope.load                            0.931  g           2197.7  LEG 2 SYNG
+envelope.ceiling                       15800.0  ft             0.0  LEG 1 SYNB
+route.corridor                           0.770  NM             0.0  LEG 1 SYNB
+passage.LEG 1 SYNB                       0.999  NM           828.1  LEG 1 SYNB
+speed.LEG 1 SYNB                          2.40  kt           828.1  LEG 1 SYNB
+envelope.speed_limit                      4.17  kt          2045.5  LEG 2 SYNG
+envelope.vfe                              4.53  kt          2268.7  LEG 2 SYNG
+envelope.vlo_extend                      54.00  kt          2197.7  LEG 2 SYNG
+envelope.vle                             84.82  kt          2199.7  LEG 2 SYNG
+passage.LEG 2 SYNG                       1.000  NM          2730.3  LEG 2 SYNG
+gate.altitude                              0.0  ft          2730.3  LEG 2 SYNG
+gate.speed                               10.00  kt          2730.3  LEG 2 SYNG
+gate.flap                                0.000  detent      2730.3  LEG 2 SYNG
+gate.gear                                0.000  fraction    2730.3  LEG 2 SYNG
+gate.speedbrake                         -0.000  fraction    2730.3  LEG 2 SYNG
+fuel.reserve                              77.4  kg          2730.3  LEG 2 SYNG
+mass.landing                           10182.6  kg          2730.3  LEG 2 SYNG
+  wrote output/2026-11-28_0244_partial_trajectories/partial_descent\baseline.csv and .json
+outcome: verified_feasible - verified candidate: fuel 1405.43 kg, replayed objective 1405.39 (verified baseline 1548.6)
+rollouts 337, wall 17.70 s
+baseline: feasible (replay-verified), objective 1548.5
+accepted: FL240 M0.740, descent 280 kt, TOD 62.3 NM before gate, decel 3.0 NM before gate, config F1>F2>F3>GEAR>FULL
+replay: accepted (accepted), max crossing-time error 0.071 s, fuel error 0.04 kg, replay wall 419.9 ms
+candidates:
+  M0.74 seq 0                feasible   J=1405.4
+  M0.77 seq 0                feasible   J=1438.9
+  M0.8 seq 0                 feasible   J=1469.5
+  refine M0.755              feasible   J=1422.6
+  M0.74 seq 1                feasible   J=1405.4
+  M0.74 seq 2                feasible   J=1405.4
+  M0.74 seq 3                feasible   J=1405.4
+  verified by replay         feasible   J=1405.4
+status reached_gate, all constraints satisfied
+  ETA 2026-11-27T06:42:57.833Z (+2577.8 s), fuel 1405.4 kg, objective 1405.4
+  RK4 (event-aligned): 862 steps, 3596 RHS evaluations, 13 event localizations, 61.8 ms wall
+  model SYN-TWIN-1@0.1.0, weather scenario-column-weather/1
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+SYNB           860.4  2026-11-27T06:14:20.439Z     FL240    277.6   0.654    367.2     56900  0.00
+SYNG          2577.8  2026-11-27T06:42:57.833Z      2946    150.2   0.246    144.1     56111  4.00
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             33.15  kt            84.0  LEG 1 SYNB
+envelope.mmo                            0.0800  Mach          84.0  LEG 1 SYNB
+envelope.min_speed                        2.91  kt          2510.4  LEG 2 SYNG
+envelope.lift                            0.719  g           2511.2  LEG 2 SYNG
+envelope.buffet                          0.438  g           2510.4  LEG 2 SYNG
+envelope.buffet_reserve                  1.120  g            860.4  LEG 2 SYNG
+envelope.bank                            11.91  deg          876.4  LEG 2 SYNG
+envelope.bank_available                  12.46  deg          876.4  LEG 2 SYNG
+envelope.load                            0.958  g           2527.5  LEG 2 SYNG
+envelope.ceiling                       15800.0  ft             0.0  LEG 1 SYNB
+route.corridor                           0.770  NM             0.0  LEG 1 SYNB
+passage.LEG 1 SYNB                       0.997  NM           860.4  LEG 1 SYNB
+speed.LEG 1 SYNB                          2.40  kt           860.4  LEG 1 SYNB
+config.speedbrake_flap                   0.963  detent      2525.6  LEG 2 SYNG
+envelope.speed_limit                      0.32  kt          2152.1  LEG 2 SYNG
+envelope.vfe                              7.27  kt          2533.4  LEG 2 SYNG
+envelope.vlo_extend                      69.00  kt          2513.2  LEG 2 SYNG
+envelope.vle                            100.40  kt          2515.2  LEG 2 SYNG
+passage.LEG 2 SYNG                       1.000  NM          2577.8  LEG 2 SYNG
+gate.altitude                            246.2  ft          2577.8  LEG 2 SYNG
+gate.speed                                4.80  kt          2577.8  LEG 2 SYNG
+gate.flap                                0.000  detent      2577.8  LEG 2 SYNG
+gate.gear                                0.000  fraction    2577.8  LEG 2 SYNG
+gate.speedbrake                         -0.000  fraction    2577.8  LEG 2 SYNG
+fuel.reserve                             220.5  kg          2577.8  LEG 2 SYNG
+mass.landing                           10039.5  kg          2577.8  LEG 2 SYNG
+  wrote output/2026-11-28_0244_partial_trajectories/partial_descent\optimized.csv and .json
+
+real	0m17.936s
+user	0m0.000s
+sys	0m0.000s

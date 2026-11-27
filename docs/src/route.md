@@ -1,12 +1,21 @@
 # route
 
-- `compile_plan(plan, options)` supports IF/TF/RF:
+- `compile_plan(plan, options)` supports IF/TF/RF and holds (HM/HA/HF):
   - Fly-by: arcs sized from design ground speed and bank, crossing at the bisector.
   - Fly-over: overfly, turn, intercept geodesic, turn back. The intercept angle shrinks when the nominal one would overshoot.
-  - RF: radius-consistency and tangency checks.
-- Each transition is sized from its fix leg's `design_ground_speed` (default: `CompileOptions::design_ground_speed`). Enroute and terminal turns therefore get realistic radii on one route.
-- Explicit diagnostics: first unsupported leg, unresolved discontinuity, degenerate leg, transition fit, polar operation.
+  - RF: radial tolerance at both joins, published-radius agreement, a sweep check.
+  - Holds:
+    - the entry is a Dubins path from the arrival onto the outbound leg (LSL/RSR/LSR/RSL/RLR/LRL, each word verified by integration), so direct, teardrop and parallel entries all emerge;
+    - each lap is a racetrack with a `HoldPassage` crossing at the fix;
+    - ICAO holding speed by altitude (230/240/265 kt); radius from TAS + 30 kt;
+    - leg length from the leg time (60/90 s) or the leg distance;
+    - the exit is a fly-over on the inbound course.
+- Each transition is sized from its fix leg's `design_ground_speed` (default `CompileOptions::design_ground_speed`); the scenario loader fills these from predicted ground speeds.
+- Coincident IF joins merge restrictions (`merge_restrictions`). A joint-gap check runs at the end of compilation.
+- Explicit diagnostics: first unsupported leg, unresolved discontinuity, degenerate leg, transition fit, RF radius, hold fix, polar operation.
 - `CompiledRoute`:
-  - stations; segments (geodesic or geodesic-circle arc); crossings
+  - stations; segments (geodesic or geodesic-circle arc, with role and `speed_limit_ias`); crossings
   - `point_at`, `segment_at`
-  - `project` (segment hint plus station warm start)
+  - `project`: segment hint and station warm start, clamped at kinks
+  - `nearest`: global foot point over all segments, for a start or end anywhere on the route
+- `truncate_plan_at(route, point, ident)` ends the plan at the point's nearest route position. `truncate_plan_after(plan, leg)` ends it at a leg.

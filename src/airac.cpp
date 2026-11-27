@@ -107,29 +107,59 @@ ProcLeg parse_leg(LegType type, const std::vector<std::string_view>& f, int line
     ProcLeg leg;
     leg.type = type;
     leg.line = line;
+    auto problem = [&](const std::string& what) { leg.problems.push_back(what); };
+    // Field positions by layout (0 = leg type); records of supported types are
+    // validated strictly so a truncated record can never become an unrestricted leg.
+    std::size_t turn = 0, nav = 0, alt = 0, flyover = 0, course = 0, dist = 0, radius = 0, rnp = 0, min_fields = 0;
+    switch (type) {
+        case LegType::IF: nav = 4; alt = 7; rnp = 15; min_fields = 15; break;
+        case LegType::TF: case LegType::CF:
+            turn = 4; nav = 5; course = 8; dist = 9; alt = 10; flyover = 17; rnp = 18; min_fields = 18; break;
+        case LegType::DF: turn = 4; nav = 5; alt = 8; flyover = 15; rnp = 16; min_fields = 16; break;
+        case LegType::RF: turn = 4; nav = 5; radius = 7; alt = 8; rnp = 16; min_fields = 16; break;
+        case LegType::HM: case LegType::HA: case LegType::HF:
+            turn = 4; nav = 5; course = 8; dist = 9; alt = 10; rnp = 18; min_fields = 18; break;
+        default: break;
+    }
     if (has_fix_fields(type)) {
         leg.ident = str(f, 1);
         leg.position = latlon(f, 2);
+        if (min_fields && (leg.ident.empty() || !leg.position)) problem("missing fix identifier or position");
     }
-    // Field positions by layout (0 = leg type).
-    std::size_t turn = 0, nav = 0, alt = 0, flyover = 0;
-    switch (type) {
-        case LegType::IF: nav = 4; alt = 7; break;
-        case LegType::TF: case LegType::CF: turn = 4; nav = 5; alt = 10; flyover = 17; break;
-        case LegType::DF: turn = 4; nav = 5; alt = 8; flyover = 15; break;
-        case LegType::RF: turn = 4; nav = 5; alt = 8; break;
-        default: break;
+    if (min_fields && f.size() < min_fields) {
+        problem("expected at least " + std::to_string(min_fields) + " fields, found " + std::to_string(f.size()));
+        return leg;
     }
-    if (turn) leg.turn = turn_from(inum(f, turn));
+    auto number = [&](std::size_t i, const char* what) {
+        double v = 0;
+        if (!to_double(f[i], v)) problem(std::string("field ") + std::to_string(i) + " (" + what + ") is not a number");
+        return v;
+    };
+    auto code = [&](std::size_t i, const char* what, int max_code) {
+        const double v = number(i, what);
+        const int c = static_cast<int>(std::lround(v));
+        if (std::abs(v - c) > 1e-9 || c < 0 || c > max_code) {
+            problem(std::string("unknown ") + what + " code '" + std::string(f[i]) + "'");
+        }
+        return c;
+    };
+    if (turn) leg.turn = turn_from(code(turn, "turn direction", 2));
     if (nav) leg.navaid = str(f, nav);
+    if (course) leg.course_deg = number(course, "course");
+    if (dist) leg.distance_nm = number(dist, "distance");
+    if (radius) leg.arc_radius_nm = number(radius, "arc radius");
     if (alt) {
-        leg.altitude_code = inum(f, alt);
-        leg.altitude1_ft = num(f, alt + 1);
-        leg.altitude2_ft = num(f, alt + 2);
-        leg.speed_code = inum(f, alt + 3);
-        leg.speed_kt = num(f, alt + 4);
+        leg.altitude_code = code(alt, "altitude restriction", 4);
+        leg.altitude1_ft = number(alt + 1, "altitude 1");
+        leg.altitude2_ft = number(alt + 2, "altitude 2");
+        leg.speed_code = code(alt + 3, "speed restriction", 1);
+        leg.speed_kt = number(alt + 4, "speed");
     }
-    if (flyover) leg.fly_over = inum(f, flyover) == 1;
+    if (flyover) leg.fly_over = code(flyover, "fly-over flag", 1) == 1;
+    if (rnp && rnp < f.size()) {
+        double v = 0;
+        if (to_double(f[rnp], v) && v > 0) leg.rnp_nm = v;
+    }
     return leg;
 }
 
@@ -222,14 +252,36 @@ std::optional<Database> Database::load(const std::string& directory, Diagnostics
             split(line, f);
             if (f[0] == "A" && f.size() >= 2) {
                 db.airway_index_.emplace(std::string(f[1]), db.airways_.size());
-                db.airways_.push_back(Airway{std::string(f[1]), {}});
-            } else if (f[0] == "S" && f.size() >= 10 && !db.airways_.empty()) {
+                Airway a;
+                a.ident = std::string(f[1]);
+                a.declared_count = inum(f, 2);
+                db.airways_.push_back(std::move(a));
+            } else if (f[0] == "S" && !db.airways_.empty()) {
+                Airway& awy = db.airways_.back();
                 const auto a = latlon(f, 2);
                 const auto b = latlon(f, 5);
-                if (!a || !b) return;
-                db.airways_.back().segments.push_back({str(f, 1), *a, str(f, 4), *b, num(f, 9)});
+                if (f.size() < 10 || !a || !b || f[1].empty() || f[4].empty()) {
+                    awy.problems.push_back("malformed segment record");
+                    return;
+                }
+                awy.segments.push_back({str(f, 1), *a, str(f, 4), *b, num(f, 9)});
             }
         });
+        // A block is usable only if it is complete and its rows connect end to end.
+        for (Airway& a : db.airways_) {
+            if (static_cast<int>(a.segments.size()) != a.declared_count) {
+                a.problems.push_back("declares " + std::to_string(a.declared_count) + " segments, found " +
+                                     std::to_string(a.segments.size()));
+            }
+            for (std::size_t k = 1; k < a.segments.size(); ++k) {
+                const AirwaySegment& p = a.segments[k - 1];
+                const AirwaySegment& q = a.segments[k];
+                if (p.to != q.from || geo::inverse(p.to_position, q.from_position).distance > 50.0) {
+                    a.problems.push_back("rows " + std::to_string(k) + "-" + std::to_string(k + 1) + " do not connect (" +
+                                         p.to + " / " + q.from + ")");
+                }
+            }
+        }
     } else {
         diags.warning("airac.io", "cannot read ATS.txt", directory);
     }
@@ -302,16 +354,23 @@ AirportProcedures parse_procedures(std::string_view icao, std::string_view text,
             return;
         }
         const LegType type = parse_leg_type(kind);
+        const std::string where = std::string(icao) + ":" + std::to_string(number);
         if (type == LegType::Unknown) {
-            diags.warning("airac.record", "unknown record type '" + std::string(kind) + "'",
-                          std::string(icao) + ":" + std::to_string(number));
+            // Inside a block an unknown record could be a terminator we do not
+            // understand: the whole procedure becomes unusable rather than being
+            // silently connected across it.
+            if (current) current->problems.push_back("line " + std::to_string(number) + ": unknown record type '" +
+                                                     std::string(kind) + "'");
+            else diags.warning("airac.record", "unknown record type '" + std::string(kind) + "'", where);
             return;
         }
         if (!current) {
-            diags.warning("airac.record", "leg outside a procedure block", std::string(icao) + ":" + std::to_string(number));
+            diags.warning("airac.record", "leg outside a procedure block", where);
             return;
         }
-        current->legs.push_back(parse_leg(type, f, number));
+        ProcLeg leg = parse_leg(type, f, number);
+        for (const std::string& p : leg.problems) current->problems.push_back("line " + std::to_string(number) + ": " + p);
+        current->legs.push_back(std::move(leg));
     });
     return ap;
 }
@@ -329,45 +388,74 @@ std::optional<AirportProcedures> Database::load_procedures(std::string_view icao
 // ---------------------------------------------------------------------------
 // Flight-plan builder
 
-AltitudeWindow altitude_window_from_code(int code, double alt1_ft, double alt2_ft, double transition_altitude_ft,
-                                         double qnh, Diagnostics& diags, const std::string& where) {
-    AltitudeWindow w;
-    const double basis_ft = code == 4 ? alt2_ft : alt1_ft;
-    const bool flight_level = basis_ft >= transition_altitude_ft;
-    w.datum = flight_level ? AltitudeDatum::PressureAltitude : AltitudeDatum::Qnh;
-    w.altimeter_setting = flight_level ? phys::p0 : qnh;
+std::vector<AltitudeWindow> altitude_windows_from_code(int code, double alt1_ft, double alt2_ft,
+                                                       double transition_altitude_ft, double qnh, Diagnostics& diags,
+                                                       const std::string& where) {
+    // Each bound takes the datum of its own value: a flight level at or above
+    // the transition altitude, a QNH altitude below it.
+    auto make = [&](double ft) {
+        AltitudeWindow w;
+        const bool fl = ft >= transition_altitude_ft;
+        w.datum = fl ? AltitudeDatum::PressureAltitude : AltitudeDatum::Qnh;
+        w.altimeter_setting = fl ? phys::p0 : qnh;
+        return w;
+    };
     auto label = [&](double ft) {
-        if (flight_level) {
+        if (ft >= transition_altitude_ft) {
             std::ostringstream os;
             os << "FL" << static_cast<long>(std::lround(ft / 100.0));
             return os.str();
         }
         return fmt_ft(ft);
     };
+    std::vector<AltitudeWindow> out;
     switch (code) {
-        case 1:  // at (published as a single value; flown within +/-100 ft modelling tolerance)
+        case 0: break;
+        case 1: {  // at (published as a single value; flown within +/-100 ft modelling tolerance)
+            AltitudeWindow w = make(alt1_ft);
             w.lower = (alt1_ft - 100.0) * units::ft;
             w.upper = (alt1_ft + 100.0) * units::ft;
             w.published = "at " + label(alt1_ft) + " (+/-100 ft tolerance)";
+            out.push_back(w);
             break;
-        case 2:
+        }
+        case 2: {
+            AltitudeWindow w = make(alt1_ft);
             w.lower = alt1_ft * units::ft;
             w.published = "at or above " + label(alt1_ft);
+            out.push_back(w);
             break;
-        case 3:
+        }
+        case 3: {
+            AltitudeWindow w = make(alt1_ft);
             w.upper = alt1_ft * units::ft;
             w.published = "at or below " + label(alt1_ft);
+            out.push_back(w);
             break;
-        case 4:
-            w.upper = alt1_ft * units::ft;
-            w.lower = alt2_ft * units::ft;
-            w.published = "between " + label(alt2_ft) + " and " + label(alt1_ft);
+        }
+        case 4: {
+            const std::string text = "between " + label(alt2_ft) + " and " + label(alt1_ft);
+            AltitudeWindow lo = make(alt2_ft), hi = make(alt1_ft);
+            if (lo.datum == hi.datum) {
+                lo.lower = alt2_ft * units::ft;
+                lo.upper = alt1_ft * units::ft;
+                lo.published = text;
+                out.push_back(lo);
+            } else {  // bounds straddle the transition altitude: one check per datum
+                lo.lower = alt2_ft * units::ft;
+                lo.published = text + " (lower bound, QNH)";
+                hi.upper = alt1_ft * units::ft;
+                hi.published = text + " (upper bound, FL)";
+                out.push_back(lo);
+                out.push_back(hi);
+            }
             break;
+        }
         default:
-            diags.warning("airac.altitude_code", "unknown altitude restriction code " + std::to_string(code), where);
+            diags.error("airac.altitude_code", "unknown altitude restriction code " + std::to_string(code), where);
             break;
     }
-    return w;
+    return out;
 }
 
 namespace {
@@ -408,10 +496,15 @@ struct Builder {
     bool expand_airway(const std::string& awy, const std::string& target) {
         const geo::LatLon here = last_position();
         const std::string from = last_ident();
+        std::string blocked;
         for (const Airway* a : db.airways(awy)) {
             const auto& s = a->segments;
             const auto n = static_cast<long>(s.size());
             auto near_here = [&](geo::LatLon p) { return geo::inverse(p, here).distance < 5000.0; };
+            if (!a->problems.empty()) {  // incomplete or disconnected block: never used
+                blocked = a->problems.front();
+                continue;
+            }
             long i0 = -1, j1 = -1;
             for (long i = 0; i < n; ++i) {
                 if (s[static_cast<std::size_t>(i)].from == from && near_here(s[static_cast<std::size_t>(i)].from_position)) i0 = i;
@@ -429,7 +522,8 @@ struct Builder {
                     return true;
                 }
             }
-            // Reverse direction along the airway.
+            // Reverse direction: blocks are published per direction, so only on request.
+            if (!req.allow_airway_reversal) continue;
             i0 = -1;
             for (long i = 0; i < n; ++i) {
                 if (s[static_cast<std::size_t>(i)].to == from && near_here(s[static_cast<std::size_t>(i)].to_position)) i0 = i;
@@ -448,7 +542,9 @@ struct Builder {
                 }
             }
         }
-        diags.error("airac.airway", "airway " + awy + " does not connect " + from + " to " + target, awy);
+        std::string msg = "airway " + awy + " does not connect " + from + " to " + target + " in its published direction";
+        if (!blocked.empty()) msg += " (a matching block is unusable: " + blocked + ")";
+        diags.error("airac.airway", msg, awy);
         return false;
     }
 
@@ -503,7 +599,13 @@ struct Builder {
         return true;
     }
 
-    void append_procedure(const AirportProcedures& ap, const Procedure& p, const std::string& label, double rnp_nm) {
+    bool append_procedure(const AirportProcedures& ap, const Procedure& p, const std::string& label, double rnp_nm) {
+        if (!p.problems.empty()) {
+            std::string msg = label + " cannot be used: " + p.problems.front();
+            if (p.problems.size() > 1) msg += " (and " + std::to_string(p.problems.size() - 1) + " more)";
+            diags.error("airac.procedure_invalid", msg, label);
+            return false;
+        }
         int index = 0;
         for (const ProcLeg& pl : p.legs) {
             ++index;
@@ -514,38 +616,49 @@ struct Builder {
             leg.source = label;
             leg.fly_over = pl.fly_over;
             leg.turn = pl.turn;
-            leg.corridor_half_width = rnp_nm * units::nm;
+            // The record's own RNP, when present, defines the containment half-width.
+            leg.corridor_half_width = (pl.rnp_nm > 0 ? pl.rnp_nm : rnp_nm) * units::nm;
             leg.design_ground_speed = procedure_design_speed(pl);
             if (pl.position) leg.fix = *pl.position;
             if (pl.type == LegType::RF) {
                 leg.arc_center_ident = pl.navaid;
+                if (pl.arc_radius_nm > 0) leg.arc_radius = pl.arc_radius_nm * units::nm;
                 if (const auto it = ap.terminal_points.find(pl.navaid); it != ap.terminal_points.end()) {
                     leg.arc_center = it->second;
                 } else if (const Fix* c = db.nearest_fix(pl.navaid, leg.fix)) {
                     if (geo::inverse(c->position, leg.fix).distance < 50 * units::nm) leg.arc_center = c->position;
                 }
             }
-            if (pl.altitude_code != 0) {
-                leg.altitude = altitude_window_from_code(pl.altitude_code, pl.altitude1_ft, pl.altitude2_ft,
-                                                         req.transition_altitude_ft, req.qnh, diags, leg.id);
+            for (const AltitudeWindow& w :
+                 altitude_windows_from_code(pl.altitude_code, pl.altitude1_ft, pl.altitude2_ft,
+                                            req.transition_altitude_ft, req.qnh, diags, leg.id)) {
+                if (!add_altitude_window(leg, w, diags)) return false;
             }
             if (pl.speed_code == 1) {
                 SpeedWindow sw;
                 sw.upper = pl.speed_kt * units::kt;
                 sw.basis = airdata::SpeedBasis::IAS;
                 sw.published = "at or below " + std::to_string(static_cast<int>(pl.speed_kt)) + " kt IAS";
-                leg.speed = sw;
-            } else if (pl.speed_code != 0) {
-                diags.warning("airac.speed_code", "unknown speed restriction code " + std::to_string(pl.speed_code),
+                if (!add_speed_window(leg, sw, diags)) return false;
+            }
+            if (pl.type == LegType::HM || pl.type == LegType::HA || pl.type == LegType::HF) {
+                HoldSpec h;
+                h.inbound_course_deg = pl.course_deg;
+                h.turn = pl.turn == TurnDirection::None ? TurnDirection::Right : pl.turn;
+                if (pl.distance_nm > 0) h.leg_distance = pl.distance_nm * units::nm;
+                h.exit = pl.type == LegType::HA ? HoldSpec::Exit::Altitude : HoldSpec::Exit::Laps;
+                h.laps = pl.type == LegType::HM ? std::max(1, req.hold_laps) : 1;
+                leg.hold = h;
+                diags.warning("airac.magnetic_course",
+                              "hold inbound course " + std::to_string(pl.course_deg) +
+                                  " deg is magnetic in the source and is used as true (no variation model)",
                               leg.id);
             }
-            // Join: a procedure starting with IF at the current fix continues the plan.
+            // Join: a procedure starting with IF at the current fix continues the
+            // plan; every restriction of both is kept (intersected or checked separately).
             if (!plan.legs.empty() && leg.type == LegType::IF && pl.position &&
                 geo::inverse(*pl.position, last_position()).distance < 20.0) {
-                PlanLeg& prev = plan.legs.back();
-                if (!prev.altitude) prev.altitude = leg.altitude;
-                if (!prev.speed) prev.speed = leg.speed;
-                if (!prev.design_ground_speed) prev.design_ground_speed = leg.design_ground_speed;
+                if (!merge_restrictions(plan.legs.back(), leg, diags)) return false;
                 continue;
             }
             if (!plan.legs.empty() && leg.type == LegType::IF && pl.position) {
@@ -556,6 +669,7 @@ struct Builder {
             if (plan.legs.empty()) leg.type = LegType::IF;
             plan.legs.push_back(std::move(leg));
         }
+        return true;
     }
 
     bool procedures() {
@@ -587,34 +701,55 @@ struct Builder {
                 return false;
             }
             for (const Procedure* p : parts) {
-                append_procedure(*ap, *p, "STAR " + req.star + "[" + p->qualifier + "]", req.rnp_terminal_nm);
+                if (!append_procedure(*ap, *p, "STAR " + req.star + "[" + p->qualifier + "]", req.rnp_terminal_nm)) {
+                    return false;
+                }
             }
         }
         if (!req.approach.empty()) {
-            if (!req.approach_transition.empty()) {
-                const Procedure* t = nullptr;
+            // Exactly one record must match name, runway (when requested) and transition.
+            auto pick = [&](ProcKind kind, const std::string& transition, const char* what) -> const Procedure* {
+                std::vector<const Procedure*> found;
                 for (const auto& p : ap->procedures) {
-                    if (p.kind == ProcKind::ApproachTransition && p.name == req.approach &&
-                        p.transition == req.approach_transition) {
-                        t = &p;
-                    }
+                    if (p.kind != kind || p.name != req.approach) continue;
+                    if (!req.runway.empty() && !runway_matches(p.qualifier, req.runway)) continue;
+                    if (kind == ProcKind::ApproachTransition && p.transition != transition) continue;
+                    found.push_back(&p);
                 }
-                if (!t) {
-                    diags.error("airac.approach", "approach " + req.approach + " has no transition " +
-                                                      req.approach_transition, req.approach);
-                    return false;
+                if (found.empty()) {
+                    diags.error("airac.approach", std::string(what) + " for " + req.approach +
+                                                      (transition.empty() ? "" : "." + transition) + " runway " +
+                                                      req.runway + " not found",
+                                req.approach);
+                    return nullptr;
                 }
-                append_procedure(*ap, *t, "APPTR " + req.approach + "." + req.approach_transition, req.rnp_terminal_nm);
+                if (found.size() > 1) {
+                    diags.error("airac.approach", std::string(what) + " for " + req.approach + " is ambiguous (" +
+                                                      std::to_string(found.size()) + " records); specify the runway",
+                                req.approach);
+                    return nullptr;
+                }
+                return found.front();
+            };
+            const Procedure* t = nullptr;
+            if (!req.approach_transition.empty()) {
+                t = pick(ProcKind::ApproachTransition, req.approach_transition, "approach transition");
+                if (!t) return false;
             }
-            const Procedure* fin = nullptr;
-            for (const auto& p : ap->procedures) {
-                if (p.kind == ProcKind::Final && p.name == req.approach) fin = &p;
-            }
-            if (!fin) {
-                diags.error("airac.approach", "final approach " + req.approach + " not found", req.approach);
+            const Procedure* fin = pick(ProcKind::Final, "", "final approach");
+            if (!fin) return false;
+            if (t && !t->legs.empty() && !fin->legs.empty() && t->legs.back().ident != fin->legs.front().ident) {
+                diags.error("airac.approach", "approach transition " + req.approach_transition + " ends at " +
+                                                  t->legs.back().ident + " but the final starts at " +
+                                                  fin->legs.front().ident,
+                            req.approach);
                 return false;
             }
-            append_procedure(*ap, *fin, "FINAL " + req.approach, req.rnp_approach_nm);
+            if (t && !append_procedure(*ap, *t, "APPTR " + req.approach + "." + req.approach_transition,
+                                       req.rnp_terminal_nm)) {
+                return false;
+            }
+            if (!append_procedure(*ap, *fin, "FINAL " + req.approach, req.rnp_approach_nm)) return false;
         }
         return true;
     }

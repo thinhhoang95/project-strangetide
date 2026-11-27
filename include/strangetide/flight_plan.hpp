@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "strangetide/airdata.hpp"
+#include "strangetide/diagnostics.hpp"
 #include "strangetide/geodesy.hpp"
 #include "strangetide/units.hpp"
 
@@ -60,6 +61,26 @@ struct TimeWindow {
     [[nodiscard]] bool has_latest() const { return latest < 1e100; }
 };
 
+// A holding pattern at the leg's fix (path terminators HM, HA, HF), flown like an
+// FMS hold: entry from the arrival direction, racetrack of `turn` circuits with
+// 180-degree turns, inbound course to the fix, exit at a fix passage.
+struct HoldSpec {
+    enum class Exit {
+        Laps,      // manual termination after `laps` circuits (HM); HF is one circuit
+        Time,      // leave at the first fix passage at or after `exit_time` (expected further clearance)
+        Altitude,  // HA: leave at the first fix passage with the leg's altitude restriction met
+    };
+    double inbound_course_deg = 0;       // true course to the fix
+    TurnDirection turn = TurnDirection::Right;
+    std::optional<double> leg_distance;  // m (RNAV holds)
+    std::optional<double> leg_time;      // s, outbound leg time (default 60 s <= 14,000 ft, 90 s above)
+    Exit exit = Exit::Laps;
+    int laps = 1;
+    double exit_time = 0;                // s elapsed from the epoch (Exit::Time)
+    int max_laps = 8;                    // circuits compiled for open-ended exits
+    std::optional<double> speed_limit;   // IAS m/s; default: ICAO maximum holding speed at the hold altitude
+};
+
 struct PlanLeg {
     std::string id;  // stable source id carried into every result
     LegType type = LegType::TF;
@@ -72,6 +93,12 @@ struct PlanLeg {
     std::optional<AltitudeWindow> altitude;
     std::optional<SpeedWindow> speed;
     std::optional<TimeWindow> rta;
+    // Further restrictions at the same crossing that could not be intersected with
+    // the primary one (different datum/basis), e.g. from a procedure join.
+    std::vector<AltitudeWindow> extra_altitudes;
+    std::vector<SpeedWindow> extra_speeds;
+    std::optional<double> arc_radius;       // RF: published radius (m), when the source gives one
+    std::optional<HoldSpec> hold;           // HM/HA/HF: holding at this leg's fix (= the previous fix)
     double corridor_half_width = 1852.0;  // m (RNP 1 default)
     std::optional<double> design_ground_speed;  // m/s: sizes the transition at this leg's fix (default: compile option)
     std::string source;                   // "airway W1", "STAR BAOM1S", "user", ...
@@ -81,5 +108,17 @@ struct FlightPlan {
     std::string id;
     std::vector<PlanLeg> legs;  // legs[0] is the initial fix (IF)
 };
+
+// Every altitude / speed window that applies at the leg's crossing (primary first).
+std::vector<const AltitudeWindow*> altitude_windows(const PlanLeg& leg);
+std::vector<const SpeedWindow*> speed_windows(const PlanLeg& leg);
+
+// Add a restriction to a leg: intersected with an existing window of the same
+// datum (and setting) or basis, otherwise kept as a separate check. An empty
+// intersection is a contradiction: returns false and reports it.
+bool add_altitude_window(PlanLeg& leg, const AltitudeWindow& w, Diagnostics& diags);
+bool add_speed_window(PlanLeg& leg, const SpeedWindow& w, Diagnostics& diags);
+// Merge every restriction of `from` (the same fix) into `into`.
+bool merge_restrictions(PlanLeg& into, const PlanLeg& from, Diagnostics& diags);
 
 }  // namespace strangetide

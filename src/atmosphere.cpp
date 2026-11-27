@@ -82,12 +82,14 @@ double pressure_altitude(double p) {
     return kBaseH[i] + Tb / L * ratio;
 }
 
-double baro_altitude(double p, double altimeter_setting) {
-    return pressure_altitude(p) - pressure_altitude(altimeter_setting);
-}
+// An altimeter set to p_set reads the standard-atmosphere altitude of an
+// atmosphere whose zero-altitude pressure is p_set: H such that
+// p = p_set (T(H)/T0)^(-g0/(R L)), i.e. H = Hp(p * p0 / p_set). This is exact
+// for the standard lapse; it is not a constant offset from pressure altitude.
+double baro_altitude(double p, double altimeter_setting) { return pressure_altitude(p * phys::p0 / altimeter_setting); }
 
 double pressure_at_baro_altitude(double h, double altimeter_setting) {
-    return isa_pressure(h + pressure_altitude(altimeter_setting));
+    return isa_pressure(h) * altimeter_setting / phys::p0;
 }
 
 Ambient ambient_from_pT(double p, double T) {

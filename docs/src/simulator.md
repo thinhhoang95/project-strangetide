@@ -2,19 +2,41 @@
 
 - `simulate(problem, profile, settings)`: RK4 (event-aligned) or adaptive Dormand-Prince 5(4).
 - Events:
-  - scheduled: actuator detent and stop arrivals at exact times
-  - state: route crossings, TOD, deceleration onset, climb and descent captures, configuration speed gates, fuel exhaustion, placard guards
-  - localized by Illinois root finding on re-integrated sub-steps and fired in a fixed priority
-- Configuration sequencing: speed permissions, spoiler-before-flap delay, gear.
-- Speed persistence: crossing a procedure maximum speed keeps it active, with a `procedure.speed_persistence` margin.
+  - scheduled: actuator detent and stop arrivals, at exact times;
+  - state: route crossings, TOD, deceleration onset, climb and descent captures, configuration speed gates, drag required/released, fuel exhaustion, placard guards;
+  - each is localized by Illinois root finding on re-integrated sub-steps.
+- Fired events are re-validated in priority order. `settle()` processes everything that becomes active at the same instant until the state is stable, both at t = 0 and after every event. The state before an event is recorded, so both sides of a boundary are sampled.
+- Configuration sequencing:
+  - one basis-aware `permission_margin` for both guard localization and execution;
+  - a flap waits only while the speedbrake is physically retracting; an extension that has not moved is cancelled, and the flap step is re-evaluated after retraction;
+  - gear.
+- Speed persistence: a procedure maximum speed stays in force after its fix, one cap per speed basis, each with its own `procedure.speed_persistence.<leg>` margin.
+- Start anywhere: the start is located with `CompiledRoute::nearest`, and crossings behind it are logged as not evaluated. The initial mode:
+  - descent, if the start is past the TOD (logged "top of descent (at or before the start)");
+  - climb, if below the cruise level;
+  - otherwise cruise.
+- Climb constraints: before the TOD, the most restrictive "at or below" window ahead caps the climb (`ClimbCapture` levels there). The climb resumes once its fix is passed; "at or below" windows after the TOD are descent constraints.
+- Holds:
+  - HM/HF and timed holds are flown level at the entry altitude. A TOD inside the hold waits for the exit, and the profile resumes there.
+  - An HA hold climbs or descends in the pattern: a descent stops at the top of its window, and the hold exits at the first passage within it.
+  - Each lap logs its passage. Margins: `hold.exit_time` and `procedure.hold_speed`.
 - Drag management ("DRAG REQUIRED"):
-  - `DragRequired` / `DragReleased` events compare two gradients. The first is the gradient needed to meet the next "at or below" restriction, including clean-configuration deceleration energy. The second is the clean idle gradient.
-  - The band is 1.10x on, 0.95x off. The speedbrake also releases at level-off and for a conflicting flap selection.
-- `InitialState::vertical_speed` defines the initial flight-path angle.
+  - demand is the maximum, over every upper window through the gate, of the gradient needed (including clean deceleration energy) relative to the clean idle gradient;
+  - on at 1.10x, off at 0.95x;
+  - also released at level-off and by a conflicting flap selection.
+- Crossings record where they happened (`lat_deg`, `lon_deg`) and `miss_distance`: from the fix for passages and gates, cross-track for fly-by bisectors. A `passage.<leg>` margin checks it against the leg corridor or `GateSpec::passage_tolerance`.
+- Run status: `reached_gate`, `fuel_exhausted`, `time_limit`, `no_progress`, `invalid_initial_state`, `integration_failure`.
+  - Adaptive steps below 1e-4 s, or with a non-finite error estimate, stop the run with `integration.step`; a rejected state is never committed.
+  - `SimSettings::max_wall_time` stops a run at a wall-clock deadline (`time_limit`).
+- Initial state: `InitialState::vertical_speed` defines the flight-path angle; trim uses `required_load_factor(ctx, 0)`.
 - Signed margins, each in its own unit and basis:
-  - envelope: VMO/MMO/VFE/VLE/VLO, minimum speed, lift, buffet, buffet reserve, bank, load, ceiling, speed limit
-  - corridor and speedbrake/flap overlap
-  - leg altitude, speed and RTA; gate
-  - fuel reserve and landing mass
-- `replay`: independent integrator plus interior extremum search, with acceptance tolerances.
-- `make_initial_state`: explicit diagnostics for impossible initial states. `format_utc` / `parse_utc`.
+  - envelope: VMO/MMO/VFE/VLE/VLO, minimum speed, lift, buffet (with spoiler lift loss), buffet reserve, bank, load, ceiling, speed limit;
+  - corridor, passage, and speedbrake/flap overlap;
+  - every leg altitude / speed window, RTA; gate;
+  - fuel reserve and landing mass.
+- `replay(problem, profile, candidate, tol, &rollout)`:
+  - uses the same behaviour settings as the rollout, only the numerics change (Dormand-Prince, `rel_tol`, `max_step`, quarter-step interior search with parabolic extrema);
+  - compares crossing identities one to one, in order;
+  - reports `resolution` and a `verification_note` (a sampled check, not an interval bound).
+- `make_initial_state`: explicit diagnostics for impossible initial states.
+- `format_utc` / `parse_utc`.

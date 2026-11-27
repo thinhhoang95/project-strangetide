@@ -251,3 +251,64 @@ TEST_CASE("Buffet-infeasible wings-level state is reported", "[dynamics][guidanc
     CHECK(go.wings_level_infeasible);
     CHECK(go.bank_limit == 0.0);
 }
+
+TEST_CASE("Linear wind field derivatives match finite differences away from the reference and across the dateline",
+          "[weather]") {
+    // Review 1: the analytic derivative was inconsistent with the sampled wind
+    // away from the reference point.
+    ColumnWeather wx(atmosphere::AtmosphereColumn(), std::vector<WindLayer>{{0, 0, 0}}, 0.0);
+    const Mat3 G = {Vec3{1e-3, -2e-3, 4e-3}, Vec3{3e-3, 5e-4, -1e-3}, Vec3{-2e-4, 1e-4, 0.0}};
+    const Vec3 rate = {0.02, -0.01, 0.005};
+    wx.set_linear_field({10.0, 179.8}, 100.0, G, rate);
+    for (const geo::LatLon at : {geo::LatLon{10.0, 179.8}, geo::LatLon{10.6, -179.5}, geo::LatLon{9.3, 179.1}}) {
+        const double h = 3000.0, t = 250.0;
+        WeatherSample s0;
+        wx.sample(t, at.lat_deg * units::deg, at.lon_deg * units::deg, h, s0);
+        auto wind_at = [&](geo::LatLon p, double hh, double tt) {
+            WeatherSample s;
+            wx.sample(tt, p.lat_deg * units::deg, p.lon_deg * units::deg, hh, s);
+            return s.wind;
+        };
+        // The model's gradient is that of the Earth-fixed wind vector (the
+        // dynamics' transport term rotates the full ground velocity, wind
+        // included), so a displaced sample is re-expressed in the ENU frame at
+        // `at` before differencing.
+        auto enu = [](geo::LatLon p) {
+            const double f = p.lat_deg * units::deg, l = p.lon_deg * units::deg;
+            return Mat3{Vec3{-std::sin(l), std::cos(l), 0.0},
+                        Vec3{-std::sin(f) * std::cos(l), -std::sin(f) * std::sin(l), std::cos(f)},
+                        Vec3{std::cos(f) * std::cos(l), std::cos(f) * std::sin(l), std::sin(f)}};
+        };
+        auto in_frame_at = [&](geo::LatLon p) {
+            const Mat3 rp = enu(p), ra = enu(at);
+            const Vec3 w = wind_at(p, h, t);
+            Vec3 ecef{}, out{};
+            for (std::size_t k = 0; k < 3; ++k) {
+                for (std::size_t i = 0; i < 3; ++i) ecef[k] += rp[i][k] * w[i];
+            }
+            for (std::size_t i = 0; i < 3; ++i) {
+                for (std::size_t k = 0; k < 3; ++k) out[i] += ra[i][k] * ecef[k];
+            }
+            return out;
+        };
+        const double d = 5.0;
+        INFO("at " << at.lat_deg << ", " << at.lon_deg);
+        // East, north and up columns of dW/dx in the local ENU frame, and dW/dt.
+        const Vec3 we1 = in_frame_at(geo::direct(at, 90.0, d).point);
+        const Vec3 we0 = in_frame_at(geo::direct(at, 270.0, d).point);
+        const Vec3 wn1 = in_frame_at(geo::direct(at, 0.0, d).point);
+        const Vec3 wn0 = in_frame_at(geo::direct(at, 180.0, d).point);
+        const Vec3 wu1 = wind_at(at, h + d, t), wu0 = wind_at(at, h - d, t);
+        const Vec3 wt1 = wind_at(at, h, t + 1.0), wt0 = wind_at(at, h, t - 1.0);
+        // A surface displacement d is d (R + h) / R long at height h.
+        const double lat = at.lat_deg * units::deg;
+        const double de = d * (geo::normal_radius(lat) + h) / geo::normal_radius(lat);
+        const double dn = d * (geo::meridian_radius(lat) + h) / geo::meridian_radius(lat);
+        for (std::size_t i = 0; i < 3; ++i) {
+            CHECK_THAT(s0.dwind_dx[i][0], WithinAbs((we1[i] - we0[i]) / (2 * de), 2e-8));
+            CHECK_THAT(s0.dwind_dx[i][1], WithinAbs((wn1[i] - wn0[i]) / (2 * dn), 2e-8));
+            CHECK_THAT(s0.dwind_dx[i][2], WithinAbs((wu1[i] - wu0[i]) / (2 * d), 2e-7));
+            CHECK_THAT(s0.dwind_dt[i], WithinAbs((wt1[i] - wt0[i]) / 2.0, 1e-9));
+        }
+    }
+}

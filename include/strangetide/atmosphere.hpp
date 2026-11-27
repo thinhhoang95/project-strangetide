@@ -32,7 +32,8 @@ double isa_pressure(double H);
 // Inverse of isa_pressure: geopotential pressure altitude (m) for pressure p (Pa).
 double pressure_altitude(double p);
 
-// Altimeter reading (m) for ambient pressure p with altimeter setting p_set.
+// Altimeter reading (m) for ambient pressure p with altimeter setting p_set:
+// the standard-lapse altitude above the p_set surface, Hp(p * p0 / p_set).
 // With p_set = 101325 Pa this is the pressure altitude.
 double baro_altitude(double p, double altimeter_setting);
 

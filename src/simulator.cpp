@@ -20,6 +20,7 @@ std::string_view to_string(RunStatus status) {
         case RunStatus::TimeLimit: return "time_limit";
         case RunStatus::NoProgress: return "no_progress";
         case RunStatus::InvalidInitialState: return "invalid_initial_state";
+        case RunStatus::IntegrationFailure: return "integration_failure";
     }
     return "?";
 }
@@ -236,7 +237,7 @@ std::optional<StateVector> make_initial_state(const Problem& P, Diagnostics& dia
     if (in.heading_deg) {
         x[kPsi] = *in.heading_deg * units::deg;
     } else {
-        const PathProjection proj = P.route.project(in.position, 0);
+        const PathProjection proj = P.route.nearest(in.position);
         const double chi = proj.azimuth;
         const double w_right = s.wind[0] * std::cos(chi) - s.wind[1] * std::sin(chi);
         x[kPsi] = chi - std::asin(std::clamp(w_right / tas, -0.9, 0.9));
@@ -251,7 +252,8 @@ std::optional<StateVector> make_initial_state(const Problem& P, Diagnostics& dia
     // Trim thrust and envelope checks at the initial state.
     StageContext ctx;
     prepare_stage(0.0, x, P.epoch_unix, ac, *P.weather, P.model, ctx);
-    const double n = std::cos(x[kGamma]) / std::cos(in.bank);
+    // The same load balance as the dynamics (wind and frame terms included).
+    const double n = required_load_factor(ctx, 0.0);
     if (ctx.n_stall < n) fail("initial.lift", "available lift cannot sustain the initial load factor (below stall speed)");
     const double drag = aero_forces(ctx, ac, n).drag;
     const double trim = drag + ctx.mass * ctx.g * std::sin(ctx.gamma) + ctx.mass * (ctx.a_wind_v - ctx.frame_v);
@@ -310,9 +312,10 @@ struct Discrete {
     Motion flap, spoiler, gear;
     bool flap_waiting_for_speedbrake = false;
     bool drag_management = false;  // speedbrake extended by descent drag management
+    bool climb_ceiling_hold = false;  // level at an "at or below" restriction during the climb
+    bool holding_level = false;       // in an HM/HF/timed hold: level at the entry altitude
     double flap_pending_target = 0;
     std::vector<bool> guard_violated;
-    int persistent_speed_leg = -1;  // leg whose restriction set the persisting limit
 };
 
 struct Point {
@@ -383,8 +386,19 @@ public:
         gate_station_ = gc ? gc->station : route_.length();
         for (const RouteCrossing& c : route_.crossings()) {
             const PlanLeg& leg = legs[static_cast<std::size_t>(c.leg_index)];
-            if (leg.speed) speed_constraints_.push_back({c.station, *leg.speed});
+            for (const SpeedWindow* w : speed_windows(leg)) speed_constraints_.push_back({c.station, *w});
             if (c.leg_index == gate_leg_ && P_.gate.speed) speed_constraints_.push_back({c.station, *P_.gate.speed});
+        }
+        // Segment speed limits (holds) are planned like a restriction at their first segment.
+        const auto& segs = route_.segments();
+        for (std::size_t i = 0; i < segs.size(); ++i) {
+            if (segs[i].speed_limit_ias < 1e100 && (i == 0 || segs[i - 1].speed_limit_ias >= 1e100)) {
+                SpeedWindow w;
+                w.upper = segs[i].speed_limit_ias;
+                w.basis = airdata::SpeedBasis::IAS;
+                w.published = "maximum holding speed";
+                speed_constraints_.push_back({segs[i].s_start, w});
+            }
         }
         std::stable_sort(speed_constraints_.begin(), speed_constraints_.end(),
                          [](const auto& a, const auto& b) { return a.station < b.station; });
@@ -417,6 +431,7 @@ private:
     double last_sample_t_ = -kInf;
     double progress_t_ = 0, progress_s_ = -kInf;
     double h_adaptive_ = 2.0;
+    std::vector<MarginSample> scratch_margins_;  // reused per step
 
     // --- evaluation ---
     void evaluate(Point& pt) const {
@@ -639,11 +654,15 @@ private:
             add(out, "envelope.speed_limit", "procedure", "kt", (prof_.speed_limit_ias - air.ias) / kKt, leg);
         }
         const RouteSegment& seg = route_.segments()[static_cast<std::size_t>(f.pt.proj.segment)];
-        if (d_.g.persistent_speed_limit < 1e100) {
-            const bool mach = d_.g.persistent_speed_basis == airdata::SpeedBasis::Mach;
-            const double v = airdata::speed_in_basis(air, d_.g.persistent_speed_basis);
-            add(out, "procedure.speed_persistence", "speed", mach ? "Mach" : "kt",
-                (d_.g.persistent_speed_limit - v) / (mach ? 1.0 : kKt), d_.persistent_speed_leg);
+        const double seg_limit = seg.speed_limit_ias;
+        if (seg_limit < 1e100) {
+            add(out, "procedure.hold_speed", "speed", "kt", (seg_limit - air.ias) / kKt, leg);
+        }
+        for (const GuidanceState::SpeedCap& cap : d_.g.persistent_caps) {
+            const bool mach = cap.basis == airdata::SpeedBasis::Mach;
+            const double v = airdata::speed_in_basis(air, cap.basis);
+            out.push_back({"procedure.speed_persistence." + leg_id(cap.leg_index), "speed", mach ? "Mach" : "kt",
+                           (cap.value - v) / (mach ? 1.0 : kKt), tolerance_for(mach ? "Mach" : "kt"), cap.leg_index});
         }
         add(out, "route.corridor", "route", "NM",
             (seg.corridor_half_width - std::abs(f.pt.proj.cross_track)) / units::nm, leg);
@@ -691,13 +710,65 @@ private:
         };
         for (std::size_t j = d_.next_crossing; j < cr.size(); ++j) {
             const PlanLeg& leg = legs[static_cast<std::size_t>(cr[j].leg_index)];
-            if (leg.altitude) consider(*leg.altitude);
+            for (const AltitudeWindow* w : altitude_windows(leg)) consider(*w);
+            // Hold to altitude (HA) while descending: the pattern's target level is
+            // the top of its window, so the descent stops there until the exit.
+            if (leg.hold && leg.hold->exit == HoldSpec::Exit::Altitude && cr[j].kind == CrossingKind::HoldPassage) {
+                for (const AltitudeWindow* w : altitude_windows(leg)) {
+                    if (!w->has_upper()) continue;
+                    AltitudeWindow level = *w;
+                    level.lower = w->upper;
+                    consider(level);
+                }
+            }
             if (cr[j].leg_index == gate_leg_) {
                 if (P_.gate.altitude) consider(*P_.gate.altitude);
                 break;
             }
         }
         return best;
+    }
+
+    // Climb ceiling: the most restrictive "at or below" restriction on the
+    // crossings ahead that come before the top of descent (before it they are
+    // climb constraints, after it descent constraints). margin = ceiling - altitude.
+    Floor active_ceiling(const Point& pt) const {
+        Floor best;
+        const auto& legs = route_.plan().legs;
+        const auto& cr = route_.crossings();
+        auto consider = [&](const AltitudeWindow& w) {
+            if (!w.has_upper()) return;
+            const double h = altitude_in_datum(pt.ctx, w.datum, w.altimeter_setting);
+            const double m = w.upper - h;
+            if (!best.valid || m < best.margin) best = Floor{true, w.upper, w.datum, w.altimeter_setting, m};
+        };
+        for (std::size_t j = d_.next_crossing; j < cr.size(); ++j) {
+            if (cr[j].station >= prof_.tod_station) break;
+            const PlanLeg& leg = legs[static_cast<std::size_t>(cr[j].leg_index)];
+            for (const AltitudeWindow* w : altitude_windows(leg)) consider(*w);
+            if (cr[j].leg_index == gate_leg_) {
+                if (P_.gate.altitude) consider(*P_.gate.altitude);
+                break;
+            }
+        }
+        // A ceiling at or above the cruise level never binds before the level-off.
+        if (best.valid && best.datum == AltitudeDatum::PressureAltitude &&
+            best.value >= prof_.cruise_pressure_altitude) {
+            best.valid = false;
+        }
+        return best;
+    }
+
+    void climb_or_cruise(const Point& pt, const std::string& why) {
+        d_.climb_ceiling_hold = false;
+        if (pt.ctx.air.pressure_altitude < prof_.cruise_pressure_altitude - 200 * units::ft) {
+            set_mode(VerticalMode::Climb, pt, why);
+        } else {
+            d_.g.hold_altitude = prof_.cruise_pressure_altitude;
+            d_.g.hold_datum = AltitudeDatum::PressureAltitude;
+            d_.g.hold_setting = phys::p0;
+            set_mode(VerticalMode::Cruise, pt, why);
+        }
     }
 
     double capture_band(const Point& pt, AltitudeDatum datum) const {
@@ -712,6 +783,7 @@ private:
     }
 
     void enter_descent_or_hold(const Point& pt) {
+        d_.climb_ceiling_hold = false;
         const Floor f = active_floor(pt);
         if (f.valid && f.margin <= capture_band(pt, f.datum) + 50.0 * units::ft) {
             set_hold(f);
@@ -732,6 +804,17 @@ private:
         if (m != VerticalMode::Descent && d_.drag_management) release_drag(pt, "level-off");
     }
 
+    std::string leg_id(int leg_index) const {
+        const auto& legs = route_.plan().legs;
+        return leg_index >= 0 && leg_index < static_cast<int>(legs.size()) ? legs[static_cast<std::size_t>(leg_index)].id
+                                                                            : std::string();
+    }
+
+    bool altitude_within(const AltitudeWindow& w, const Point& pt, double tol) const {
+        const double h = altitude_in_datum(pt.ctx, w.datum, w.altimeter_setting);
+        return (!w.has_lower() || h >= w.lower - tol) && (!w.has_upper() || h <= w.upper + tol);
+    }
+
     // --- descent drag management ("DRAG REQUIRED") ---
     struct DragNeed {
         bool valid = false;
@@ -740,46 +823,47 @@ private:
     };
 
     DragNeed drag_need(const Point& pt) const {
+        // The governing demand is the steepest over every "at or below" deadline
+        // ahead through the gate (all windows, all datums), each including the
+        // clean-configuration energy of the slowdown required by then.
         DragNeed need;
         const auto& legs = route_.plan().legs;
         const auto& cr = route_.crossings();
-        const AltitudeWindow* w = nullptr;
-        std::size_t j = d_.next_crossing;
-        for (; j < cr.size(); ++j) {
-            const PlanLeg& leg = legs[static_cast<std::size_t>(cr[j].leg_index)];
-            if (leg.altitude && leg.altitude->has_upper()) {
-                w = &*leg.altitude;
-                break;
-            }
-            if (cr[j].leg_index == gate_leg_) {
-                if (P_.gate.altitude && P_.gate.altitude->has_upper()) w = &*P_.gate.altitude;
-                break;
-            }
-        }
-        if (!w) return need;
         const StageContext& c = pt.ctx;
-        const double dist = cr[j].station - pt.proj.station;
-        if (dist < 1000.0) return need;
-        // Speed that must be reached by the constraint (restrictions, persistence, 250 kt rule).
-        double v_end = c.air.cas;
-        for (const auto& sc : speed_constraints_) {
-            if (sc.station < pt.proj.station - 1.0 || sc.station > cr[j].station + 1.0 || !sc.window.has_upper()) continue;
-            v_end = std::min(v_end, to_cas(c, ac_, sc.window.upper, sc.window.basis));
+        auto consider = [&](const AltitudeWindow& w, std::size_t j) {
+            if (!w.has_upper()) return;
+            const double dist = std::max(cr[j].station - pt.proj.station, 1000.0);
+            double v_end = c.air.cas;
+            for (const auto& sc : speed_constraints_) {
+                if (sc.station < pt.proj.station - 1.0 || sc.station > cr[j].station + 1.0 || !sc.window.has_upper()) {
+                    continue;
+                }
+                v_end = std::min(v_end, to_cas(c, ac_, sc.window.upper, sc.window.basis));
+            }
+            for (const GuidanceState::SpeedCap& cap : d_.g.persistent_caps) {
+                v_end = std::min(v_end, to_cas(c, ac_, cap.value, cap.basis));
+            }
+            if (prof_.speed_limit_ias > 0 && w.upper < prof_.speed_limit_altitude) {
+                v_end = std::min(v_end, to_cas(c, ac_, prof_.speed_limit_ias, airdata::SpeedBasis::IAS));
+            }
+            // Below the clean minimum speed the slowdown happens with flaps and gear,
+            // whose drag does the work; only the clean part must come from the descent.
+            v_end = std::max(v_end, min_operating_cas(c, ac_) + 5.0 * kKt);
+            const double v_end_tas = v_end * (1.0 + 0.02 * std::max(0.0, w.upper) / units::ft / 1000.0);
+            const double excess = altitude_in_datum(c, w.datum, w.altimeter_setting) - w.upper;
+            const double energy = std::max(0.0, (c.V * c.V - v_end_tas * v_end_tas) / (2.0 * c.g));
+            need.valid = true;
+            need.required = std::max(need.required, std::max(0.0, excess + energy) / dist);
+        };
+        for (std::size_t j = d_.next_crossing; j < cr.size(); ++j) {
+            const PlanLeg& leg = legs[static_cast<std::size_t>(cr[j].leg_index)];
+            for (const AltitudeWindow* w : altitude_windows(leg)) consider(*w, j);
+            if (cr[j].leg_index == gate_leg_) {
+                if (P_.gate.altitude) consider(*P_.gate.altitude, j);
+                break;
+            }
         }
-        if (d_.g.persistent_speed_limit < 1e100) {
-            v_end = std::min(v_end, to_cas(c, ac_, d_.g.persistent_speed_limit, d_.g.persistent_speed_basis));
-        }
-        if (prof_.speed_limit_ias > 0 && w->upper < prof_.speed_limit_altitude) {
-            v_end = std::min(v_end, to_cas(c, ac_, prof_.speed_limit_ias, airdata::SpeedBasis::IAS));
-        }
-        // Below the clean minimum speed the slowdown happens with flaps and gear,
-        // whose drag does the work; only the clean part must come from the descent.
-        v_end = std::max(v_end, min_operating_cas(c, ac_) + 5.0 * kKt);
-        const double v_end_tas = v_end * (1.0 + 0.02 * std::max(0.0, w->upper) / units::ft / 1000.0);
-        const double excess = altitude_in_datum(c, w->datum, w->altimeter_setting) - w->upper;
-        const double energy = std::max(0.0, (c.V * c.V - v_end_tas * v_end_tas) / (2.0 * c.g));
-        need.valid = true;
-        need.required = std::max(0.0, excess + energy) / dist;
+        if (!need.valid) return need;
         StageContext clean = c;
         clean.spoiler = 0.0;
         const double drag = aero_forces(clean, ac_, std::cos(c.gamma)).drag;
@@ -807,26 +891,22 @@ private:
     }
 
     // --- configuration sequencing ---
-    bool step_permitted(const ConfigStep& step, const Point& pt) const {
+    // Permission margin of a speed-limited configuration step, in CAS (m/s):
+    // placard converted to CAS at the current air data and configuration, minus
+    // the current CAS, minus the permission buffer. One function serves both the
+    // event (localization) and the command, whatever the placard's basis.
+    double permission_margin(const ConfigStep& step, const Point& pt) const {
         const double slack = prof_.placard_margin - 1.0 * kKt;
-        switch (step.kind) {
-            case ConfigStep::Kind::Flap: {
-                const SpeedPlacard& vfe = ac_.flaps[static_cast<std::size_t>(step.detent)].vfe;
-                return vfe.margin(pt.ctx.air) >= slack * (vfe.basis == airdata::SpeedBasis::Mach ? 0.0 : 1.0);
-            }
-            case ConfigStep::Kind::GearDown: return ac_.vlo_extend.margin(pt.ctx.air) >= slack;
-            default: return true;
-        }
+        const SpeedPlacard* placard = nullptr;
+        if (step.kind == ConfigStep::Kind::Flap) placard = &ac_.flaps[static_cast<std::size_t>(step.detent)].vfe;
+        if (step.kind == ConfigStep::Kind::GearDown) placard = &ac_.vlo_extend;
+        if (!placard || !placard->active()) return kInf;
+        return to_cas(pt.ctx, ac_, placard->value, placard->basis) - pt.ctx.air.cas - slack;
     }
 
-    double gate_value(const Point& pt) const {
-        const ConfigStep& step = (*seq_)[d_.g.next_config_step];
-        const double slack = prof_.placard_margin - 1.0 * kKt;
-        if (step.kind == ConfigStep::Kind::Flap) {
-            return ac_.flaps[static_cast<std::size_t>(step.detent)].vfe.margin(pt.ctx.air) - slack;
-        }
-        return ac_.vlo_extend.margin(pt.ctx.air) - slack;
-    }
+    bool step_permitted(const ConfigStep& step, const Point& pt) const { return permission_margin(step, pt) >= 0.0; }
+
+    double gate_value(const Point& pt) const { return permission_margin((*seq_)[d_.g.next_config_step], pt); }
 
     bool config_gate_active() const {
         if (!seq_ || !d_.g.decel_started || d_.flap_waiting_for_speedbrake) return false;
@@ -845,14 +925,21 @@ private:
                 case ConfigStep::Kind::Flap: {
                     const double target = step.detent;
                     if (target > ac_.speedbrake_max_flap_detent && (pt.x[kSpoiler] > 1e-9 || d_.spoiler.target > 0)) {
-                        // The flap must wait until the speedbrake has physically retracted.
-                        start_linear(d_.spoiler, pt.x[kSpoiler], 0.0, ac_.speedbrake_extend_rate,
-                                     ac_.speedbrake_retract_rate, pt.t);
-                        d_.flap_waiting_for_speedbrake = true;
                         d_.drag_management = false;
-                        d_.flap_pending_target = target;
-                        log(pt, "config", "speedbrake retract before flap " + ac_.flaps[static_cast<std::size_t>(step.detent)].name);
-                        return;
+                        if (pt.x[kSpoiler] > 1e-9) {
+                            // Physically deployed: retract, and select the flap only once
+                            // it has arrived (re-checking the flap permission then).
+                            start_linear(d_.spoiler, pt.x[kSpoiler], 0.0, ac_.speedbrake_extend_rate,
+                                         ac_.speedbrake_retract_rate, pt.t);
+                            d_.flap_waiting_for_speedbrake = true;
+                            log(pt, "config", "speedbrake retract before flap " +
+                                                  ac_.flaps[static_cast<std::size_t>(step.detent)].name);
+                            return;
+                        }
+                        // Commanded but not yet moved: cancel the extension, no wait needed.
+                        d_.spoiler = Motion{0.0, 0.0, 0.0, kInf, false};
+                        log(pt, "config", "speedbrake extension cancelled for flap " +
+                                              ac_.flaps[static_cast<std::size_t>(step.detent)].name);
                     }
                     start_flap(pt.x[kFlap], target, pt.t);
                     log(pt, "config", "flap " + ac_.flaps[static_cast<std::size_t>(step.detent)].name + " selected");
@@ -900,10 +987,10 @@ private:
         arrive(d_.flap, kFlap, "flap");
         arrive(d_.gear, kGear, "gear");
         if (arrive(d_.spoiler, kSpoiler, "speedbrake") && d_.flap_waiting_for_speedbrake && pt.x[kSpoiler] < 1e-12) {
+            // Retraction complete: the sequencer re-evaluates the pending flap step
+            // (its speed permission may have changed during the retraction).
             d_.flap_waiting_for_speedbrake = false;
-            start_flap(pt.x[kFlap], d_.flap_pending_target, pt.t);
-            log(pt, "config", "flap selected after speedbrake retraction");
-            ++d_.g.next_config_step;
+            log(pt, "config", "speedbrake retracted; flap step re-evaluated");
         }
     }
 
@@ -930,9 +1017,12 @@ private:
                 return pt.proj.station - route_.crossings()[static_cast<std::size_t>(e.index)].station;
             case EventKind::Tod: return pt.proj.station - prof_.tod_station;
             case EventKind::Decel: return pt.proj.station - prof_.decel_station;
-            case EventKind::ClimbCapture:
-                return pt.ctx.air.pressure_altitude -
-                       (prof_.cruise_pressure_altitude - capture_band(pt, AltitudeDatum::PressureAltitude));
+            case EventKind::ClimbCapture: {
+                const double cruise = pt.ctx.air.pressure_altitude -
+                                      (prof_.cruise_pressure_altitude - capture_band(pt, AltitudeDatum::PressureAltitude));
+                const Floor c = active_ceiling(pt);
+                return c.valid ? std::max(cruise, capture_band(pt, c.datum) - c.margin) : cruise;
+            }
             case EventKind::DescentCapture: {
                 const Floor f = active_floor(pt);
                 if (!f.valid) return -kInf;
@@ -962,20 +1052,33 @@ private:
             case EventKind::Crossing: on_crossing(static_cast<std::size_t>(e.index), pt); break;
             case EventKind::Tod:
                 d_.g.descent_started = true;
-                log(pt, "phase", "top of descent");
-                enter_descent_or_hold(pt);
+                log(pt, "phase", d_.holding_level ? "top of descent (in a hold: descent starts at the exit)"
+                                                  : "top of descent");
+                if (!d_.holding_level) enter_descent_or_hold(pt);
                 break;
             case EventKind::Decel:
                 d_.g.decel_started = true;
                 log(pt, "phase", "deceleration onset (" + (seq_ ? describe(*seq_, ac_) : std::string("no sequence")) + ")");
                 advance_config(pt);
                 break;
-            case EventKind::ClimbCapture:
+            case EventKind::ClimbCapture: {
+                const Floor c = active_ceiling(pt);
+                const double cruise_gap = prof_.cruise_pressure_altitude - pt.ctx.air.pressure_altitude;
+                if (c.valid && c.margin <= capture_band(pt, c.datum) + 1.0 &&
+                    !(cruise_gap <= capture_band(pt, AltitudeDatum::PressureAltitude) && cruise_gap <= c.margin)) {
+                    set_hold(c);
+                    d_.climb_ceiling_hold = true;
+                    set_mode(VerticalMode::AltitudeHold, pt,
+                             "climb constraint " + std::to_string(std::lround(c.value / units::ft)) + " ft");
+                    break;
+                }
+                d_.climb_ceiling_hold = false;
                 d_.g.hold_altitude = prof_.cruise_pressure_altitude;
                 d_.g.hold_datum = AltitudeDatum::PressureAltitude;
                 d_.g.hold_setting = phys::p0;
                 set_mode(VerticalMode::Cruise, pt, "cruise level capture");
                 break;
+            }
             case EventKind::DescentCapture: {
                 const Floor f = active_floor(pt);
                 if (f.valid) set_hold(f);
@@ -1032,7 +1135,49 @@ private:
         r.flap = pt.x[kFlap];
         r.gear = pt.x[kGear];
         r.kind = c.kind;
+        r.lat_deg = pt.x[kLat] / units::deg;
+        r.lon_deg = geo::wrap180(pt.x[kLon] / units::deg);
+        r.miss_distance = c.kind == CrossingKind::FlyByBisector
+                              ? std::abs(pt.proj.cross_track)
+                              : geo::inverse({r.lat_deg, r.lon_deg}, leg.fix).distance;
         tr_.crossings.push_back(r);
+        // A crossing counts only if it happens within the passage tolerance.
+        if (!(c.kind == CrossingKind::HoldPassage && c.hold_lap < c.hold_laps)) {
+            double tol = leg.corridor_half_width;
+            if (c.leg_index == gate_leg_ && P_.gate.passage_tolerance) tol = *P_.gate.passage_tolerance;
+            record_margin({"passage." + leg.id, "route", "NM", (tol - r.miss_distance) / units::nm,
+                           tolerance_for("NM"), c.leg_index},
+                          pt.t);
+        }
+
+        // Intermediate fix passage of a hold: decide whether to leave now.
+        if (c.kind == CrossingKind::HoldPassage && c.hold_lap < c.hold_laps && leg.hold) {
+            const HoldSpec& hs = *leg.hold;
+            bool leave = false;
+            if (hs.exit == HoldSpec::Exit::Time) {
+                leave = pt.t >= hs.exit_time;
+            } else if (hs.exit == HoldSpec::Exit::Altitude) {
+                leave = !leg.altitude || altitude_within(*leg.altitude, pt, 100.0 * units::ft);
+            }
+            log(pt, "hold", "lap " + std::to_string(c.hold_lap) + " at " + c.fix_ident + (leave ? ": exit" : ""));
+            d_.next_crossing = j + 1;
+            if (!leave) return;
+            // Leave the hold: jump along the unrolled circuits to the final passage
+            // (the same fix) and evaluate the hold leg's exit crossing there.
+            std::size_t jf = j + 1;
+            const auto& cr = route_.crossings();
+            while (jf + 1 < cr.size() && cr[jf].leg_index == c.leg_index && cr[jf].hold_lap < cr[jf].hold_laps) ++jf;
+            d_.segment_hint = route_.segment_at(cr[jf].station + 0.5);
+            d_.station_guess = cr[jf].station;
+            evaluate(pt);
+            on_crossing(jf, pt);
+            return;
+        }
+        if (c.kind == CrossingKind::HoldPassage && leg.hold && leg.hold->exit == HoldSpec::Exit::Time) {
+            record_margin({"hold.exit_time." + leg.id, "time", "s", pt.t - leg.hold->exit_time, tolerance_for("s"),
+                           c.leg_index},
+                          pt.t);
+        }
         log(pt, "crossing", c.fix_ident + " (" + c.leg_id + ")");
 
         auto altitude_margin = [&](const AltitudeWindow& w, const std::string& id) {
@@ -1047,17 +1192,28 @@ private:
             const char* unit = w.basis == airdata::SpeedBasis::Mach ? "Mach" : "kt";
             record_margin({id, "speed", unit, m, tolerance_for(unit), c.leg_index}, pt.t);
         };
-        if (leg.altitude) altitude_margin(*leg.altitude, "alt." + leg.id);
-        if (leg.speed) speed_margin(*leg.speed, "speed." + leg.id);
-        // Cumulative persistence: a procedure maximum speed stays in force afterwards.
-        if (prof_.persist_procedure_speed_limits && leg.speed && leg.speed->has_upper() && is_procedure(leg)) {
-            const double cur = d_.g.persistent_speed_limit < 1e100
-                                   ? to_cas(ctx, ac_, d_.g.persistent_speed_limit, d_.g.persistent_speed_basis)
-                                   : kInf;
-            if (to_cas(ctx, ac_, leg.speed->upper, leg.speed->basis) < cur) {
-                d_.g.persistent_speed_limit = leg.speed->upper;
-                d_.g.persistent_speed_basis = leg.speed->basis;
-                d_.persistent_speed_leg = c.leg_index;
+        {
+            int n = 0;
+            for (const AltitudeWindow* w : altitude_windows(leg)) {
+                altitude_margin(*w, "alt." + leg.id + (n++ ? "#" + std::to_string(n) : std::string()));
+            }
+            n = 0;
+            for (const SpeedWindow* w : speed_windows(leg)) {
+                speed_margin(*w, "speed." + leg.id + (n++ ? "#" + std::to_string(n) : std::string()));
+            }
+        }
+        // Cumulative persistence: a procedure maximum speed stays in force afterwards,
+        // in its own basis; within one basis the tighter cap replaces the looser one.
+        if (prof_.persist_procedure_speed_limits && is_procedure(leg)) {
+            for (const SpeedWindow* w : speed_windows(leg)) {
+                if (!w->has_upper()) continue;
+                auto it = std::find_if(d_.g.persistent_caps.begin(), d_.g.persistent_caps.end(),
+                                       [&](const GuidanceState::SpeedCap& cap) { return cap.basis == w->basis; });
+                if (it == d_.g.persistent_caps.end()) {
+                    d_.g.persistent_caps.push_back({w->upper, w->basis, c.leg_index});
+                } else if (w->upper < it->value) {
+                    *it = {w->upper, w->basis, c.leg_index};
+                }
             }
         }
         if (leg.rta) {
@@ -1092,8 +1248,17 @@ private:
             return;
         }
 
+        // A climb constraint passed: resume the climb (or a lower ceiling binds next).
+        if (!d_.g.descent_started && d_.climb_ceiling_hold && d_.g.mode == VerticalMode::AltitudeHold) {
+            const Floor ceil = active_ceiling(pt);
+            if (!ceil.valid || ceil.margin > capture_band(pt, ceil.datum) + 100.0 * units::ft) {
+                climb_or_cruise(pt, "climb constraint passed");
+            } else {
+                set_hold(ceil);
+            }
+        }
         // Floors may have changed: leave a hold whose constraint is now behind us.
-        if (d_.g.descent_started && d_.g.mode == VerticalMode::AltitudeHold) {
+        if (d_.g.descent_started && d_.g.mode == VerticalMode::AltitudeHold && !d_.holding_level) {
             const Floor f = active_floor(pt);
             const double h = altitude_in_datum(ctx, d_.g.hold_datum, d_.g.hold_setting);
             if (!f.valid || f.margin > capture_band(pt, f.datum) + 100.0 * units::ft) {
@@ -1101,6 +1266,29 @@ private:
             } else if (f.valid) {
                 set_hold(f);
                 if (f.margin < 0) d_.g.hold_altitude = h;  // never climb back to a floor in descent
+            }
+        }
+
+        // Holding patterns: an HM/HF or timed hold is flown level at the entry
+        // altitude (as an FMS holds at the cleared level); an HA hold climbs or
+        // descends in the pattern until its altitude is reached. The vertical
+        // profile resumes at the hold exit.
+        const auto& plan_legs = route_.plan().legs;
+        const auto next_leg = static_cast<std::size_t>(c.leg_index) + 1;
+        if (c.kind != CrossingKind::HoldPassage && next_leg < plan_legs.size() && plan_legs[next_leg].hold &&
+            plan_legs[next_leg].hold->exit != HoldSpec::Exit::Altitude) {
+            d_.holding_level = true;
+            d_.climb_ceiling_hold = false;
+            d_.g.hold_altitude = ctx.air.pressure_altitude;
+            d_.g.hold_datum = AltitudeDatum::PressureAltitude;
+            d_.g.hold_setting = phys::p0;
+            set_mode(VerticalMode::AltitudeHold, pt, "holding at " + c.fix_ident);
+        } else if (c.kind == CrossingKind::HoldPassage && d_.holding_level) {
+            d_.holding_level = false;  // the exit passage
+            if (d_.g.descent_started) {
+                enter_descent_or_hold(pt);
+            } else {
+                climb_or_cruise(pt, "hold exit");
             }
         }
     }
@@ -1140,21 +1328,61 @@ private:
         last_sample_t_ = f.pt.t;
     }
 
-    void accept(const FullEval& f, bool force_sample) {
-        std::vector<MarginSample> ms;
-        continuous_margins(f, ms);
-        for (const auto& m : ms) record_margin(m, f.pt.t);
+    void record_continuous(const FullEval& f) {
+        continuous_margins(f, scratch_margins_);
+        for (const auto& m : scratch_margins_) record_margin(m, f.pt.t);
         if (f.pt.ctx.out_of_domain && !tr_.diagnostics.contains("model.table_domain")) {
             tr_.diagnostics.warning("model.table_domain", "an engine or aero table was evaluated outside its domain",
                                     "t=" + std::to_string(f.pt.t));
         }
+    }
+
+    void accept(const FullEval& f, bool force_sample) {
+        record_continuous(f);
         if (force_sample || f.pt.t >= last_sample_t_ + S_.sample_interval - 1e-9) sample(f);
     }
 
+    bool is_active(const EventDef& e) const {
+        for (const EventDef& a : active_events()) {
+            if (a.kind == e.kind && a.index == e.index) return true;
+        }
+        return false;
+    }
+
+    // Fire every level-triggered event that holds at this instant, refreshing the
+    // stage after each, until nothing changes (a stable discrete state).
+    void settle(Point& pt) {
+        const auto& crossings = route_.crossings();
+        for (int iter = 0; iter < 64 && !d_.terminated; ++iter) {
+            if (d_.next_crossing < crossings.size() && crossings[d_.next_crossing].station <= pt.proj.station) {
+                on_crossing(d_.next_crossing, pt);
+            } else {
+                bool fired = false;
+                for (const EventDef& e : active_events()) {
+                    if (e.kind == EventKind::Guard || e.kind == EventKind::Crossing) continue;  // edge-triggered
+                    if (event_value(e, pt) >= 0) {
+                        fire(e, pt);
+                        fired = true;
+                        break;
+                    }
+                }
+                if (!fired) return;
+            }
+            d_.segment_hint = pt.proj.segment;
+            d_.station_guess = pt.proj.station;
+            evaluate(pt);
+        }
+    }
+
     // Interior extremum search between two accepted points (replay mode).
+    // Interior extremum search between two accepted points (replay mode): every
+    // margin is sampled at quarter-step points; around the lowest sample a
+    // parabola through its neighbours locates an interior minimum, which is then
+    // evaluated exactly (re-integrated) and recorded.
     void extremum_search(const Point& a, const Point& b) {
         const double h = b.t - a.t;
         if (h <= 1e-6) return;
+        constexpr int kParts = 4;
         auto at = [&](double tau) {
             Point p;
             p.t = a.t + tau;
@@ -1162,36 +1390,54 @@ private:
             evaluate(p);
             return full(p);
         };
-        std::vector<MarginSample> m0, mm, m1;
-        continuous_margins(full(a), m0);
-        const FullEval mid = at(0.5 * h);
-        continuous_margins(mid, mm);
-        continuous_margins(full(b), m1);
-        for (const auto& s0 : m0) {
-            auto find = [&](const std::vector<MarginSample>& v) -> const MarginSample* {
-                for (const auto& s : v) {
-                    if (s.id == s0.id) return &s;
-                }
-                return nullptr;
-            };
-            const MarginSample* sm = find(mm);
-            const MarginSample* s1 = find(m1);
-            if (!sm || !s1) continue;
-            record_margin(*sm, mid.pt.t);
-            const double qa = 2.0 * (s0.value - 2.0 * sm->value + s1->value) / (h * h);
-            const double qb = (4.0 * sm->value - 3.0 * s0.value - s1->value) / h;
-            if (qa <= 0) continue;
-            const double tau = -qb / (2.0 * qa);
-            if (tau <= 0.0 || tau >= h) continue;
-            const double predicted = s0.value + qb * tau + qa * tau * tau;
-            const double sampled_min = std::min({s0.value, sm->value, s1->value});
+        std::array<std::vector<MarginSample>, kParts + 1> ms;
+        std::array<double, kParts + 1> ts{};
+        continuous_margins(full(a), ms[0]);
+        ts[0] = a.t;
+        for (int k = 1; k < kParts; ++k) {
+            const FullEval f = at(h * k / kParts);
+            continuous_margins(f, ms[static_cast<std::size_t>(k)]);
+            ts[static_cast<std::size_t>(k)] = f.pt.t;
+        }
+        continuous_margins(full(b), ms[kParts]);
+        ts[kParts] = b.t;
+        auto find = [](const std::vector<MarginSample>& v, const std::string& id) -> const MarginSample* {
+            for (const auto& s : v) {
+                if (s.id == id) return &s;
+            }
+            return nullptr;
+        };
+        for (const auto& s0 : ms[0]) {
+            std::array<const MarginSample*, kParts + 1> v{};
+            bool complete = true;
+            for (int k = 0; k <= kParts; ++k) {
+                v[static_cast<std::size_t>(k)] = k == 0 ? &s0 : find(ms[static_cast<std::size_t>(k)], s0.id);
+                if (!v[static_cast<std::size_t>(k)]) complete = false;
+            }
+            for (int k = 1; k < kParts; ++k) {
+                if (v[static_cast<std::size_t>(k)]) record_margin(*v[static_cast<std::size_t>(k)], ts[static_cast<std::size_t>(k)]);
+            }
+            if (!complete) continue;
+            int kmin = 1;
+            for (int k = 1; k < kParts; ++k) {
+                if (v[static_cast<std::size_t>(k)]->value < v[static_cast<std::size_t>(kmin)]->value) kmin = k;
+            }
+            const double ya = v[static_cast<std::size_t>(kmin - 1)]->value;
+            const double yb = v[static_cast<std::size_t>(kmin)]->value;
+            const double yc = v[static_cast<std::size_t>(kmin + 1)]->value;
+            const double d = h / kParts;
+            const double curv = ya - 2.0 * yb + yc;
+            if (curv <= 0.0) continue;
+            const double offset = 0.5 * d * (ya - yc) / curv;  // from the middle sample
+            if (std::abs(offset) >= d) continue;
+            const double predicted = yb - 0.25 * (ya - yc) * offset / d;
             const auto it = margin_index_.find(s0.id);
             const double running = it == margin_index_.end() ? kInf : tr_.margins[it->second].margin;
-            if (predicted < sampled_min - 0.1 * s0.tolerance && predicted < running + s0.tolerance) {
+            if (predicted < yb - 0.1 * s0.tolerance && predicted < running + s0.tolerance) {
+                const FullEval fx = at(h * kmin / kParts + offset);
                 std::vector<MarginSample> mx;
-                const FullEval fx = at(tau);
                 continuous_margins(fx, mx);
-                if (const MarginSample* sx = find(mx)) record_margin(*sx, fx.pt.t);
+                if (const MarginSample* sx = find(mx, s0.id)) record_margin(*sx, fx.pt.t);
             }
         }
     }
@@ -1263,6 +1509,12 @@ Trajectory Engine::run() {
     cur.t = 0;
     cur.x = *x0;
     tr_.mass_start = cur.x[kMass];
+    {
+        // Locate the start along the whole route (it may be anywhere on it).
+        const PathProjection p0 = route_.nearest(P_.initial.position);
+        d_.segment_hint = p0.segment;
+        d_.station_guess = p0.station;
+    }
     evaluate(cur);
     d_.segment_hint = cur.proj.segment;
     d_.station_guess = cur.proj.station;
@@ -1286,6 +1538,7 @@ Trajectory Engine::run() {
     if (cur.proj.station >= prof_.tod_station) {
         d_.g.descent_started = true;
         d_.g.mode = VerticalMode::Cruise;  // forces a logged transition below
+        log(cur, "phase", "top of descent (at or before the start)");
         enter_descent_or_hold(cur);
     } else if (cur.ctx.air.pressure_altitude < prof_.cruise_pressure_altitude - 200 * units::ft) {
         d_.g.mode = VerticalMode::Climb;
@@ -1295,21 +1548,16 @@ Trajectory Engine::run() {
         d_.g.hold_datum = AltitudeDatum::PressureAltitude;
         d_.g.hold_setting = phys::p0;
     }
-    if (cur.proj.station >= prof_.decel_station) {
-        d_.g.decel_started = true;
-        advance_config(cur);
-    }
-    {
-        const FullEval f0 = full(cur);
-        std::vector<MarginSample> ms;
-        continuous_margins(f0, ms);
-        for (int k = 0; k < kGuardCount; ++k) d_.guard_violated[static_cast<std::size_t>(k)] = guard_value(k, cur) < 0;
-        accept(f0, true);
-    }
-    // A crossing exactly at the start position is evaluated now.
+    for (int k = 0; k < kGuardCount; ++k) d_.guard_violated[static_cast<std::size_t>(k)] = guard_value(k, cur) < 0;
+    accept(full(cur), true);
+    // A crossing within 1 m ahead of the start position counts as at the start.
     if (d_.next_crossing < crossings.size() && std::abs(crossings[d_.next_crossing].station - cur.proj.station) <= 1.0) {
         on_crossing(d_.next_crossing, cur);
     }
+    // Admissibility pass: everything already true at t = 0 (past the deceleration
+    // onset, inside a capture band, drag required, no usable fuel, ...).
+    settle(cur);
+    if (!d_.terminated) accept(full(cur), true);
     progress_t_ = 0;
     progress_s_ = cur.proj.station;
 
@@ -1318,6 +1566,13 @@ Trajectory Engine::run() {
             tr_.status = RunStatus::TimeLimit;
             tr_.status_detail = "maximum duration reached before the gate";
             log(cur, "terminate", "time limit");
+            break;
+        }
+        if (S_.max_wall_time < kInf && (tr_.steps & 63) == 0 &&
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - wall0).count() > S_.max_wall_time) {
+            tr_.status = RunStatus::TimeLimit;
+            tr_.status_detail = "wall-clock limit reached before the gate";
+            log(cur, "terminate", "wall-clock limit");
             break;
         }
         // Step size.
@@ -1339,15 +1594,28 @@ Trajectory Engine::run() {
             for (;;) {
                 double err = 0;
                 nxt.x = dopri(cur.t, cur.x, h, &err);
-                const double factor = err > 0 ? std::clamp(0.9 * std::pow(err, -0.2), 0.2, 5.0) : 5.0;
+                // A non-finite error estimate (NaN state or weather) is a rejection
+                // with the largest reduction, never an acceptance.
+                const double factor = !std::isfinite(err) ? 0.2
+                                      : err > 0          ? std::clamp(0.9 * std::pow(err, -0.2), 0.2, 5.0)
+                                                         : 5.0;
                 if (err <= 1.0) {
                     h_adaptive_ = std::min(h * factor, S_.max_step);
                     break;
                 }
                 h *= std::max(factor, 0.2);
                 scheduled = false;
-                if (h < 1e-6) break;
+                if (h < 1e-4) {
+                    // Never commit a rejected state: stop explicitly instead.
+                    tr_.status = RunStatus::IntegrationFailure;
+                    tr_.status_detail = "error-controlled step rejected at the minimum step size";
+                    tr_.diagnostics.error("integration.step", tr_.status_detail, "t=" + std::to_string(cur.t));
+                    log(cur, "terminate", "integration failure");
+                    d_.terminated = true;
+                    break;
+                }
             }
+            if (d_.terminated) break;
         }
         nxt.t = cur.t + h;
         evaluate(nxt);
@@ -1377,43 +1645,33 @@ Trajectory Engine::run() {
         d_.segment_hint = cur.proj.segment;
         d_.station_guess = cur.proj.station;
 
-        // Fire everything that happened at this time, in priority order.
-        bool any_event = scheduled;
-        if (scheduled) actuator_arrivals(cur);
+        // Events that happened at this time.
         std::vector<std::pair<int, EventDef>> fired;
         for (std::size_t i = 0; i < events.size(); ++i) {
             if (v0[i] < 0 && event_value(events[i], cur) >= 0) fired.push_back({event_priority(events[i].kind), events[i]});
         }
+        const bool any_event = scheduled || !fired.empty();
+        // Commit the pre-event side of the boundary: margins under the discrete
+        // state that governed the step (e.g. VLO while the gear was still moving).
+        if (any_event) record_continuous(full(cur));
+        if (scheduled) {
+            actuator_arrivals(cur);
+            evaluate(cur);
+        }
+        // Fire in priority order; each is re-validated against the state left by
+        // the ones before it (eligibility and sign), then the stage is refreshed.
         std::stable_sort(fired.begin(), fired.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
         for (const auto& fe : fired) {
             if (d_.terminated) break;
-            // Re-check: an earlier event in this batch may have changed the discrete state.
-            if (fe.second.kind == EventKind::Crossing &&
-                static_cast<std::size_t>(fe.second.index) != d_.next_crossing) {
-                continue;
-            }
+            if (!is_active(fe.second) || event_value(fe.second, cur) < 0) continue;
             fire(fe.second, cur);
-            any_event = true;
-        }
-        // Further crossings at the same station (zero-length legs) and newly permitted steps.
-        while (!d_.terminated && d_.next_crossing < crossings.size() &&
-               crossings[d_.next_crossing].station <= cur.proj.station) {
-            on_crossing(d_.next_crossing, cur);
-        }
-        if (!d_.terminated && config_gate_active()) advance_config(cur);
-        if (!d_.terminated && any_event) {
-            // Drag management decided at a discrete change (TOD, a new next constraint).
-            if (d_.drag_management && event_value({EventKind::DragReleased, 0}, cur) >= 0) {
-                release_drag(cur, "path regained");
-            } else if (drag_management_eligible() && event_value({EventKind::DragRequired, 0}, cur) >= 0) {
-                fire({EventKind::DragRequired, 0}, cur);
-            }
-        }
-        if (any_event) {
             d_.segment_hint = cur.proj.segment;
             d_.station_guess = cur.proj.station;
             evaluate(cur);
         }
+        // Anything now true at this instant (passed crossings, captures, gates,
+        // drag management, TOD/deceleration after a hold exit) fires to a fixed point.
+        if (any_event) settle(cur);
         accept(full(cur), any_event);
 
         // Progress watchdog.
@@ -1455,33 +1713,47 @@ Trajectory simulate(const Problem& problem, const ProfileParams& profile, const 
 }
 
 ReplayReport replay(const Problem& problem, const ProfileParams& profile, const Trajectory& candidate,
-                    const ReplayTolerances& tol) {
-    SimSettings s;
+                    const ReplayTolerances& tol, const SimSettings* rollout) {
+    // Same behaviour (guidance gains, durations, ...) as the rollout being
+    // verified; only the numerics change: an independent adaptive integrator and
+    // interior sampling of every margin.
+    SimSettings s = rollout ? *rollout : SimSettings{};
     s.integrator = IntegratorKind::DormandPrince45;
-    s.rel_tol = 1e-9;
-    s.max_step = 5.0;
+    s.rel_tol = tol.rel_tol;
+    s.max_step = tol.max_step;
     s.verify_extrema = true;
+    s.record_samples = true;
     s.sample_interval = 10.0;
     ReplayReport rep;
     rep.replay = simulate(problem, profile, s);
-    for (const CrossingRecord& c : candidate.crossings) {
-        for (const CrossingRecord& r : rep.replay.crossings) {
-            if (r.leg_index == c.leg_index && r.fix == c.fix) {
-                rep.max_crossing_time_error = std::max(rep.max_crossing_time_error, std::abs(r.t - c.t));
-                break;
-            }
+    rep.resolution = tol.max_step / 4.0;
+    rep.verification_note =
+        "margins sampled at accepted steps, events, quarter-step interior points and parabolic extrema; "
+        "an excursion shorter than about " + std::to_string(rep.resolution) +
+        " s between samples can be missed (sampled check, not an interval bound)";
+    // Ordered, one-to-one crossing identities.
+    bool same_sequence = rep.replay.crossings.size() == candidate.crossings.size();
+    for (std::size_t i = 0; same_sequence && i < candidate.crossings.size(); ++i) {
+        const CrossingRecord& c = candidate.crossings[i];
+        const CrossingRecord& r = rep.replay.crossings[i];
+        if (r.leg_index != c.leg_index || r.fix != c.fix || r.kind != c.kind) {
+            same_sequence = false;
+            break;
         }
+        rep.max_crossing_time_error = std::max(rep.max_crossing_time_error, std::abs(r.t - c.t));
     }
     rep.fuel_error = std::abs(rep.replay.fuel_used - candidate.fuel_used);
     const double fuel_tol = std::max(tol.fuel_absolute, tol.fuel_fraction * candidate.fuel_used);
-    if (!rep.replay.reached_gate()) {
+    if (!candidate.feasible()) {
+        rep.reason = "the candidate itself violates constraints";
+    } else if (!rep.replay.reached_gate()) {
         rep.reason = "replay did not reach the gate: " + rep.replay.status_detail;
     } else if (!rep.replay.feasible()) {
         const auto v = rep.replay.violations();
         rep.reason = "replay found " + std::to_string(v.size()) + " violated constraint(s), first " +
                      (v.empty() ? std::string() : v.front()->id);
-    } else if (rep.replay.crossings.size() != candidate.crossings.size()) {
-        rep.reason = "replay crossed a different set of fixes";
+    } else if (!same_sequence) {
+        rep.reason = "replay crossed a different sequence of fixes";
     } else if (rep.max_crossing_time_error > tol.crossing_time) {
         rep.reason = "crossing-time disagreement exceeds tolerance";
     } else if (rep.fuel_error > fuel_tol) {

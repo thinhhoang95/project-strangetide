@@ -183,3 +183,84 @@ TEST_CASE("Dateline crossing is continuous", "[route]") {
     CHECK(p.station > 0.5 * r->length());
     CHECK(std::abs(p.cross_track) < 1000.0);
 }
+
+TEST_CASE("RF published radius must agree with the fixes and centre", "[route]") {
+    // Review 1: the source's radius was ignored.
+    const geo::LatLon c{10.0, 100.0};
+    const double r = 5 * units::nm;
+    const geo::LatLon p_start = geo::direct(c, 0.0, r).point;
+    const geo::LatLon p_end = geo::direct(c, 90.0, r).point;
+    const geo::LatLon before = geo::direct(p_start, 270.0, 10 * units::nm).point;
+    FlightPlan plan;
+    PlanLeg rf = fix("E", p_end.lat_deg, p_end.lon_deg, LegType::RF);
+    rf.arc_center = c;
+    rf.turn = TurnDirection::Right;
+    rf.arc_radius = r;
+    plan.legs = {fix("W", before.lat_deg, before.lon_deg, LegType::IF), fix("N", p_start.lat_deg, p_start.lon_deg), rf};
+    Diagnostics d;
+    CHECK(compile_plan(plan, CompileOptions{}, d));
+    plan.legs[2].arc_radius = 5.5 * units::nm;  // 10 % off
+    Diagnostics d2;
+    CHECK_FALSE(compile_plan(plan, CompileOptions{}, d2));
+    CHECK(d2.contains("plan.rf_radius"));
+}
+
+TEST_CASE("Coincident procedure joins keep and intersect both restrictions", "[route][restrictions]") {
+    // Review 1: a join dropped the second leg's mandatory restrictions.
+    AltitudeWindow a;
+    a.datum = AltitudeDatum::PressureAltitude;
+    a.lower = 15000 * units::ft;
+    a.upper = 19000 * units::ft;
+    AltitudeWindow b = a;
+    b.lower = 17000 * units::ft;
+    b.upper = 23000 * units::ft;
+    AltitudeWindow q;  // a different datum stays a separate check
+    q.datum = AltitudeDatum::Qnh;
+    q.altimeter_setting = 1008 * units::hpa;
+    q.lower = 9000 * units::ft;
+    SpeedWindow s;
+    s.upper = 250 * units::kt;
+    s.basis = airdata::SpeedBasis::IAS;
+
+    PlanLeg into = fix("X", 10, 100);
+    into.altitude = a;
+    PlanLeg from = fix("X", 10, 100, LegType::IF);
+    from.altitude = b;
+    from.extra_altitudes.push_back(q);
+    from.speed = s;
+    Diagnostics d;
+    REQUIRE(merge_restrictions(into, from, d));
+    const auto alts = altitude_windows(into);
+    REQUIRE(alts.size() == 2);
+    CHECK_THAT(alts[0]->lower / units::ft, WithinAbs(17000, 1e-9));  // intersection
+    CHECK_THAT(alts[0]->upper / units::ft, WithinAbs(19000, 1e-9));
+    CHECK(alts[1]->datum == AltitudeDatum::Qnh);
+    REQUIRE(into.speed);
+    CHECK(into.speed->upper == s.upper);
+
+    // Disjoint windows in one datum are a contradiction, not a silent choice.
+    PlanLeg bad = fix("X", 10, 100, LegType::IF);
+    AltitudeWindow c = a;
+    c.lower = 25000 * units::ft;
+    c.upper = 27000 * units::ft;
+    bad.altitude = c;
+    Diagnostics d2;
+    CHECK_FALSE(merge_restrictions(into, bad, d2));
+    CHECK(d2.contains("plan.contradictory_restrictions"));
+
+    // The compiler merges a coincident IF into the previous leg.
+    FlightPlan plan;
+    PlanLeg y = fix("Y", 10, 101);
+    y.altitude = a;
+    PlanLeg y2 = fix("Y", 10, 101, LegType::IF);
+    y2.altitude = b;
+    plan.legs = {fix("W", 10, 100, LegType::IF), y, y2, fix("Z", 10, 102)};
+    Diagnostics d3;
+    const auto route = compile_plan(plan, CompileOptions{}, d3);
+    INFO(d3.to_string());
+    REQUIRE(route);
+    const auto merged = altitude_windows(route->plan().legs[1]);
+    REQUIRE(!merged.empty());
+    CHECK_THAT(merged[0]->lower / units::ft, WithinAbs(17000, 1e-9));
+    CHECK_THAT(merged[0]->upper / units::ft, WithinAbs(19000, 1e-9));
+}

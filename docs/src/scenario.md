@@ -1,12 +1,29 @@
 # scenario
 
-- `make_first_build_scenario(headwind_kt)`: the plan's first build target. Two TF legs, a wind-affected fly-by, an RTA, a gate, and a heuristic baseline.
-- `default_config_sequences`: four admissible flap/gear/speedbrake orders.
-- `parse_scenario_json` / `load_scenario_file` (`strangetide.scenario/1`) read:
-  - aircraft (synthetic or file) and column weather
-  - route as inline legs or an AIRAC route request; RTAs; compile options
-  - initial state, gate, reserve
-  - baseline profile and optimizer bounds
-- `aircraft` may be `"synthetic"`, `"b737-800-prior"` or a package path. `default_config_sequences` uses the package's `approach_sequences` when present.
-- The initial state accepts `vertical_speed`. The profile accepts `climb_cas` and `climb_mach`.
-- Examples: [vvts_n500_baom1s.json](../../data/scenarios/vvts_n500_baom1s.json); [sgn_han_b738.json](../../data/scenarios/sgn_han_b738.json), which is SGN-HAN on a 737-800 and is covered by `tests/test_sgn_han.cpp`.
+- `make_first_build_scenario(headwind_kt)` builds the plan's first build target: two TF legs, a wind-affected fly-by, an RTA, a gate, and a heuristic baseline.
+- `default_config_sequences` returns the package's `approach_sequences`, or four default flap/gear/speedbrake orders.
+- `parse_scenario_json` / `load_scenario_file` (`strangetide.scenario/1`). Every quantity is `{"value","unit"}` or a compact string (`"20 NM"`); altitudes, speeds, vertical speeds, positions, restrictions and times also take the [friendly](friendly.md) forms.
+  - aircraft: `"synthetic"`, `"b737-800-prior"` or a package path; column weather; `qnh`, `transition_altitude`.
+  - route:
+    - inline `legs` with `fix`, `position`, `type`, `fly_over`, `corridor`, `altitude`, `speed`, `rta`, `hold`;
+    - or an AIRAC request (`allow_airway_reversal` optional);
+    - root `holds: [{fix, ...}]` and `rta: [{fix, earliest|latest|time}]` attach by fix identifier.
+  - holds:
+    - fields `turn`, `inbound_course` (default: the arriving course), `leg_time` / `leg_distance`, `exit`, `laps`, `exit_time` (EFC), `max_laps`, `speed_limit`, and the exit `altitude`;
+    - `exit` is `laps` (HM), `time` or `altitude` (HA).
+  - `end`: a route fix, or any position (the plan is cut there with a TF/RF leg to `END`; a point on a transition snaps to its fix). An `end` object also carries the end conditions (`altitude`, `speed`, `flap`, `gear_down`, `passage_tolerance`), as `gate` does.
+  - initial: only `altitude` and `speed` are required. Defaults, each with an info diagnostic:
+    - `position`: a fix identifier or coordinates; default the first fix;
+    - `zero_fuel_mass`: OEW + 60 % of the maximum payload;
+    - `fuel`: `plan_fuel`;
+    - `flap`: `auto_flap_detent` when absent or `"auto"`;
+    - `altitude_datum`: inferred from the transition altitude;
+    - `vertical_speed` and `heading` are optional.
+  - profile: anything absent comes from `plan_vertical_profile` (optimizer).
+- Without `compile.design_ground_speed`, one prediction rollout sizes each fix's turn from its predicted ground speed (×1.1 + 10 kt), as an FMS does (`compile.predicted_speed`).
+- `auto_flap_detent`: the cleanest detent with a feasible initial state and the minimum operating speed at least 5 kt below the initial speed.
+- `plan_fuel`: two baseline rollouts give the burn to the end; fuel = burn + 5 % + final reserve + gate-to-landing burn, capped by capacity and MTOW.
+- Examples:
+  - [vvts_n500_baom1s.json](../../data/scenarios/vvts_n500_baom1s.json);
+  - [sgn_han_b738.json](../../data/scenarios/sgn_han_b738.json) (`tests/test_sgn_han.cpp`);
+  - partial runs in friendly form: [partial_descent.json](../../data/scenarios/partial_descent.json), [partial_climb.json](../../data/scenarios/partial_climb.json), [partial_hold.json](../../data/scenarios/partial_hold.json), [partial_two_points.json](../../data/scenarios/partial_two_points.json).

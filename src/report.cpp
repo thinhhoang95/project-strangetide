@@ -34,9 +34,12 @@ std::string describe_profile(const ProfileParams& p, const Problem& problem) {
     const RouteCrossing* gc = problem.route.crossing_for_leg(g);
     const double s_gate = gc ? gc->station : problem.route.length();
     std::ostringstream os;
+    auto before_gate = [&](double station) {
+        return station >= 1e100 ? std::string("none") : fixed((s_gate - station) / units::nm, 1) + " NM before gate";
+    };
     os << "FL" << std::lround(p.cruise_pressure_altitude / units::ft / 100.0) << " M" << fixed(p.cruise_mach, 3)
-       << ", descent " << fixed(p.descent_cas / units::kt, 0) << " kt, TOD " << fixed((s_gate - p.tod_station) / units::nm, 1)
-       << " NM before gate, decel " << fixed((s_gate - p.decel_station) / units::nm, 1) << " NM before gate, config ";
+       << ", descent " << fixed(p.descent_cas / units::kt, 0) << " kt, TOD " << before_gate(p.tod_station) << ", decel "
+       << before_gate(p.decel_station) << ", config ";
     if (p.config_sequence >= 0 && p.config_sequence < static_cast<int>(problem.config_sequences.size())) {
         os << describe(problem.config_sequences[static_cast<std::size_t>(p.config_sequence)], problem.aircraft);
     } else {

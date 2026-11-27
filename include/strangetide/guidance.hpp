@@ -91,9 +91,14 @@ struct GuidanceState {
     double hold_altitude = 0;
     AltitudeDatum hold_datum = AltitudeDatum::PressureAltitude;
     double hold_setting = 101325.0;
-    // Persisting maximum speed from a crossed procedure restriction (kInf: none).
-    double persistent_speed_limit = kInf;
-    airdata::SpeedBasis persistent_speed_basis = airdata::SpeedBasis::IAS;
+    // Persisting maximum speeds from crossed procedure restrictions, each kept in
+    // its published basis (an IAS cap and a Mach cap can each become the tighter one).
+    struct SpeedCap {
+        double value = kInf;
+        airdata::SpeedBasis basis = airdata::SpeedBasis::IAS;
+        int leg_index = -1;
+    };
+    std::vector<SpeedCap> persistent_caps;
 };
 
 struct GuidanceInputs {
@@ -117,7 +122,7 @@ struct GuidanceOutput {
 // Altitude of the aircraft in a given datum (m).
 double altitude_in_datum(const StageContext& ctx, AltitudeDatum datum, double altimeter_setting);
 // Rate of that altitude for a geometric vertical speed (hydrostatic, standard lapse).
-double datum_rate_factor(const StageContext& ctx, AltitudeDatum datum);
+double datum_rate_factor(const StageContext& ctx, AltitudeDatum datum, double altimeter_setting = 101325.0);
 
 // Speed target (CAS, m/s) for the current state and discrete guidance state.
 double speed_target_cas(const StageContext& ctx, double station, const GuidanceState& gs, const GuidanceInputs& in);

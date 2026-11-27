@@ -18,9 +18,27 @@ The plan's **first build target** runs as `strangetide demo` and is covered by
 
 **Real-route check: SGN-HAN on a 737-800 prior** (`tests/test_sgn_han.cpp`,
 batch `output/2026-11-28_0052_sgn_han_b738`).
-- **Route:** TSH Q2 BIVIM, then BISO1A/BIV1A to the VVNB 11R IF, 754 NM. The search is verified feasible in 19 s (Release, two sequences).
-- **Trajectory:** air time 117.5 min, trip fuel 4,352 kg, cruise fuel flow 2,216 kg/h. All STAR restrictions are met in their published basis.
+- **Route:** TSH Q2 BIVIM, then BISO1A/BIV1A to the VVNB 11R IF, 754 NM.
+- **Solve time:**
+  - 19 s before review 1 (Release, two sequences);
+  - 53 s after it: the joint TOD × deceleration grid that fixes the bisection finding costs about 2.3× the rollouts (306). Prefix checkpointing is planned to recover this.
+- **Trajectory:** air time 117.5 min, trip fuel 4,352 kg, cruise fuel flow 2,216 kg/h; the same verified result before and after review 1. All STAR restrictions are met in their published basis.
 - **Known limitations:** the guidance descends straight to the next floor and then levels (it is not a path VNAV). The deceleration onset can sit at the 3 NM search bound when speed persistence keeps the aircraft slow.
+
+**Review 1** (Codex CLI, gpt-6.2-sol xhigh): [findings](reviews/2026-11-28_codex_review_1.md) and [disposition](reviews/2026-11-28_codex_review_1_disposition.md). Every High and Medium finding is fixed; 11 have no dedicated regression test yet, and two are partly fixed (replay is a sampled check; calibration against flight data).
+
+## Partial trajectories
+
+A run can start anywhere along the route in any phase and end at any fix or position (`tests/test_partial.cpp`, `tests/test_holds.cpp`, `tests/test_friendly.cpp`, batch `output/2026-11-28_0244_partial_trajectories`).
+- **Minimal input:** position (coordinates in any common form, or a route fix), altitude and airspeed; the vertical speed is optional.
+- **Planned when absent, each with an info diagnostic:** mass, fuel (from the model's own burn), initial flaps, altitude datum (from the transition altitude), cruise level, top of descent, deceleration onset, and each turn radius (from the predicted ground speed).
+- **Phases:**
+  - a climbing start climbs to an automatic level that fits the distance; a level or descending start keeps its level;
+  - "at or below" windows before the TOD are climb constraints (level off, then resume);
+  - a start past the TOD descends at once;
+  - an end with no altitude below cruise needs no descent at all.
+- **FMS holds:** HM (laps), HF, HA (climb/descend to an altitude in the pattern) and timed (EFC) exits. Dubins entries from any arrival direction. Level at the entry altitude. ICAO holding speeds or a stated limit.
+- **Friendly forms:** `FL350`, `250 kt`, `M0.78`, `+2000 fpm`, `N10 49.10 E106 39.03`, `at or below FL150`, `130-155 kt`, `06:35Z`, `"20 NM"`. See [src/friendly.md](src/friendly.md).
 
 ## Module map
 
@@ -48,7 +66,7 @@ batch `output/2026-11-28_0052_sgn_han_b738`).
 | Constant-wind turn: R 8,747.15 m, quarter turn 68.70 s, 10 m/s east wind shifts endpoint 687.0 m | `test_dynamics.cpp` | pass |
 | Transient pull-up: gamma 5 deg, gamma-dot 0.01 rad/s, psi-dot 0.02755 rad/s | `test_dynamics.cpp` | pass, plus the clipped (unattainable) case |
 | Descent deceleration: 0 at 40.79 kN, +0.0966 at 35 kN, -0.1534 m/s^2 at 50 kN; geometric -3 deg path in wind | `test_dynamics.cpp` | pass |
-| Clock and infeasible RTA: 600 s, bound 545.45 s, a 530 s window provably unreachable | `test_simulator.cpp` | pass: optimizer returns `demonstrably_unreachable` |
+| Clock and infeasible RTA: 600 s, bound 545.45 s, a 530 s window provably unreachable | `test_simulator.cpp` | pass: the 120 km crossing is simulated at (a + h)/a × 600 s ± 0.05 s; the proof uses a certified bound; a wrong cap is overruled by a verified baseline |
 | Transit: 0 to 1 at 0.05/s reaches 0.5 at 10 s and 1 at 20 s for steps 1.0, 0.7 and 0.25 s | `test_actuators.cpp` | pass (exact to 1e-9) |
 | Speed gate plus spoiler/flap conflict inside one outer step; order, margins, travel, repeatability | `test_actuators.cpp` | pass |
 | Physics: `(T-D)V = m(g h-dot + V V-dot)`; `m0 - mf = integral of FF dt`; analytic shear in all three projections; buffet-infeasible wings-level state | `test_dynamics.cpp`, `test_simulator.cpp` | pass |
@@ -59,8 +77,9 @@ Not yet covered from that table:
 - gear-in-transit overspeed
 - reserve exhaustion as a scenario (the reserve margin is computed)
 - AD directional derivatives (no AD backend yet)
-- a short route with no cruise
 - an arrival with no legal deceleration
+
+The short route with no cruise is now covered by `test_partial.cpp`.
 
 ## Design decisions and stated approximations
 
@@ -76,7 +95,11 @@ Not yet covered from that table:
   - RTA at the actual crossing event, and fly-by restrictions at the bisector.
 
   Continuous margins are evaluated at every accepted step and every event. Replay adds an interior extremum search.
-- **Fixed-route optimizer.** A backward energy/distance estimate brackets the top of descent. The deceleration onset is the latest gate-feasible station (bisection). The top of descent is the latest altitude-feasible station (bisection). An RTA root search on Mach is used only between grid points that bracket the window. Sequences are compared at the best Mach. Acceptance requires replay with adaptive Dormand-Prince plus extremum search, agreeing within 1 s at crossings and 0.1 % of trip fuel. On a deadline, the best verified candidate or the verified baseline is returned. Otherwise the outcome is `search_exhausted` with the closest diagnostic.
+- **Fixed-route optimizer.**
+  - A backward energy/distance estimate centres the descent window. A TOD × deceleration grid is sampled first, and bisection runs only inside brackets the samples established. The latest feasible TOD is then refined on fuel by golden section.
+  - The RTA root search on Mach brackets one window's signed crossing-time residual. Sequences are compared at the best Mach.
+  - Acceptance requires replay (adaptive Dormand-Prince plus extremum search) agreeing within 1 s at crossings and 0.1 % of trip fuel. The winner is chosen by *replayed* objective, with a tie tolerance.
+  - One wall-time budget covers search, replay and output. On the deadline, the best verified candidate or the verified baseline is returned; otherwise the outcome is `search_exhausted` with the closest diagnostic.
 - **Restriction coding from AIRAC.** "At" restrictions get a +/-100 ft modelling window. See [airac_format.md](airac_format.md).
 
 ## Performance (this machine, g++ 13.2 -O2, single thread)

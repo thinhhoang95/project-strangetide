@@ -99,7 +99,13 @@ void prepare_stage(double t, const StateVector& x, double epoch_unix, const Airc
     const double cl_wing_max = c.aero.cl_max + ac.cl_speedbrake * c.spoiler;
     c.n_stall = a.q * ac.wing_area * cl_wing_max / (c.mass * c.g);
     // Raw buffet onset applies to the clean wing only (the table is clean).
-    c.n_buffet = c.flap < 1e-6 ? a.q * ac.wing_area * ac.buffet_onset_cl(a.mach, &ood) / (c.mass * c.g) : kInf;
+    // The wing carries C_L - dC_L,sb (spoiler increment negative), so the clean
+    // onset table limits the *wing* coefficient: total onset = onset + dC_L,sb.
+    // Approximation: the clean-wing onset applies with spoilers deployed.
+    c.n_buffet = c.flap < 1e-6 ? a.q * ac.wing_area *
+                                     (ac.buffet_onset_cl(a.mach, &ood) + ac.cl_speedbrake * c.spoiler) /
+                                     (c.mass * c.g)
+                               : kInf;
     c.out_of_domain = ood;
 }
 

@@ -101,3 +101,39 @@ TEST_CASE("IAS/CAS calibration is configuration specific", "[airdata][aircraft]"
     CHECK(ac.vfe_for_position(1.0).value == ac.flaps[1].vfe.value);
     CHECK_FALSE(ac.vfe_for_position(0.0).active());
 }
+
+TEST_CASE("QNH altitude at a far-from-standard setting matches the closed form", "[atmosphere]") {
+    // Review 1: the altimeter is the ISA pressure-altitude law referenced to the
+    // setting, H = T0/L (1 - (p/QNH)^(R L/g0)), not pressure altitude plus a constant.
+    const double L = 0.0065;
+    const double n = phys::R_air * L / phys::g0;
+    for (double qnh_hpa : {980.0, 1040.0}) {
+        const double qnh = qnh_hpa * units::hpa;
+        for (double p_hpa : {970.0, 850.0, 700.0}) {
+            const double p = p_hpa * units::hpa;
+            const double expected = phys::T0 / L * (1.0 - std::pow(p / qnh, n));
+            CHECK_THAT(atmosphere::baro_altitude(p, qnh), WithinAbs(expected, 1e-6));
+            CHECK_THAT(atmosphere::pressure_at_baro_altitude(expected, qnh), WithinRel(p, 1e-12));
+        }
+    }
+    // The QNH - pressure altitude difference is not constant with height.
+    const double q = 980.0 * units::hpa;
+    const double d_low = atmosphere::baro_altitude(950 * units::hpa, q) - atmosphere::pressure_altitude(950 * units::hpa);
+    const double d_high = atmosphere::baro_altitude(500 * units::hpa, q) - atmosphere::pressure_altitude(500 * units::hpa);
+    CHECK(std::abs(d_high - d_low) > 20.0);
+}
+
+TEST_CASE("IAS from CAS inverts a steep calibration to well inside the placard margin", "[airdata][aircraft]") {
+    // Review 1: a fixed-point inverse understated IAS on steep calibration slopes.
+    AircraftModel ac = make_synthetic_twinjet();
+    ac.flaps[0].ias_correction = Table("ias_correction.0", "m/s",
+                                       {TableAxis{"ias", "m/s", {100 * units::kt, 140 * units::kt, 400 * units::kt}}},
+                                       {0.0, 30 * units::kt, 30 * units::kt});  // slope 0.75 below 140 kt
+    for (double ias_kt = 90.0; ias_kt <= 300.0; ias_kt += 2.5) {
+        for (double flap : {0.0, 0.5}) {
+            const double ias = ias_kt * units::kt;
+            const double cas = ac.cas_from_ias(ias, flap);
+            CHECK_THAT(ac.ias_from_cas(cas, flap) / units::kt, WithinAbs(ias_kt, 1e-6));
+        }
+    }
+}

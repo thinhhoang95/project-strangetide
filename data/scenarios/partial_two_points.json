@@ -1,0 +1,13 @@
+{
+  "schema": "strangetide.scenario/1",
+  "name": "Partial: between two arbitrary points, climbing at FL120 into an automatic cruise level",
+  "epoch": "2026-11-27T06:00:00Z",
+  "aircraft": "synthetic",
+  "route": {
+    "legs": [
+      {"fix": "P1", "position": "10.80, 106.65"},
+      {"fix": "P2", "position": "N16 03.0 E108 12.0"}
+    ]
+  },
+  "initial": {"altitude": "FL120", "speed": "280 kt", "vertical_speed": "+1500 fpm"}
+}

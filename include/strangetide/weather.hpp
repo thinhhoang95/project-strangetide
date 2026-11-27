@@ -15,6 +15,10 @@
 #include "strangetide/atmosphere.hpp"
 #include "strangetide/geodesy.hpp"
 
+namespace GeographicLib {
+class LocalCartesian;
+}
+
 namespace strangetide {
 
 using Vec3 = std::array<double, 3>;
@@ -64,6 +68,7 @@ public:
     [[nodiscard]] std::string version() const override { return version_; }
 
     [[nodiscard]] const atmosphere::AtmosphereColumn& column() const { return column_; }
+    [[nodiscard]] bool has_linear_field() const { return linear_; }
     [[nodiscard]] const std::vector<WindLayer>& profile() const { return profile_; }
     [[nodiscard]] double geoid_undulation() const { return geoid_; }
 
@@ -77,6 +82,7 @@ private:
     Mat3 grad_{};
     Vec3 rate_{};
     std::string version_ = "column-weather/1";
+    std::shared_ptr<const GeographicLib::LocalCartesian> lc_;
 };
 
 }  // namespace strangetide

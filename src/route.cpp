@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <cmath>
 #include <sstream>
 
@@ -84,6 +85,182 @@ RouteSegment make_geodesic(const geo::GeodesicPath& path, double off0, double of
     return s;
 }
 
+// ---------------------------------------------------------------------------
+// Dubins paths and holding patterns in a local east/north plane. Headings here
+// are math angles (counter-clockwise from east): h = pi/2 - azimuth.
+
+struct Piece {
+    char kind = 'S';     // 'L', 'R' (amount in rad) or 'S' (amount in m)
+    double amount = 0;
+};
+
+constexpr double kTwoPi = 2.0 * units::pi;
+
+double mod2pi(double a) {
+    a = std::fmod(a, kTwoPi);
+    return a < 0 ? a + kTwoPi : a;
+}
+
+V2 turn_center(V2 p, double h, char kind, double r) {
+    const double s = kind == 'L' ? 1.0 : -1.0;
+    return add(p, mul(r, V2{-s * std::sin(h), s * std::cos(h)}));
+}
+
+void advance(V2& p, double& h, const Piece& pc, double r) {
+    if (pc.kind == 'S') {
+        p = add(p, mul(pc.amount, V2{std::cos(h), std::sin(h)}));
+        return;
+    }
+    const double s = pc.kind == 'L' ? 1.0 : -1.0;
+    const V2 c = turn_center(p, h, pc.kind, r);
+    h += s * pc.amount;
+    p = add(c, mul(r, V2{s * std::sin(h), -s * std::cos(h)}));
+}
+
+struct DubinsPath {
+    bool ok = false;
+    std::array<Piece, 3> pieces{};
+    double length = kInf;
+};
+
+// Shortest of the six Dubins words from pose (p0, h0) to pose (p1, h1); each
+// candidate is checked by integrating it, so only geometrically exact paths are kept.
+DubinsPath dubins(V2 p0, double h0, V2 p1, double h1, double r) {
+    const V2 dp = sub(p1, p0);
+    const double d = std::hypot(dp[0], dp[1]) / r;
+    const double th = mod2pi(std::atan2(dp[1], dp[0]));
+    const double a = mod2pi(h0 - th), b = mod2pi(h1 - th);
+    const double sa = std::sin(a), sb = std::sin(b), ca = std::cos(a), cb = std::cos(b), cab = std::cos(a - b);
+    std::vector<std::array<Piece, 3>> cand;
+    auto add_word = [&](char k1, double t, char k2, double p, char k3, double q) {
+        if (!std::isfinite(t) || !std::isfinite(p) || !std::isfinite(q)) return;
+        cand.push_back({Piece{k1, t}, Piece{k2, k2 == 'S' ? p * r : p}, Piece{k3, q}});
+    };
+    if (double psq = 2 + d * d - 2 * cab + 2 * d * (sa - sb); psq >= 0) {  // LSL
+        const double t1 = std::atan2(cb - ca, d + sa - sb);
+        add_word('L', mod2pi(t1 - a), 'S', std::sqrt(psq), 'L', mod2pi(b - t1));
+    }
+    if (double psq = 2 + d * d - 2 * cab + 2 * d * (sb - sa); psq >= 0) {  // RSR
+        const double t1 = std::atan2(ca - cb, d - sa + sb);
+        add_word('R', mod2pi(a - t1), 'S', std::sqrt(psq), 'R', mod2pi(t1 - b));
+    }
+    if (double psq = -2 + d * d + 2 * cab + 2 * d * (sa + sb); psq >= 0) {  // LSR
+        const double p = std::sqrt(psq);
+        const double t2 = std::atan2(-ca - cb, d + sa + sb) - std::atan2(-2.0, p);
+        add_word('L', mod2pi(t2 - a), 'S', p, 'R', mod2pi(t2 - b));
+    }
+    if (double psq = -2 + d * d + 2 * cab - 2 * d * (sa + sb); psq >= 0) {  // RSL
+        const double p = std::sqrt(psq);
+        const double t2 = std::atan2(ca + cb, d - sa - sb) - std::atan2(2.0, p);
+        add_word('R', mod2pi(a - t2), 'S', p, 'L', mod2pi(b - t2));
+    }
+    if (double tmp = (6 - d * d + 2 * cab + 2 * d * (sa - sb)) / 8; std::abs(tmp) <= 1) {  // RLR
+        const double p = mod2pi(kTwoPi - std::acos(tmp));
+        const double t = mod2pi(a - std::atan2(ca - cb, d - sa + sb) + p / 2);
+        add_word('R', t, 'L', p, 'R', mod2pi(a - b - t + p));
+    }
+    if (double tmp = (6 - d * d + 2 * cab + 2 * d * (sb - sa)) / 8; std::abs(tmp) <= 1) {  // LRL
+        const double p = mod2pi(kTwoPi - std::acos(tmp));
+        const double t = mod2pi(-a - std::atan2(ca - cb, d + sa - sb) + p / 2);
+        add_word('L', t, 'R', p, 'L', mod2pi(b - a - t + p));
+    }
+    DubinsPath best;
+    for (const auto& w : cand) {
+        V2 p = p0;
+        double h = h0;
+        double len = 0;
+        for (const Piece& pc : w) {
+            advance(p, h, pc, r);
+            len += pc.kind == 'S' ? pc.amount : pc.amount * r;
+        }
+        const double pos_err = std::hypot(p[0] - p1[0], p[1] - p1[1]);
+        const double head_err = std::abs(std::remainder(h - h1, kTwoPi));
+        if (pos_err < 1e-6 * r + 1e-6 && head_err < 1e-7 && len < best.length) {
+            best.ok = true;
+            best.pieces = w;
+            best.length = len;
+        }
+    }
+    return best;
+}
+
+// Emit one piece as a route segment and advance the pose.
+void emit_piece(const geo::LocalTangentPlane& ltp, V2& p, double& h, const Piece& pc, double r, int leg,
+                const char* role, double corridor, double speed_limit, std::vector<RouteSegment>& out) {
+    if (pc.amount <= (pc.kind == 'S' ? 1.0 : 1e-6)) return;
+    const geo::LatLon p_ll = ltp.reverse(p[0], p[1]);
+    if (pc.kind == 'S') {
+        V2 q = p;
+        double hq = h;
+        advance(q, hq, pc, r);
+        const geo::GeodesicPath g = geo::GeodesicPath::between(p_ll, ltp.reverse(q[0], q[1]));
+        out.push_back(make_geodesic(g, 0.0, g.length(), leg, role, corridor));
+    } else {
+        const geo::LatLon c_ll = ltp.reverse(turn_center(p, h, pc.kind, r)[0], turn_center(p, h, pc.kind, r)[1]);
+        const double theta0 = geo::inverse(c_ll, p_ll).azi1_deg;
+        const double sweep = (pc.kind == 'R' ? 1.0 : -1.0) * pc.amount / units::deg;
+        out.push_back(make_arc(c_ll, r, theta0, sweep, leg, role, corridor));
+    }
+    out.back().speed_limit_ias = speed_limit;
+    advance(p, h, pc, r);
+}
+
+struct HoldBuild {
+    std::vector<RouteSegment> segments;
+    std::vector<double> passage_offsets;  // along-path offset of each fix passage from the hold start
+    int laps = 0;
+};
+
+// Entry (Dubins from the arrival heading to the start of the outbound leg) plus
+// `laps` racetrack circuits ending at the fix on the inbound course.
+std::optional<HoldBuild> build_hold(const PlanLeg& hold_leg, int hold_leg_index, double arrival_az_deg,
+                                    const CompileOptions& opt, double corridor, Diagnostics& diags) {
+    const HoldSpec& h = *hold_leg.hold;
+    double alt_ft = 10000.0;
+    if (hold_leg.altitude) {
+        alt_ft = (hold_leg.altitude->has_lower() ? hold_leg.altitude->lower : hold_leg.altitude->upper) / units::ft;
+    }
+    const double icao_kt = alt_ft <= 14000.0 ? 230.0 : alt_ft <= 20000.0 ? 240.0 : 265.0;
+    const double ias = h.speed_limit.value_or(icao_kt * units::kt);
+    const double tas = ias * (1.0 + 0.02 * std::max(0.0, alt_ft) / 1000.0);
+    const double gs = tas + 30.0 * units::kt;
+    const double r = gs * gs / (phys::g0 * std::tan(opt.design_bank));
+    const double leg_len = h.leg_distance.value_or(h.leg_time.value_or(alt_ft <= 14000.0 ? 60.0 : 90.0) * tas);
+    const int laps = h.exit == HoldSpec::Exit::Laps ? h.laps : std::max(h.laps, h.max_laps);
+    const char turn = h.turn == TurnDirection::Left ? 'L' : 'R';
+    const double sigma = turn == 'R' ? 1.0 : -1.0;
+
+    const geo::LocalTangentPlane ltp(hold_leg.fix);
+    const double h_in = units::pi / 2 - h.inbound_course_deg * units::deg;  // math heading of the inbound leg
+    const V2 n = mul(sigma, V2{std::sin(h_in), -std::cos(h_in)});           // toward the holding side
+    const V2 outbound_start = mul(2.0 * r, n);
+    const double h_arrival = units::pi / 2 - arrival_az_deg * units::deg;
+    const DubinsPath entry = dubins(V2{0, 0}, h_arrival, outbound_start, h_in + units::pi, r);
+    if (!entry.ok) {
+        diags.error("plan.hold_entry", "no hold entry path found at " + hold_leg.fix_ident, hold_leg.id);
+        return std::nullopt;
+    }
+    HoldBuild hb;
+    hb.laps = laps;
+    V2 p{0, 0};
+    double hd = h_arrival;
+    double offset = 0;
+    auto emit = [&](const Piece& pc, const char* role) {
+        const std::size_t before = hb.segments.size();
+        emit_piece(ltp, p, hd, pc, r, hold_leg_index, role, corridor, ias, hb.segments);
+        for (std::size_t i = before; i < hb.segments.size(); ++i) offset += hb.segments[i].s_end;  // provisional length
+    };
+    for (const Piece& pc : entry.pieces) emit(pc, "hold-entry");
+    for (int lap = 1; lap <= laps; ++lap) {
+        emit(Piece{'S', leg_len}, "hold");
+        emit(Piece{turn, units::pi}, "hold");
+        emit(Piece{'S', leg_len}, "hold");
+        hb.passage_offsets.push_back(offset);
+        if (lap < laps) emit(Piece{turn, units::pi}, "hold");
+    }
+    return hb;
+}
+
 }  // namespace
 
 double RouteSegment::curvature() const { return kind == SegmentKind::Arc ? sgn(sweep_deg) / radius : 0.0; }
@@ -117,6 +294,7 @@ PathProjection CompiledRoute::project(geo::LatLon p, int hint, double station_gu
     const int n = static_cast<int>(segments_.size());
     int seg = std::clamp(hint, 0, n - 1);
     bool moved_forward = false;
+    bool moved_backward = false;
     PathProjection out;
     for (int iter = 0; iter < n + 2; ++iter) {
         const RouteSegment& s = segments_[static_cast<std::size_t>(seg)];
@@ -151,22 +329,107 @@ PathProjection CompiledRoute::project(geo::LatLon p, int hint, double station_gu
         }
         if (local < 0.0 && seg > 0 && !moved_forward) {
             --seg;
+            moved_backward = true;
             continue;
         }
+        // In the wedge of a kinked joint a point lies beyond the end plane of one
+        // segment and before the start plane of the next: hold the joint station
+        // so station stays continuous and monotone across the joint.
+        if (moved_forward && local < 0.0) out.station = s.s_start;
+        if (moved_backward && local > s.length()) out.station = s.s_end;
         break;
     }
     return out;
 }
 
+PathProjection CompiledRoute::nearest(geo::LatLon p) const {
+    PathProjection best;
+    double best_d = kInf;
+    for (int k = 0; k < static_cast<int>(segments_.size()); ++k) {
+        const RouteSegment& s = segments_[static_cast<std::size_t>(k)];
+        // Foot point on this segment alone, clamped to its ends.
+        PathProjection q = project(p, k);
+        if (q.segment != k || q.station < s.s_start || q.station > s.s_end) {
+            q.segment = k;
+            q.station = std::clamp(q.station, s.s_start, s.s_end);
+        }
+        const PathPoint at = point_at(q.station);
+        const double d = geo::inverse(p, at.position).distance;
+        if (d < best_d - 1e-6) {
+            best_d = d;
+            best = project(p, k, q.station);
+            if (best.segment != k) {  // the walk left this segment: keep the clamped foot point
+                best = q;
+                best.azimuth = at.azimuth_deg * units::deg;
+                best.curvature = s.curvature();
+                best.cross_track = d;
+            }
+        }
+    }
+    return best;
+}
+
+std::optional<FlightPlan> truncate_plan_at(const CompiledRoute& route, geo::LatLon point, const std::string& ident,
+                                           Diagnostics& diags, double* off_track) {
+    const PathProjection pr = route.nearest(point);
+    if (off_track) *off_track = std::abs(pr.cross_track);
+    const RouteSegment& seg = route.segments()[static_cast<std::size_t>(pr.segment)];
+    const FlightPlan& plan = route.plan();
+    if (seg.role == "leg" || seg.role == "rf") {
+        FlightPlan out = truncate_plan_after(plan, seg.leg_index);
+        PlanLeg& end = out.legs.back();
+        end.fix = route.point_at(pr.station).position;
+        end.fix_ident = ident;
+        end.id = "END " + ident;
+        end.altitude.reset();
+        end.speed.reset();
+        end.rta.reset();
+        end.extra_altitudes.clear();
+        end.extra_speeds.clear();
+        end.fly_over = false;
+        end.hold.reset();
+        if (end.type != LegType::RF) {
+            end.type = LegType::TF;
+            end.arc_radius.reset();
+        }
+        return out;
+    }
+    // Transition or hold: snap to the fix of the crossing inside this segment
+    // (a fly-by bisector or hold passage), else to the previous leg's fix.
+    int leg = -1;
+    for (const RouteCrossing& c : route.crossings()) {
+        if (c.station >= seg.s_start - 1.0 && c.station <= seg.s_end + 1.0) {
+            leg = c.kind == CrossingKind::HoldPassage ? c.leg_index - 1 : c.leg_index;
+            break;
+        }
+    }
+    if (leg < 0) leg = std::max(0, seg.leg_index - 1);
+    diags.info("plan.end_snapped",
+               "end point lies on a " + seg.role + " segment; the route ends at " +
+                   plan.legs[static_cast<std::size_t>(leg)].fix_ident,
+               ident);
+    return truncate_plan_after(plan, leg);
+}
+
+FlightPlan truncate_plan_after(const FlightPlan& plan, int leg_index) {
+    FlightPlan out = plan;
+    const auto n = static_cast<std::size_t>(std::clamp(leg_index + 1, 1, static_cast<int>(plan.legs.size())));
+    out.legs.resize(n);
+    return out;
+}
+
 const RouteCrossing* CompiledRoute::crossing_for_leg(int leg_index) const {
-    for (const auto& c : crossings_) {
-        if (c.leg_index == leg_index) return &c;
+    // The last crossing of the leg: for a hold, its final (exit) fix passage.
+    for (auto it = crossings_.rbegin(); it != crossings_.rend(); ++it) {
+        if (it->leg_index == leg_index) return &*it;
     }
     return nullptr;
 }
 
 std::optional<CompiledRoute> compile_plan(const FlightPlan& plan, const CompileOptions& opt, Diagnostics& diags) {
-    const auto& legs = plan.legs;
+    // Work on a copy: coincident procedure joins merge their restrictions into it.
+    FlightPlan work = plan;
+    auto& legs = work.legs;
     if (legs.size() < 2) {
         diags.error("plan.too_short", "a plan needs an initial fix and at least one leg", plan.id);
         return std::nullopt;
@@ -178,8 +441,10 @@ std::optional<CompiledRoute> compile_plan(const FlightPlan& plan, const CompileO
         return std::nullopt;
     }
 
-    // Resolve the active fix sequence; merge coincident IF joins, reject everything unsupported.
+    // Resolve the active fix sequence; merge coincident IF joins, attach holds to
+    // their fix, reject everything unsupported.
     std::vector<int> active = {0};
+    std::map<std::size_t, int> holds;  // active position of the hold fix -> hold leg index
     for (int i = 1; i < static_cast<int>(legs.size()); ++i) {
         const PlanLeg& leg = legs[static_cast<std::size_t>(i)];
         if (std::abs(leg.fix.lat_deg) > 89.0) {
@@ -189,20 +454,49 @@ std::optional<CompiledRoute> compile_plan(const FlightPlan& plan, const CompileO
         }
         if (leg.type == LegType::IF) {
             const PlanLeg& prev = legs[static_cast<std::size_t>(active.back())];
-            if (geo::inverse(prev.fix, leg.fix).distance < 20.0) continue;  // join point of two procedures
+            if (geo::inverse(prev.fix, leg.fix).distance < 20.0) {  // join point of two procedures
+                if (!merge_restrictions(legs[static_cast<std::size_t>(active.back())], leg, diags)) return std::nullopt;
+                continue;
+            }
             diags.error("plan.discontinuity",
                         "unresolved discontinuity: " + describe(leg, i) + " does not start at " + prev.fix_ident,
                         leg.id);
             return std::nullopt;
         }
+        if ((leg.type == LegType::HM || leg.type == LegType::HA || leg.type == LegType::HF) && leg.hold) {
+            const PlanLeg& prev = legs[static_cast<std::size_t>(active.back())];
+            if (geo::inverse(prev.fix, leg.fix).distance > 50.0) {
+                diags.error("plan.hold_fix",
+                            describe(leg, i) + " holds at " + leg.fix_ident + " but the route arrives at " +
+                                prev.fix_ident,
+                            leg.id);
+                return std::nullopt;
+            }
+            if (holds.count(active.size() - 1)) {
+                diags.error("plan.hold_twice", "two holds at the same fix", leg.id);
+                return std::nullopt;
+            }
+            if (!(leg.hold->laps >= 1) || leg.hold->max_laps < 1 ||
+                (leg.hold->leg_distance && *leg.hold->leg_distance < 500.0) ||
+                (leg.hold->leg_time && *leg.hold->leg_time < 10.0)) {
+                diags.error("plan.hold_spec", describe(leg, i) + " has an invalid hold specification", leg.id);
+                return std::nullopt;
+            }
+            holds[active.size() - 1] = i;
+            continue;
+        }
         if (leg.type != LegType::TF && leg.type != LegType::RF) {
             diags.error("plan.unsupported_leg",
                         describe(leg, i) + " uses path terminator " + std::string(to_string(leg.type)) +
-                            ", which this release does not support (supported: IF, TF, RF)",
+                            ", which this release does not support (supported: IF, TF, RF, and HM/HA/HF holds)",
                         leg.id);
             return std::nullopt;
         }
         active.push_back(i);
+    }
+    if (holds.count(0)) {
+        diags.error("plan.hold_first", "a hold needs an inbound leg to its fix", legs[0].id);
+        return std::nullopt;
     }
 
     const double default_radius =
@@ -241,7 +535,9 @@ std::optional<CompiledRoute> compile_plan(const FlightPlan& plan, const CompileO
             const double sigma = to.turn == TurnDirection::Right ? 1.0 : -1.0;
             const geo::InverseResult r0 = geo::inverse(*to.arc_center, from.fix);
             const geo::InverseResult r1 = geo::inverse(*to.arc_center, to.fix);
-            const double tol = std::max(50.0, opt.rf_radius_tolerance * r1.distance);
+            // Both joins must lie on one circle: the arc starts within half the
+            // radial mismatch of the previous fix (checked again at assembly).
+            const double tol = std::max(20.0, opt.rf_radius_tolerance * r1.distance);
             if (std::abs(r0.distance - r1.distance) > tol) {
                 std::ostringstream os;
                 os << describe(to, active[k]) << ": start and end fixes are " << r0.distance << " m and "
@@ -249,11 +545,24 @@ std::optional<CompiledRoute> compile_plan(const FlightPlan& plan, const CompileO
                 diags.error("plan.rf_radius", os.str(), to.id);
                 return std::nullopt;
             }
+            const double r_mean = 0.5 * (r0.distance + r1.distance);
+            // A published radius (0.1 NM resolution in this source) must agree.
+            if (to.arc_radius && std::abs(*to.arc_radius - r_mean) > std::max(0.06 * units::nm, 0.02 * r_mean)) {
+                std::ostringstream os;
+                os << describe(to, active[k]) << ": published radius " << *to.arc_radius / units::nm
+                   << " NM but the fixes lie " << r_mean / units::nm << " NM from the centre";
+                diags.error("plan.rf_radius", os.str(), to.id);
+                return std::nullopt;
+            }
             b.arc = true;
             b.center = *to.arc_center;
-            b.radius = r1.distance;
+            b.radius = r_mean;
             b.theta0 = r0.azi1_deg;
             b.sweep = sweep_between(r0.azi1_deg, r1.azi1_deg, sigma);
+            if (std::abs(b.sweep) < 1.0) {
+                diags.error("plan.rf_degenerate", describe(to, active[k]) + " sweeps less than 1 deg", to.id);
+                return std::nullopt;
+            }
             b.length = b.radius * std::abs(b.sweep) * units::deg;
             b.entry_az = r0.azi2_deg + 90.0 * sigma;
             b.exit_az = r1.azi2_deg + 90.0 * sigma;
@@ -267,7 +576,12 @@ std::optional<CompiledRoute> compile_plan(const FlightPlan& plan, const CompileO
         BaseLeg& in = base[k];
         BaseLeg& out = base[k + 1];
         const PlanLeg& fix_leg = legs[static_cast<std::size_t>(in.leg_index)];
-        const double delta = geo::wrap180(out.entry_az - in.exit_az);
+        // After a hold the aircraft leaves the fix on the hold's inbound course, overflying it.
+        const auto hold_it = holds.find(k + 1);
+        const bool hold_here = hold_it != holds.end();
+        const double in_az =
+            hold_here ? legs[static_cast<std::size_t>(hold_it->second)].hold->inbound_course_deg : in.exit_az;
+        const double delta = geo::wrap180(out.entry_az - in_az);
         const double corridor = std::max(in.corridor, out.corridor);
         if (in.arc || out.arc) {
             if (std::abs(delta) > opt.rf_tangent_tolerance_deg) {
@@ -283,7 +597,7 @@ std::optional<CompiledRoute> compile_plan(const FlightPlan& plan, const CompileO
         const double turn = std::abs(delta);
         Transition& t = tx[k];
         const double radius = radius_for(fix_leg);
-        if (!fix_leg.fly_over) {
+        if (!fix_leg.fly_over && !hold_here) {
             if (turn > opt.max_flyby_turn_deg) {
                 std::ostringstream os;
                 os << "fly-by turn of " << turn << " deg at " << fix_leg.fix_ident << " exceeds "
@@ -310,7 +624,7 @@ std::optional<CompiledRoute> compile_plan(const FlightPlan& plan, const CompileO
             // If the nominal intercept angle would overshoot the course (negative
             // intercept length), reduce it until the two arcs join directly.
             const geo::LocalTangentPlane ltp(fix_leg.fix);
-            const double a_in = in.exit_az * units::deg;
+            const double a_in = in_az * units::deg;
             const double a_out = out.entry_az * units::deg;
             auto nsig = [&](double az) { return mul(sigma, right_normal(az)); };
             const V2 c1 = mul(radius, nsig(a_in));
@@ -385,7 +699,7 @@ std::optional<CompiledRoute> compile_plan(const FlightPlan& plan, const CompileO
 
     // Assemble segments with stations and crossing events.
     CompiledRoute route;
-    route.plan_ = plan;
+    route.plan_ = work;  // copy: `legs` (a reference into `work`) is still used below
     route.radius_ = default_radius;
     double s = 0.0;
     auto push = [&](RouteSegment seg) {
@@ -405,14 +719,46 @@ std::optional<CompiledRoute> compile_plan(const FlightPlan& plan, const CompileO
         }
         const PlanLeg& leg = legs[static_cast<std::size_t>(b.leg_index)];
         RouteCrossing c{b.leg_index, leg.fix_ident, leg.id, s, CrossingKind::FixPassage};
-        if (k + 1 == base.size()) {
+        const auto hold_it = holds.find(k + 1);
+        if (k + 1 == base.size() && hold_it == holds.end()) {
             c.kind = CrossingKind::RouteEnd;
         } else if (tx[k].kind == TxKind::FlyBy) {
             c.kind = CrossingKind::FlyByBisector;
             c.station = s + tx[k].crossing_offset;
         }
-        for (RouteSegment& seg : tx[k].segments) push(std::move(seg));
         route.crossings_.push_back(std::move(c));
+        if (hold_it != holds.end()) {
+            const PlanLeg& hold_leg = legs[static_cast<std::size_t>(hold_it->second)];
+            const auto hb = build_hold(hold_leg, hold_it->second, b.exit_az, opt, b.corridor, diags);
+            if (!hb) return std::nullopt;
+            const double s_hold = s;
+            for (RouteSegment seg : hb->segments) push(std::move(seg));
+            for (std::size_t lap = 0; lap < hb->passage_offsets.size(); ++lap) {
+                RouteCrossing hc{hold_it->second, hold_leg.fix_ident, hold_leg.id, s_hold + hb->passage_offsets[lap],
+                                 CrossingKind::HoldPassage};
+                hc.hold_lap = static_cast<int>(lap) + 1;
+                hc.hold_laps = hb->laps;
+                route.crossings_.push_back(std::move(hc));
+            }
+        }
+        for (RouteSegment& seg : tx[k].segments) push(std::move(seg));
+    }
+    // Every joint must close: a generated or published geometry that leaves a
+    // gap would make the path (and station) discontinuous.
+    auto endpoint = [](const RouteSegment& sg, bool at_end) {
+        if (sg.kind == SegmentKind::Geodesic) return sg.path.position(at_end ? sg.offset1 : sg.offset0);
+        return geo::direct(sg.center, sg.theta0_deg + (at_end ? sg.sweep_deg : 0.0), sg.radius).point;
+    };
+    for (std::size_t i = 1; i < route.segments_.size(); ++i) {
+        const double gap = geo::inverse(endpoint(route.segments_[i - 1], true), endpoint(route.segments_[i], false)).distance;
+        if (gap > opt.joint_tolerance) {
+            const PlanLeg& leg = legs[static_cast<std::size_t>(route.segments_[i].leg_index)];
+            std::ostringstream os;
+            os << "path gap of " << gap << " m between '" << route.segments_[i - 1].role << "' and '"
+               << route.segments_[i].role << "' segments near " << leg.fix_ident;
+            diags.error("plan.geometry_gap", os.str(), leg.id);
+            return std::nullopt;
+        }
     }
     return route;
 }

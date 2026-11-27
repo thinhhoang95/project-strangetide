@@ -49,10 +49,15 @@ double altitude_in_datum(const StageContext& ctx, AltitudeDatum datum, double al
     return ctx.air.h_msl;
 }
 
-double datum_rate_factor(const StageContext& ctx, AltitudeDatum datum) {
-    if (datum == AltitudeDatum::PressureAltitude || datum == AltitudeDatum::Qnh) {
-        // dHp/dz = (rho g) / (rho_isa(Hp) g0) = (T_isa(Hp) / T) (g / g0) at the same pressure.
+double datum_rate_factor(const StageContext& ctx, AltitudeDatum datum, double altimeter_setting) {
+    // dH/dz = (rho g) / (rho_ref(H) g0) = (T_isa(H) / T) (g / g0), with H the
+    // indicated altitude in the datum's reference atmosphere.
+    if (datum == AltitudeDatum::PressureAltitude) {
         return atmosphere::isa_temperature(ctx.air.pressure_altitude) / ctx.air.T * (ctx.g / phys::g0);
+    }
+    if (datum == AltitudeDatum::Qnh) {
+        const double h = atmosphere::baro_altitude(ctx.air.p, altimeter_setting);
+        return atmosphere::isa_temperature(h) / ctx.air.T * (ctx.g / phys::g0);
     }
     return 1.0;
 }
@@ -65,9 +70,12 @@ double to_cas(const StageContext& ctx, const AircraftModel& ac, double value, ai
         case SpeedBasis::EAS:
             return airdata::cas_from_tas(airdata::tas_from_eas(value, ctx.air.rho), ctx.air.p, ctx.air.T);
         case SpeedBasis::Mach: return airdata::cas_from_mach(value, ctx.air.p);
-        case SpeedBasis::TAS:
-        case SpeedBasis::GroundSpeed:  // planning approximation: treated as TAS
-            return airdata::cas_from_tas(value, ctx.air.p, ctx.air.T);
+        case SpeedBasis::TAS: return airdata::cas_from_tas(value, ctx.air.p, ctx.air.T);
+        case SpeedBasis::GroundSpeed: {
+            // Through the current wind triangle: the TAS that gives this ground speed now.
+            const double tas = std::max(1.0, value - (ctx.air.ground_speed - ctx.V));
+            return airdata::cas_from_tas(tas, ctx.air.p, ctx.air.T);
+        }
     }
     return value;
 }
@@ -84,9 +92,10 @@ double speed_target_cas(const StageContext& ctx, double station, const GuidanceS
     const double p = ctx.air.p;
     double target = 0;
     if (!gs.descent_started) {
-        target = gs.mode == VerticalMode::Climb
-                     ? std::min(prof.climb_cas, airdata::cas_from_mach(prof.climb_mach, p))
-                     : airdata::cas_from_mach(prof.cruise_mach, p);
+        // Climb schedule while climbing and while levelled at a climb constraint.
+        const bool climbing = gs.mode == VerticalMode::Climb || gs.mode == VerticalMode::AltitudeHold;
+        target = climbing ? std::min(prof.climb_cas, airdata::cas_from_mach(prof.climb_mach, p))
+                          : airdata::cas_from_mach(prof.cruise_mach, p);
     } else {
         target = std::min(prof.descent_cas, airdata::cas_from_mach(prof.descent_mach, p));
     }
@@ -112,9 +121,16 @@ double speed_target_cas(const StageContext& ctx, double station, const GuidanceS
         }
     }
 
-    if (gs.persistent_speed_limit < 1e100) {
-        target = std::min(target, to_cas(ctx, ac, gs.persistent_speed_limit, gs.persistent_speed_basis) -
-                                      2.0 * units::kt);
+    // Procedure speed limit of the current segment (e.g. maximum holding speed).
+    if (in.route) {
+        const RouteSegment& seg = in.route->segments()[static_cast<std::size_t>(in.route->segment_at(station))];
+        if (seg.speed_limit_ias < 1e100) {
+            target = std::min(target, to_cas(ctx, ac, seg.speed_limit_ias - 5.0 * units::kt, airdata::SpeedBasis::IAS));
+        }
+    }
+
+    for (const GuidanceState::SpeedCap& cap : gs.persistent_caps) {
+        target = std::min(target, to_cas(ctx, ac, cap.value, cap.basis) - 2.0 * units::kt);
     }
 
     // Plan decelerations so speed restrictions ahead are met at their crossings.
@@ -169,20 +185,29 @@ void compute_guidance(const StageContext& ctx, const PathProjection& proj, const
         const double s = ((thrust - drag) / ctx.mass - ctx.a_wind_v + ctx.frame_v - dv_des) / ctx.g;
         return std::asin(std::clamp(s, -1.0, 1.0));
     };
+    // Thrust anticipation: the flight-path angle lags its command by tau_gamma,
+    // so the energy share uses the thrust the engines will have reached by then
+    // (first-order spool), not the current thrust; otherwise a spool-up goes
+    // into speed first (an overshoot at a speed limit).
+    auto anticipated = [&](double cmd, double tau_spool) {
+        const double k = 1.0 - std::exp(-ac.tau_gamma / std::max(tau_spool, 1e-3));
+        return ctx.thrust + (cmd - ctx.thrust) * k;
+    };
     switch (gs.mode) {
         case VerticalMode::Climb:
             thrust_cmd = ctx.thrust_max;
-            gamma_target = std::clamp(energy_gamma(ctx.thrust), 0.0, g.gamma_max);
+            gamma_target = std::clamp(energy_gamma(anticipated(thrust_cmd, ac.engines.spool_tau_up)), 0.0, g.gamma_max);
             break;
         case VerticalMode::Descent:
             thrust_cmd = ctx.thrust_idle;
-            gamma_target = std::clamp(energy_gamma(ctx.thrust), g.gamma_min, 0.0);
+            gamma_target =
+                std::clamp(energy_gamma(anticipated(thrust_cmd, ac.engines.spool_tau_down)), g.gamma_min, 0.0);
             break;
         case VerticalMode::Cruise:
         case VerticalMode::AltitudeHold: {
             const double h = altitude_in_datum(ctx, gs.hold_datum, gs.hold_setting);
             const double hdot_datum = std::clamp(g.k_alt * (gs.hold_altitude - h), -g.max_vs_hold, g.max_vs_hold);
-            const double hdot_geo = hdot_datum / datum_rate_factor(ctx, gs.hold_datum);
+            const double hdot_geo = hdot_datum / datum_rate_factor(ctx, gs.hold_datum, gs.hold_setting);
             gamma_target = std::asin(std::clamp((hdot_geo - ctx.wx.wind[2]) / ctx.V, -0.25, 0.25));
             thrust_cmd = drag + ctx.mass * ctx.g * std::sin(gamma_target) +
                          ctx.mass * (dv_des + ctx.a_wind_v - ctx.frame_v);

@@ -61,7 +61,9 @@ struct AirwaySegment {
 
 struct Airway {
     std::string ident;
-    std::vector<AirwaySegment> segments;
+    std::vector<AirwaySegment> segments;  // in the published direction of this block
+    int declared_count = 0;
+    std::vector<std::string> problems;    // count mismatch, disconnected rows: the block is unusable
 };
 
 struct ProcLeg {
@@ -76,7 +78,12 @@ struct ProcLeg {
     int speed_code = 0;
     double speed_kt = 0;
     bool fly_over = false;
-    int line = 0;  // 1-based source line
+    double course_deg = 0;      // CF/hold inbound course (magnetic in the source)
+    double distance_nm = 0;     // hold leg distance
+    double arc_radius_nm = 0;   // RF published radius
+    double rnp_nm = 0;          // trailing RNP value, 0 if absent
+    int line = 0;               // 1-based source line
+    std::vector<std::string> problems;  // malformed fields: the leg must not be used
 };
 
 enum class ProcKind { Sid, Star, ApproachTransition, Final };
@@ -87,6 +94,7 @@ struct Procedure {
     std::string qualifier;   // runway, "ALL", or transition name
     std::string transition;  // APPTR transition fix
     std::vector<ProcLeg> legs;
+    std::vector<std::string> problems;  // malformed or unknown records inside the block
 };
 
 struct AirportProcedures {
@@ -145,10 +153,17 @@ struct RouteRequest {
     // 10,000 ft / 300 kt above), converted to TAS at the restriction altitude,
     // plus this wind allowance.
     double terminal_wind_margin_kt = 30.0;
+    // ATS blocks are published per direction; reversal is only allowed on request.
+    bool allow_airway_reversal = false;
+    int hold_laps = 1;  // circuits flown in a manually terminated (HM) hold
 };
 
-AltitudeWindow altitude_window_from_code(int code, double alt1_ft, double alt2_ft, double transition_altitude_ft,
-                                         double qnh, Diagnostics& diags, const std::string& where);
+// Windows for a restriction code. Usually one; a "between" whose bounds sit on
+// either side of the transition altitude becomes two windows, each in its own
+// datum (QNH lower bound, flight-level upper bound). Unknown codes are errors.
+std::vector<AltitudeWindow> altitude_windows_from_code(int code, double alt1_ft, double alt2_ft,
+                                                       double transition_altitude_ft, double qnh, Diagnostics& diags,
+                                                       const std::string& where);
 
 std::optional<FlightPlan> build_flight_plan(const Database& db, const RouteRequest& request, Diagnostics& diags);
 

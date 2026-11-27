@@ -55,6 +55,7 @@ struct GateSpec {
     int min_flap_detent = -1;                 // required, arrived flap detent
     bool gear_down = false;
     bool speedbrake_retracted = true;
+    std::optional<double> passage_tolerance;  // m: largest miss distance at the gate (default: the leg's corridor)
 };
 
 struct ReserveSpec {
@@ -86,6 +87,7 @@ struct SimSettings {
     double max_step = 10.0;               // s, Dormand-Prince
     double event_time_tolerance = 1e-3;   // s
     double max_duration = 10 * 3600.0;    // s
+    double max_wall_time = kInf;          // s of wall-clock time; the run stops with TimeLimit (solver deadlines)
     double sample_interval = 10.0;        // s between output samples (events always sampled)
     bool verify_extrema = false;          // replay: search margin minima inside each step
     bool record_samples = true;
@@ -115,6 +117,8 @@ struct CrossingRecord {
     double mass = 0;
     double flap = 0, gear = 0;
     CrossingKind kind = CrossingKind::FixPassage;
+    double lat_deg = 0, lon_deg = 0;  // where the crossing actually happened
+    double miss_distance = 0;         // m: from the fix (passages, gate) or from the path (fly-by bisector)
 };
 
 struct EventRecord {
@@ -140,7 +144,7 @@ struct MarginRecord {
     [[nodiscard]] bool satisfied() const { return !evaluated || margin >= -tolerance; }
 };
 
-enum class RunStatus { ReachedGate, FuelExhausted, TimeLimit, NoProgress, InvalidInitialState };
+enum class RunStatus { ReachedGate, FuelExhausted, TimeLimit, NoProgress, InvalidInitialState, IntegrationFailure };
 std::string_view to_string(RunStatus status);
 
 struct Trajectory {
@@ -186,18 +190,24 @@ struct ReplayTolerances {
     double crossing_time = 1.0;   // s
     double fuel_fraction = 0.001; // of trip fuel
     double fuel_absolute = 5.0;   // kg floor for short segments
+    double rel_tol = 1e-9;        // Dormand-Prince relative tolerance
+    double max_step = 4.0;        // s; interior samples every max_step / 4
 };
 
 struct ReplayReport {
     Trajectory replay;
     bool accepted = false;
-    double max_crossing_time_error = 0;  // s
+    double max_crossing_time_error = 0;  // s, over the ordered crossing sequence
     double fuel_error = 0;               // kg
+    double resolution = 0;               // s: largest gap between margin samples
     std::string reason;
+    std::string verification_note;
 };
 
+// `rollout` carries the behaviour-defining settings (guidance gains, ...) of the
+// trajectory being verified; replay changes only the numerical method.
 ReplayReport replay(const Problem& problem, const ProfileParams& profile, const Trajectory& candidate,
-                    const ReplayTolerances& tolerances = {});
+                    const ReplayTolerances& tolerances = {}, const SimSettings* rollout = nullptr);
 
 // Initial state -> 12-state vector, with explicit diagnostics for impossible states.
 std::optional<StateVector> make_initial_state(const Problem& problem, Diagnostics& diags);

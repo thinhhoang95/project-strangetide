@@ -1,6 +1,8 @@
 #include "strangetide/quantity.hpp"
 
 #include <cmath>
+#include <cstdlib>
+#include <string>
 #include <nlohmann/json.hpp>
 
 #include "strangetide/units.hpp"
@@ -116,16 +118,35 @@ std::optional<double> read_quantity(const nlohmann::json& j, std::string_view ke
         return std::nullopt;
     }
     const nlohmann::json& q = *it;
-    if (!q.is_object() || !q.contains("value") || !q.contains("unit")) {
-        diags.error("units.malformed", "expected {\"value\": number, \"unit\": string}", where);
-        return std::nullopt;
+    double v = 0;
+    std::string unit;
+    if (q.is_string()) {
+        // Compact form "20 NM", "1015 hPa", "58 t": a number and a unit, both required.
+        const std::string s = q.get<std::string>();
+        const char* begin = s.c_str();
+        char* end = nullptr;
+        v = std::strtod(begin, &end);
+        unit = std::string(end);
+        const auto b = unit.find_first_not_of(" \t");
+        const auto e = unit.find_last_not_of(" \t");
+        unit = b == std::string::npos ? std::string() : unit.substr(b, e - b + 1);
+        if (end == begin || (unit.empty() && dim != Dimension::Dimensionless)) {
+            diags.error("units.malformed", "expected \"<number> <unit>\", got '" + s + "'", where);
+            return std::nullopt;
+        }
+    } else {
+        if (!q.is_object() || !q.contains("value") || !q.contains("unit")) {
+            diags.error("units.malformed", "expected {\"value\": number, \"unit\": string} or \"<number> <unit>\"",
+                        where);
+            return std::nullopt;
+        }
+        if (!q["value"].is_number() || !q["unit"].is_string()) {
+            diags.error("units.malformed", "value must be a number and unit a string", where);
+            return std::nullopt;
+        }
+        v = q["value"].get<double>();
+        unit = q["unit"].get<std::string>();
     }
-    if (!q["value"].is_number() || !q["unit"].is_string()) {
-        diags.error("units.malformed", "value must be a number and unit a string", where);
-        return std::nullopt;
-    }
-    const double v = q["value"].get<double>();
-    const std::string unit = q["unit"].get<std::string>();
     if (!std::isfinite(v)) {
         diags.error("units.nonfinite", "quantity is not finite", where);
         return std::nullopt;

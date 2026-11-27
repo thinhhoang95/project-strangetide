@@ -102,7 +102,8 @@ TEST_CASE("Speed gate and spoiler/flap conflict resolve inside one outer step", 
         const EventRecord* sb_out = find_event(*t, "config", "speedbrake extend selected");
         const EventRecord* gate = find_event(*t, "config", "speedbrake retract before flap 1");
         const EventRecord* sb_in = find_event(*t, "actuator", "speedbrake at 0");
-        const EventRecord* flap_sel = find_event(*t, "config", "flap selected after speedbrake retraction");
+        const EventRecord* flap_sel = find_event(*t, "config", "flap 1 selected");
+        CHECK(find_event(*t, "config", "speedbrake retracted; flap step re-evaluated"));
         const EventRecord* flap_in = find_event(*t, "actuator", "flap at 1");
         REQUIRE(sb_out);
         REQUIRE(gate);
@@ -170,4 +171,28 @@ TEST_CASE("IAS placard with nonzero calibration moves the extension event", "[ai
     REQUIRE(t_pred > 0);
     CHECK_THAT(eb->t, WithinAbs(t_pred, 0.05));
     CHECK(ea->t - eb->t > 4.0);  // 3 kt earlier at roughly 0.5 kt/s
+}
+
+TEST_CASE("Speedbrake commanded and flap selected at the same instant: no wait, no deployment", "[actuator][events]") {
+    // Review 1: a flap command must not wait for a spoiler retraction that was
+    // never scheduled. Below the flap 1 permission speed from the start, SB+ and
+    // F1 execute in the same sequencer pass: the extension is cancelled before
+    // any motion and the flap is selected at once.
+    using K = ConfigStep::Kind;
+    DecelSetup s = decel_setup({ConfigStep{K::SpeedbrakeExtend, 0}, ConfigStep{K::Flap, 1}});
+    s.problem.aircraft.speedbrake_max_flap_detent = 0;
+    s.problem.initial.speed = 215 * units::kt;
+    const Trajectory t = simulate(s.problem, s.profile, fixed_step(0.5, 60.0));
+    INFO(t.status_detail);
+    const EventRecord* cancelled = find_event(t, "config", "speedbrake extension cancelled for flap 1");
+    const EventRecord* flap_sel = find_event(t, "config", "flap 1 selected");
+    REQUIRE(cancelled);
+    REQUIRE(flap_sel);
+    CHECK(cancelled->t == 0.0);
+    CHECK(flap_sel->t == 0.0);
+    CHECK_FALSE(find_event(t, "config", "speedbrake retract before flap"));
+    REQUIRE(find_event(t, "actuator", "flap at 1"));
+    for (const auto& smp : t.samples) CHECK(smp.speedbrake == 0.0);
+    const MarginRecord* overlap = t.margin("config.speedbrake_flap");
+    if (overlap) CHECK(overlap->satisfied());
 }

@@ -4,6 +4,7 @@
 // (m, s, kg, N, Pa, K, rad). Conversions happen only at I/O boundaries.
 
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 namespace strangetide {
@@ -33,5 +34,6 @@ inline constexpr double r0_geopotential = 6356766.0;     // Earth radius for geo
 }  // namespace phys
 
 inline constexpr double kInf = 1e300;  // finite stand-in for an unbounded limit
+inline constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
 }  // namespace strangetide

@@ -1,0 +1,109 @@
+info [initial.default_mass] zero-fuel mass not given: OEW + 60 % of the maximum payload = 54540 kg (at initial.zero_fuel_mass)
+info [compile.predicted_speed] fix transitions sized from the predicted ground speed at each fix (at compile)
+info [profile.vnav] level start: cruise at the initial level 25000 ft; TOD 262.635 NM before the end (at profile)
+info [initial.planned_fuel] fuel not given: planned 3835 kg (burn to the end + 5 %, final reserve, gate-to-landing burn) (at initial.fuel)
+scenario: Partial: FL250 cruise, two-lap hold at SYNB (FL150B), approach to SYNG
+legs:
+  IF SYNA (LEG 0 SYNA)
+  TF SYNB (LEG 1 SYNB) alt AT OR BELOW FL150
+  HM SYNB (HOLD SYNB)
+  TF SYNG (LEG 2 SYNG)
+baseline: FL250 M0.780, descent 280 kt, TOD 262.6 NM before gate, decel 30.0 NM before gate, config F1>F2>GEAR>F3>FULL
+status reached_gate, all constraints satisfied
+  ETA 2026-11-27T07:16:42.705Z (+4602.7 s), fuel 2367.0 kg, objective 2367.0
+  RK4 (event-aligned): 2064 steps, 8428 RHS evaluations, 11 event localizations, 43.8 ms wall
+  model SYN-TWIN-1@0.1.0, weather scenario-column-weather/1
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+SYNA             0.0  2026-11-27T06:00:00.000Z     FL250    292.5   0.700    421.5     58375  0.00
+SYNB          1382.5  2026-11-27T06:23:02.524Z     FL146    228.4   0.451    283.0     57563  0.00
+SYNB          1738.3  2026-11-27T06:28:58.268Z     FL146    225.0   0.445    279.1     57389  0.00
+SYNB          2094.1  2026-11-27T06:34:54.086Z     FL146    225.0   0.445    279.1     57215  0.00
+SYNG          4602.7  2026-11-27T07:16:42.705Z      2700    140.0   0.229    150.0     56008  4.00
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             21.48  kt           100.0  LEG 1 SYNB
+envelope.mmo                            0.0400  Mach         100.0  LEG 1 SYNB
+envelope.min_speed                       21.39  kt          4207.1  LEG 2 SYNG
+envelope.lift                            1.087  g           4207.1  LEG 2 SYNG
+envelope.buffet                          0.824  g           1382.5  HOLD SYNB
+envelope.buffet_reserve                  1.136  g              0.0  LEG 1 SYNB
+envelope.bank                            10.25  deg         2156.1  LEG 2 SYNG
+envelope.bank_available                  10.85  deg         2156.1  LEG 2 SYNG
+envelope.load                            1.000  g           4207.1  LEG 2 SYNG
+envelope.ceiling                       14800.0  ft             0.0  LEG 1 SYNB
+route.corridor                           0.984  NM          2178.1  LEG 2 SYNG
+passage.LEG 0 SYNA                       1.000  NM             0.0  LEG 0 SYNA
+procedure.hold_speed                      1.65  kt          1382.5  HOLD SYNB
+passage.LEG 1 SYNB                       0.997  NM          1382.5  LEG 1 SYNB
+alt.LEG 1 SYNB                           375.7  ft          1382.5  LEG 1 SYNB
+passage.HOLD SYNB                        0.996  NM          2094.1  HOLD SYNB
+envelope.speed_limit                      4.18  kt          2270.1  LEG 2 SYNG
+envelope.vfe                              4.74  kt          4121.1  LEG 2 SYNG
+envelope.vlo_extend                      54.00  kt          4070.8  LEG 2 SYNG
+envelope.vle                             84.97  kt          4072.8  LEG 2 SYNG
+passage.LEG 2 SYNG                       1.000  NM          4602.7  LEG 2 SYNG
+gate.altitude                             -0.0  ft          4602.7  LEG 2 SYNG
+gate.speed                               10.00  kt          4602.7  LEG 2 SYNG
+gate.flap                                0.000  detent      4602.7  LEG 2 SYNG
+gate.gear                                0.000  fraction    4602.7  LEG 2 SYNG
+gate.speedbrake                         -0.000  fraction    4602.7  LEG 2 SYNG
+fuel.reserve                             118.3  kg          4602.7  LEG 2 SYNG
+mass.landing                           10141.7  kg          4602.7  LEG 2 SYNG
+  wrote output/2026-11-28_0244_partial_trajectories/partial_hold\baseline.csv and .json
+outcome: verified_feasible - verified candidate: fuel 2167.36 kg, replayed objective 2167.36 (verified baseline 2367.03)
+rollouts 428, wall 60.93 s
+baseline: feasible (replay-verified), objective 2367.0
+accepted: FL250 M0.740, descent 280 kt, TOD 261.5 NM before gate, decel 3.0 NM before gate, config F1>F2>F3>GEAR>FULL
+replay: accepted (accepted), max crossing-time error 0.188 s, fuel error 0.00 kg, replay wall 1042.5 ms
+candidates:
+  M0.74 seq 0                feasible   J=2168.1
+  M0.77 seq 0                feasible   J=2193.5
+  M0.8 seq 0                 feasible   J=2217.2
+  refine M0.755              feasible   J=2181.6
+  M0.74 seq 1                feasible   J=2167.4
+  M0.74 seq 2                feasible   J=2168.1
+  M0.74 seq 3                feasible   J=2171.4
+  verified by replay         feasible   J=2167.4
+status reached_gate, all constraints satisfied
+  ETA 2026-11-27T07:14:41.042Z (+4481.0 s), fuel 2167.4 kg, objective 2167.4
+  RK4 (event-aligned): 1990 steps, 8068 RHS evaluations, 9 event localizations, 167.2 ms wall
+  model SYN-TWIN-1@0.1.0, weather scenario-column-weather/1
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+SYNA             0.0  2026-11-27T06:00:00.000Z     FL250    292.5   0.700    421.5     58375  0.00
+SYNB          1431.1  2026-11-27T06:23:51.085Z     FL150    228.4   0.454    284.6     57593  0.00
+SYNB          1784.9  2026-11-27T06:29:44.932Z     FL150    225.0   0.448    280.6     57420  0.00
+SYNB          2138.8  2026-11-27T06:35:38.826Z     FL150    225.0   0.448    280.6     57247  0.00
+SYNG          4481.0  2026-11-27T07:14:41.042Z      2700    147.8   0.241    158.1     56208  4.00
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             39.60  kt            68.0  LEG 1 SYNB
+envelope.mmo                            0.0800  Mach          68.0  LEG 1 SYNB
+envelope.min_speed                        2.93  kt          4406.0  LEG 2 SYNG
+envelope.lift                            0.746  g           4406.0  LEG 2 SYNG
+envelope.buffet                          0.451  g           4406.0  LEG 2 SYNG
+envelope.buffet_reserve                  1.136  g              0.0  LEG 1 SYNB
+envelope.bank                             8.00  deg         2210.8  LEG 2 SYNG
+envelope.bank_available                   8.60  deg         2210.8  LEG 2 SYNG
+envelope.load                            1.000  g           4481.0  LEG 2 SYNG
+envelope.ceiling                       14800.0  ft             0.0  LEG 1 SYNB
+route.corridor                           0.944  NM          2216.8  LEG 2 SYNG
+passage.LEG 0 SYNA                       1.000  NM             0.0  LEG 0 SYNA
+procedure.hold_speed                      1.64  kt          1431.1  HOLD SYNB
+passage.LEG 1 SYNB                       0.998  NM          1431.1  LEG 1 SYNB
+alt.LEG 1 SYNB                            19.5  ft          1431.1  LEG 1 SYNB
+passage.HOLD SYNB                        0.996  NM          2138.8  HOLD SYNB
+envelope.speed_limit                      4.18  kt          2326.8  LEG 2 SYNG
+envelope.vfe                              9.49  kt          4442.0  LEG 2 SYNG
+envelope.vlo_extend                      69.00  kt          4423.5  LEG 2 SYNG
+envelope.vle                            100.36  kt          4425.5  LEG 2 SYNG
+passage.LEG 2 SYNG                       1.000  NM          4481.0  LEG 2 SYNG
+gate.altitude                              0.0  ft          4481.0  LEG 2 SYNG
+gate.speed                                7.24  kt          4481.0  LEG 2 SYNG
+gate.flap                                0.000  detent      4481.0  LEG 2 SYNG
+gate.gear                                0.000  fraction    4481.0  LEG 2 SYNG
+gate.speedbrake                         -0.000  fraction    4481.0  LEG 2 SYNG
+fuel.reserve                             317.9  kg          4481.0  LEG 2 SYNG
+mass.landing                            9942.1  kg          4481.0  LEG 2 SYNG
+  wrote output/2026-11-28_0244_partial_trajectories/partial_hold\optimized.csv and .json
+
+real	1m1.266s
+user	0m0.000s
+sys	0m0.015s

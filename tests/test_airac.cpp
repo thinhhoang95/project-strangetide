@@ -16,23 +16,49 @@ const std::string kMini = std::string(STRANGETIDE_TEST_DATA_DIR) + "/airac_mini"
 TEST_CASE("Altitude restriction codes keep their published basis", "[airac]") {
     Diagnostics d;
     const double qnh = 1008 * units::hpa;
-    const auto at = airac::altitude_window_from_code(1, 3000, 0, 11000, qnh, d, "x");
+    const auto one = [&](int code, double a1, double a2) {
+        const auto v = airac::altitude_windows_from_code(code, a1, a2, 11000, qnh, d, "x");
+        REQUIRE(v.size() == 1);
+        return v.front();
+    };
+    const auto at = one(1, 3000, 0);
     CHECK(at.datum == AltitudeDatum::Qnh);
     CHECK(at.altimeter_setting == qnh);
     CHECK_THAT(at.lower / units::ft, WithinAbs(2900, 1e-9));
     CHECK_THAT(at.upper / units::ft, WithinAbs(3100, 1e-9));
-    const auto above = airac::altitude_window_from_code(2, 4000, 0, 11000, qnh, d, "x");
+    const auto above = one(2, 4000, 0);
     CHECK(above.has_lower());
     CHECK_FALSE(above.has_upper());
-    const auto below = airac::altitude_window_from_code(3, 9000, 0, 11000, qnh, d, "x");
+    const auto below = one(3, 9000, 0);
     CHECK(below.has_upper());
     CHECK_FALSE(below.has_lower());
-    const auto between = airac::altitude_window_from_code(4, 19000, 15000, 11000, qnh, d, "x");
+    const auto between = one(4, 19000, 15000);
     CHECK(between.datum == AltitudeDatum::PressureAltitude);  // flight levels above the transition altitude
     CHECK_THAT(between.upper / units::ft, WithinAbs(19000, 1e-9));
     CHECK_THAT(between.lower / units::ft, WithinAbs(15000, 1e-9));
     CHECK(between.published == "between FL150 and FL190");
+    CHECK(airac::altitude_windows_from_code(0, 0, 0, 11000, qnh, d, "x").empty());
     CHECK_FALSE(d.has_errors());
+}
+
+TEST_CASE("A window straddling the transition altitude keeps one datum per bound", "[airac]") {
+    Diagnostics d;
+    const double qnh = 995 * units::hpa;
+    const auto v = airac::altitude_windows_from_code(4, 15000, 9000, 11000, qnh, d, "x");
+    REQUIRE(v.size() == 2);
+    // Lower bound: 9000 ft on QNH; upper bound: FL150 on standard pressure.
+    CHECK(v[0].datum == AltitudeDatum::Qnh);
+    CHECK(v[0].altimeter_setting == qnh);
+    CHECK(v[0].has_lower());
+    CHECK_FALSE(v[0].has_upper());
+    CHECK_THAT(v[0].lower / units::ft, WithinAbs(9000, 1e-9));
+    CHECK(v[1].datum == AltitudeDatum::PressureAltitude);
+    CHECK(v[1].has_upper());
+    CHECK_FALSE(v[1].has_lower());
+    CHECK_THAT(v[1].upper / units::ft, WithinAbs(15000, 1e-9));
+    // An unknown code is an explicit error, never an unrestricted leg.
+    CHECK(airac::altitude_windows_from_code(7, 5000, 0, 11000, qnh, d, "x").empty());
+    CHECK(d.contains("airac.altitude_code"));
 }
 
 TEST_CASE("Procedure file parsing", "[airac]") {
@@ -102,9 +128,14 @@ TEST_CASE("Route builder: airways both directions, STAR, approach, gate", "[aira
     auto route = compile_plan(*plan, CompileOptions{}, d);
     CHECK(route);
 
-    // Reverse direction along a one-record airway.
+    // Against the direction of a one-record airway: refused unless the caller
+    // states the airway is bidirectional.
     airac::RouteRequest rev;
     rev.route = "CHARL Z2 DELTA";
+    Diagnostics d_rev;
+    CHECK_FALSE(airac::build_flight_plan(*db, rev, d_rev));
+    CHECK(d_rev.contains("airac.airway"));
+    rev.allow_airway_reversal = true;
     auto p2 = airac::build_flight_plan(*db, rev, d);
     REQUIRE(p2);
     CHECK(p2->legs.back().fix_ident == "DELTA");

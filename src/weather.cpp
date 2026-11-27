@@ -1,5 +1,7 @@
 #include "strangetide/weather.hpp"
 
+#include <GeographicLib/LocalCartesian.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -22,6 +24,7 @@ ColumnWeather::ColumnWeather(atmosphere::AtmosphereColumn column, std::vector<Wi
 void ColumnWeather::set_linear_field(geo::LatLon reference_point, double t_ref, const Mat3& gradient,
                                      const Vec3& rate) {
     linear_ = true;
+    lc_ = std::make_shared<const GeographicLib::LocalCartesian>(reference_point.lat_deg, reference_point.lon_deg, 0.0);
     ref_ = reference_point;
     t_ref_ = t_ref;
     grad_ = gradient;
@@ -62,22 +65,39 @@ void ColumnWeather::sample(double t_unix, double lat, double lon, double h_ell, 
     }
 
     if (linear_) {
-        // Local ENU offset from the reference point (small-area approximation,
-        // adequate for an analytic test field).
-        const double lat0 = ref_.lat_deg * units::deg;
-        const double lon0 = ref_.lon_deg * units::deg;
-        const double x_e = (lon - lon0) * (geo::normal_radius(lat0)) * std::cos(lat0);
-        const double x_n = (lat - lat0) * geo::meridian_radius(lat0);
-        const double x_u = out.h_msl;
-        const double x[3] = {x_e, x_n, x_u};
-        for (int i = 0; i < 3; ++i) {
-            for (int j = 0; j < 3; ++j) {
-                out.wind[static_cast<std::size_t>(i)] += grad_[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] * x[j];
-                out.dwind_dx[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] +=
-                    grad_[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)];
+        // The field is linear in the reference point's local tangent (ENU) frame:
+        // W_ref = G x_ref + rate (t - t_ref). M maps local ENU vectors at the
+        // aircraft into that frame, so W_local = M^T W_ref, dW/dx_local = M^T G M
+        // and dW/dt_local = M^T rate (consistent anywhere, across the dateline too).
+        double xr[3] = {0, 0, 0};
+        std::vector<double> m(9);
+        lc_->Forward(lat / units::deg, lon / units::deg, out.h_msl, xr[0], xr[1], xr[2], m);
+        auto M = [&](std::size_t i, std::size_t j) { return m[3 * i + j]; };
+        Vec3 w_ref{};
+        Mat3 gm{};  // G M
+        for (std::size_t i = 0; i < 3; ++i) {
+            w_ref[i] = rate_[i] * (t_unix - t_ref_);
+            for (std::size_t j = 0; j < 3; ++j) w_ref[i] += grad_[i][j] * xr[j];
+            for (std::size_t j = 0; j < 3; ++j) {
+                double s = 0;
+                for (std::size_t k = 0; k < 3; ++k) s += grad_[i][k] * M(k, j);
+                gm[i][j] = s;
             }
-            out.wind[static_cast<std::size_t>(i)] += rate_[static_cast<std::size_t>(i)] * (t_unix - t_ref_);
-            out.dwind_dt[static_cast<std::size_t>(i)] += rate_[static_cast<std::size_t>(i)];
+        }
+
+        for (std::size_t i = 0; i < 3; ++i) {
+            double w = 0, r = 0;
+            for (std::size_t k = 0; k < 3; ++k) {
+                w += M(k, i) * w_ref[k];
+                r += M(k, i) * rate_[k];
+            }
+            out.wind[i] += w;
+            out.dwind_dt[i] += r;
+            for (std::size_t j = 0; j < 3; ++j) {
+                double s = 0;
+                for (std::size_t k = 0; k < 3; ++k) s += M(k, i) * gm[k][j];
+                out.dwind_dx[i][j] += s;
+            }
         }
     }
 }

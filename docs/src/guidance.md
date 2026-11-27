@@ -6,13 +6,16 @@
   - Climb: max climb thrust, energy law.
   - Cruise and AltitudeHold: hold the altitude in its own datum, autothrust on speed.
   - Descent: idle, speed on pitch, never climbs.
+  - Climb and descent share energy using the thrust the engines will reach within the flight-path lag (first-order spool anticipation), so a spool-up is not absorbed as speed first.
 - `speed_target_cas` combines:
-  - Mach/CAS schedules
-  - configuration-step targets below placards
-  - persisting procedure speed limits
-  - planned deceleration to restrictions ahead: a TAS-rate plan converted through CAS/TAS and CAS/GS, ending one tracking time-constant early
-  - 250 kt below 10,000 ft QNH, in climb and descent (target 5 kt below)
-  - VMO/MMO
-  - a floor at the current configuration's minimum speed
+  - Mach/CAS schedules; the climb schedule also applies while levelled at a climb constraint;
+  - configuration-step targets below placards;
+  - the segment's procedure limit (holding speed);
+  - persisting procedure speed limits, one per basis;
+  - planned deceleration to restrictions ahead: a TAS-rate plan converted through CAS/TAS and CAS/GS, ending one tracking time-constant early;
+  - 250 kt below 10,000 ft QNH, in climb and descent (target 5 kt below);
+  - VMO/MMO;
+  - a floor at the current configuration's minimum speed.
+- `to_cas` converts each basis, ground speed through the current wind triangle.
 - `ProfileParams` options: `persist_procedure_speed_limits`, `automatic_speedbrake` (descent drag management, implemented in the simulator).
-- `ProfileParams`: the decision variables (cruise Mach, TOD and deceleration stations, configuration sequence, ...).
+- `ProfileParams` holds the decision variables: cruise Mach, TOD and deceleration stations (`kInf` = none), and the configuration sequence.

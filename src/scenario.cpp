@@ -6,6 +6,8 @@
 #include <nlohmann/json.hpp>
 #include <sstream>
 
+#include "strangetide/friendly.hpp"
+#include "strangetide/guidance.hpp"
 #include "strangetide/quantity.hpp"
 
 namespace strangetide {
@@ -163,43 +165,147 @@ namespace {
 using nlohmann::json;
 
 std::optional<AltitudeDatum> parse_datum(const std::string& s) {
-    if (s == "FL" || s == "pressure_altitude") return AltitudeDatum::PressureAltitude;
+    if (s == "FL" || s == "pressure_altitude" || s == "STD") return AltitudeDatum::PressureAltitude;
     if (s == "QNH") return AltitudeDatum::Qnh;
     if (s == "MSL") return AltitudeDatum::Msl;
-    if (s == "ELL" || s == "ellipsoidal") return AltitudeDatum::Ellipsoidal;
+    if (s == "ELL" || s == "ellipsoidal" || s == "HAE") return AltitudeDatum::Ellipsoidal;
     return std::nullopt;
 }
 
+struct AltValue {
+    double value = 0;
+    AltitudeDatum datum = AltitudeDatum::Qnh;
+    double setting = phys::p0;
+};
+
+// Every reader accepts the unit-explicit object form and the compact/friendly
+// string forms; failures are diagnostics with the JSON path.
 struct Reader {
     Diagnostics& d;
+    friendly::DatumContext dc;
+    double epoch = 0;
 
     std::optional<double> q(const json& j, const char* key, Dimension dim, const std::string& ctx, bool opt = false) {
         return read_quantity(j, key, dim, d, ctx, opt);
     }
 
-    // {"value", "unit", "basis"}
-    std::optional<std::pair<double, airdata::SpeedBasis>> speed(const json& j, const char* key, const std::string& ctx,
-                                                                bool opt = false) {
-        const auto it = j.find(key);
-        if (it == j.end()) {
-            if (!opt) d.error("schema.missing", "required speed is missing", ctx + "." + key);
+    const json* find(const json& parent, const char* key, const std::string& ctx, bool opt, const char* what) {
+        const auto it = parent.find(key);
+        if (it == parent.end()) {
+            if (!opt) d.error("schema.missing", std::string("required ") + what + " is missing", ctx + "." + key);
+            return nullptr;
+        }
+        return &*it;
+    }
+
+    // "FL350", "5000 ft QNH", or {"value","unit"} with an optional sibling datum
+    // key; without a datum, FL at/above the transition altitude, QNH below.
+    std::optional<AltValue> altitude(const json& parent, const char* key, const std::string& ctx, bool opt = false,
+                                     const char* datum_key = nullptr) {
+        const json* j = find(parent, key, ctx, opt, "altitude");
+        if (!j) return std::nullopt;
+        friendly::Altitude a;
+        if (j->is_string()) {
+            auto r = friendly::parse_altitude(j->get<std::string>(), d, ctx + "." + key);
+            if (!r) return std::nullopt;
+            a = *r;
+        } else {
+            auto v = q(parent, key, Dimension::Length, ctx);
+            if (!v) return std::nullopt;
+            a.value = *v;
+        }
+        if (datum_key && parent.contains(datum_key)) {
+            const auto dt = parse_datum(parent[datum_key].get<std::string>());
+            if (!dt) {
+                d.error("schema.datum", "unknown altitude datum (FL, QNH, MSL, ELL)", ctx + "." + datum_key);
+                return std::nullopt;
+            }
+            a.datum = *dt;
+            a.datum_explicit = true;
+        }
+        const double setting = friendly::resolve_datum(a, dc);
+        return AltValue{a.value, a.datum, setting};
+    }
+
+    // "250 kt", "M0.78", "450 KTAS", or {"value","unit","basis"}.
+    std::optional<friendly::Speed> speed(const json& parent, const char* key, const std::string& ctx, bool opt = false) {
+        const json* j = find(parent, key, ctx, opt, "speed");
+        if (!j) return std::nullopt;
+        if (j->is_string()) return friendly::parse_speed(j->get<std::string>(), d, ctx + "." + key);
+        if (j->is_number()) {  // a bare number is a Mach number
+            const double m = j->get<double>();
+            if (m > 0 && m < 5) return friendly::Speed{m, airdata::SpeedBasis::Mach};
+            d.error("schema.speed", "a bare number is read as Mach; give a unit for other speeds", ctx + "." + key);
             return std::nullopt;
         }
-        const std::string b = it->value("basis", std::string());
-        const auto basis = airdata::parse_speed_basis(b);
+        const auto basis = airdata::parse_speed_basis(j->value("basis", std::string()));
         if (!basis) {
             d.error("schema.speed_basis", "speed needs a basis (IAS/CAS/EAS/TAS/Mach)", ctx + "." + key);
             return std::nullopt;
         }
-        const json wrap = {{"v", *it}};
-        const auto v = read_quantity(wrap, "v", *basis == airdata::SpeedBasis::Mach ? Dimension::Dimensionless
-                                                                                     : Dimension::Speed,
-                                     d, ctx + "." + key);
+        const json wrap = {{"v", *j}};
+        const auto v = read_quantity(wrap, "v",
+                                     *basis == airdata::SpeedBasis::Mach ? Dimension::Dimensionless : Dimension::Speed, d,
+                                     ctx + "." + key);
         if (!v) return std::nullopt;
-        return std::pair{*v, *basis};
+        return friendly::Speed{*v, *basis};
     }
 
-    std::optional<AltitudeWindow> altitude_window(const json& j, const std::string& ctx, double qnh) {
+    std::optional<double> mach(const json& parent, const char* key, const std::string& ctx, double fallback) {
+        if (!parent.contains(key)) return fallback;
+        const auto s = speed(parent, key, ctx);
+        if (!s) return std::nullopt;
+        if (s->basis != airdata::SpeedBasis::Mach) {
+            d.error("schema.speed_basis", "expected a Mach number", ctx + "." + key);
+            return std::nullopt;
+        }
+        return s->value;
+    }
+
+    std::optional<double> vertical_speed(const json& parent, const char* key, const std::string& ctx) {
+        const json* j = find(parent, key, ctx, true, "vertical speed");
+        if (!j) return std::nullopt;
+        if (j->is_string()) {
+            // A plain "<n> <unit>" quantity string also works ("-8 m/s", "2000 ft/min").
+            return friendly::parse_vertical_speed(j->get<std::string>(), d, ctx + "." + key);
+        }
+        return q(parent, key, Dimension::Speed, ctx);
+    }
+
+    std::optional<double> angle_deg(const json& parent, const char* key, const std::string& ctx, bool opt = true) {
+        const json* j = find(parent, key, ctx, opt, "angle");
+        if (!j) return std::nullopt;
+        if (j->is_string()) return friendly::parse_angle_deg(j->get<std::string>(), d, ctx + "." + key);
+        if (j->is_number()) return j->get<double>();
+        const auto v = q(parent, key, Dimension::Angle, ctx);
+        return v ? std::optional<double>(*v / units::deg) : std::nullopt;
+    }
+
+    std::optional<double> distance(const json& parent, const char* key, const std::string& ctx) {
+        const json* j = find(parent, key, ctx, true, "distance");
+        if (!j) return std::nullopt;
+        if (j->is_string()) return friendly::parse_distance(j->get<std::string>(), d, ctx + "." + key);
+        return q(parent, key, Dimension::Length, ctx);
+    }
+
+    // Elapsed seconds from the epoch: "06:30Z" / ISO 8601 (absolute), or a duration.
+    std::optional<double> elapsed(const json& parent, const char* key, const std::string& ctx) {
+        const json* j = find(parent, key, ctx, true, "time");
+        if (!j) return std::nullopt;
+        if (j->is_string()) {
+            const std::string s = j->get<std::string>();
+            if (s.find(':') != std::string::npos) {
+                const auto t = friendly::parse_time(s, epoch, d, ctx + "." + key);
+                return t ? std::optional<double>(*t - epoch) : std::nullopt;
+            }
+            return friendly::parse_duration(s, d, ctx + "." + key);
+        }
+        return q(parent, key, Dimension::Time, ctx);
+    }
+
+    // "at or below FL100", "between 9000 ft and FL150", or {"lower","upper","datum"}.
+    std::optional<std::vector<AltitudeWindow>> altitude_windows(const json& j, const std::string& ctx) {
+        if (j.is_string()) return friendly::parse_altitude_window(j.get<std::string>(), dc, d, ctx);
         AltitudeWindow w;
         const auto datum = parse_datum(j.value("datum", std::string("QNH")));
         if (!datum) {
@@ -207,7 +313,7 @@ struct Reader {
             return std::nullopt;
         }
         w.datum = *datum;
-        w.altimeter_setting = *datum == AltitudeDatum::Qnh ? qnh : phys::p0;
+        w.altimeter_setting = *datum == AltitudeDatum::Qnh ? dc.qnh : phys::p0;
         if (auto v = q(j, "lower", Dimension::Length, ctx, true)) w.lower = *v;
         if (auto v = q(j, "upper", Dimension::Length, ctx, true)) w.upper = *v;
         if (!w.has_lower() && !w.has_upper()) {
@@ -215,10 +321,12 @@ struct Reader {
             return std::nullopt;
         }
         w.published = j.value("published", std::string());
-        return w;
+        return std::vector<AltitudeWindow>{w};
     }
 
+    // "at or below 250 kt", "M0.76-M0.80", or {"lower","upper","basis"}.
     std::optional<SpeedWindow> speed_window(const json& j, const std::string& ctx) {
+        if (j.is_string()) return friendly::parse_speed_window(j.get<std::string>(), d, ctx);
         SpeedWindow w;
         const auto basis = airdata::parse_speed_basis(j.value("basis", std::string("IAS")));
         if (!basis) {
@@ -233,11 +341,202 @@ struct Reader {
             d.error("schema.window", "speed window needs a lower and/or upper bound", ctx);
             return std::nullopt;
         }
+        w.published = j.value("published", std::string());
         return w;
+    }
+
+    // A route fix identifier (when `plan` has it), "lat, lon" in any friendly
+    // form, {"lat","lon"}, {"fix": ident} or {"position": text}.
+    std::optional<geo::LatLon> position(const json& j, const std::string& ctx, const FlightPlan* plan) {
+        auto by_fix = [&](const std::string& ident) -> std::optional<geo::LatLon> {
+            if (!plan) return std::nullopt;
+            for (const PlanLeg& l : plan->legs) {
+                if (l.fix_ident == ident) return l.fix;
+            }
+            return std::nullopt;
+        };
+        if (j.is_string()) {
+            const std::string s = j.get<std::string>();
+            if (auto f = by_fix(s)) return f;
+            Diagnostics local;
+            if (auto p = friendly::parse_position(s, local, ctx)) return p;
+            d.error("schema.position", "'" + s + "' is neither a fix on the route nor a position", ctx);
+            return std::nullopt;
+        }
+        if (j.is_object()) {
+            if (j.contains("fix")) {
+                const std::string ident = j["fix"].get<std::string>();
+                if (auto f = by_fix(ident)) return f;
+                d.error("schema.reference", "fix " + ident + " is not on the route", ctx);
+                return std::nullopt;
+            }
+            if (j.contains("position")) return position(j["position"], ctx, plan);
+            if (j.contains("lat") && j.contains("lon") && j["lat"].is_number() && j["lon"].is_number()) {
+                return geo::LatLon{j["lat"].get<double>(), j["lon"].get<double>()};
+            }
+        }
+        d.error("schema.position", "expected a fix, a position string or {\"lat\", \"lon\"}", ctx);
+        return std::nullopt;
+    }
+
+    bool restrictions(const json& lj, PlanLeg& leg, const std::string& ctx) {
+        bool ok = true;
+        if (lj.contains("altitude")) {
+            if (auto ws = altitude_windows(lj["altitude"], ctx + ".altitude")) {
+                for (const AltitudeWindow& w : *ws) ok = add_altitude_window(leg, w, d) && ok;
+            } else {
+                ok = false;
+            }
+        }
+        if (lj.contains("speed")) {
+            if (auto w = speed_window(lj["speed"], ctx + ".speed")) {
+                ok = add_speed_window(leg, *w, d) && ok;
+            } else {
+                ok = false;
+            }
+        }
+        if (lj.contains("rta")) {
+            const json& rj = lj["rta"];
+            TimeWindow w;
+            if (rj.is_string()) {  // "06:30Z": at that time, within the default 30 s tolerance
+                const json wrap = {{"t", rj}};
+                if (auto t = elapsed(wrap, "t", ctx + ".rta")) {
+                    w.earliest = *t - 30.0;
+                    w.latest = *t + 30.0;
+                }
+            } else {
+                if (auto v = elapsed(rj, "earliest", ctx + ".rta")) w.earliest = *v;
+                if (auto v = elapsed(rj, "latest", ctx + ".rta")) w.latest = *v;
+            }
+            if (!w.has_earliest() && !w.has_latest()) {
+                d.error("schema.rta", "RTA needs a time, or earliest and/or latest", ctx + ".rta");
+                ok = false;
+            } else {
+                leg.rta = w;
+            }
+        }
+        return ok;
+    }
+
+    // A holding pattern at `at` (an FMS hold): {"turn", "inbound_course", "leg_time" |
+    // "leg_distance", "exit": "laps" | "time" | "altitude", "laps", "exit_time",
+    // "max_laps", "speed_limit", "altitude" (the exit window for "altitude")}.
+    std::optional<PlanLeg> hold_leg(const json& h, const PlanLeg& at, const PlanLeg* prev, const std::string& ctx) {
+        PlanLeg hl;
+        hl.fix = at.fix;
+        hl.fix_ident = at.fix_ident;
+        hl.id = "HOLD " + at.fix_ident;
+        hl.corridor_half_width = at.corridor_half_width;
+        hl.source = "user hold";
+        HoldSpec hs;
+        if (auto c = angle_deg(h, "inbound_course", ctx)) {
+            hs.inbound_course_deg = *c;
+        } else if (prev) {  // FMS default: the course of the leg arriving at the fix
+            hs.inbound_course_deg = geo::inverse(prev->fix, at.fix).azi2_deg;
+        } else {
+            d.error("schema.hold", "hold needs an inbound_course when it is at the first fix", ctx);
+            return std::nullopt;
+        }
+        hs.turn = TurnDirection::Right;
+        if (h.contains("turn")) {
+            const auto t = friendly::parse_turn(h["turn"].get<std::string>(), d, ctx + ".turn");
+            if (!t) return std::nullopt;
+            hs.turn = *t;
+        }
+        if (h.contains("leg_time")) {
+            const auto t = h["leg_time"].is_string() ? friendly::parse_duration(h["leg_time"].get<std::string>(), d, ctx)
+                                                    : q(h, "leg_time", Dimension::Time, ctx);
+            if (!t) return std::nullopt;
+            hs.leg_time = *t;
+        }
+        if (auto v = distance(h, "leg_distance", ctx)) hs.leg_distance = *v;
+        const std::string exit = h.value("exit", std::string(h.contains("exit_time") ? "time" : "laps"));
+        hs.laps = h.value("laps", 1);
+        hs.max_laps = h.value("max_laps", hs.max_laps);
+        if (exit == "laps") {
+            hs.exit = HoldSpec::Exit::Laps;
+        } else if (exit == "time") {
+            hs.exit = HoldSpec::Exit::Time;
+            const auto t = elapsed(h, "exit_time", ctx);
+            if (!t) {
+                d.error("schema.hold", "exit \"time\" needs exit_time", ctx);
+                return std::nullopt;
+            }
+            hs.exit_time = *t;
+        } else if (exit == "altitude") {
+            hs.exit = HoldSpec::Exit::Altitude;
+            if (!h.contains("altitude")) {
+                d.error("schema.hold", "exit \"altitude\" needs the altitude to reach, e.g. \"at or below FL100\"", ctx);
+                return std::nullopt;
+            }
+        } else {
+            d.error("schema.hold", "exit must be laps, time or altitude", ctx + ".exit");
+            return std::nullopt;
+        }
+        hl.type = hs.exit == HoldSpec::Exit::Altitude ? LegType::HA : LegType::HM;
+        if (h.contains("speed_limit")) {
+            const auto s = speed(h, "speed_limit", ctx);
+            if (!s) return std::nullopt;
+            if (s->basis != airdata::SpeedBasis::IAS && s->basis != airdata::SpeedBasis::CAS) {
+                d.error("schema.hold", "holding speed limit must be an indicated speed", ctx + ".speed_limit");
+                return std::nullopt;
+            }
+            hs.speed_limit = s->value;
+        }
+        if (h.contains("altitude") && !restrictions(json{{"altitude", h["altitude"]}}, hl, ctx)) return std::nullopt;
+        hl.hold = hs;
+        return hl;
     }
 };
 
+// Insert a hold after the first leg whose fix is `ident` (from `from` on).
+bool insert_hold(FlightPlan& plan, const json& h, const std::string& ident, Reader& rd, const std::string& ctx) {
+    for (std::size_t i = 0; i < plan.legs.size(); ++i) {
+        if (plan.legs[i].fix_ident != ident) continue;
+        const PlanLeg* prev = i > 0 ? &plan.legs[i - 1] : nullptr;
+        auto hl = rd.hold_leg(h, plan.legs[i], prev, ctx);
+        if (!hl) return false;
+        plan.legs.insert(plan.legs.begin() + static_cast<std::ptrdiff_t>(i) + 1, std::move(*hl));
+        return true;
+    }
+    rd.d.error("schema.reference", "hold fix " + ident + " is not on the route", ctx);
+    return false;
+}
+
 }  // namespace
+
+int auto_flap_detent(const Problem& problem) {
+    Problem p = problem;
+    const AircraftModel& ac = p.aircraft;
+    for (int det = 0; det < ac.detent_count(); ++det) {
+        p.initial.flap_detent = det;
+        Diagnostics local;
+        const auto x = make_initial_state(p, local);
+        if (!x) continue;  // lift, VFE or trim not possible in this detent
+        StageContext ctx;
+        prepare_stage(0.0, *x, p.epoch_unix, ac, *p.weather, p.model, ctx);
+        if (ctx.air.cas >= min_operating_cas(ctx, ac) + 5.0 * units::kt) return det;
+    }
+    return ac.detent_count() - 1;
+}
+
+double plan_fuel(const Problem& problem, const ProfileParams& baseline, const SimSettings& rollout) {
+    Problem p = problem;
+    const AircraftModel& ac = p.aircraft;
+    const double cap = std::max(0.0, std::min(ac.max_fuel, ac.mtow - p.initial.zero_fuel_mass));
+    const double reserves = p.reserve.final_reserve + p.reserve.burn_gate_to_landing;
+    // First guess: 1 kg per NM per 12.5 t of mass, then the model's own burn.
+    const double s0 = p.route.nearest(p.initial.position).station;
+    const double dist_nm = std::max(0.0, p.route.length() - s0) / units::nm;
+    double fuel = std::min(cap, reserves + dist_nm * (p.initial.zero_fuel_mass + reserves) / 12500.0);
+    for (int it = 0; it < 2; ++it) {
+        p.initial.fuel = fuel;
+        const Trajectory t = simulate(p, baseline, rollout);
+        if (!t.reached_gate()) break;
+        fuel = std::min(cap, 1.05 * t.fuel_used + reserves);
+    }
+    return fuel;
+}
 
 std::optional<Scenario> parse_scenario_json(const std::string& text, const std::string& base_dir, Diagnostics& d) {
     json root;
@@ -251,7 +550,7 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         d.error("schema.version", "expected schema 'strangetide.scenario/1'", "scenario");
         return std::nullopt;
     }
-    Reader rd{d};
+    Reader rd{d, {}, 0.0};
     Scenario sc;
     sc.name = root.value("name", std::string("scenario"));
     Problem& p = sc.problem;
@@ -270,6 +569,7 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
     // Epoch
     p.epoch_unix = parse_utc(root.value("epoch", std::string()));
     if (std::isnan(p.epoch_unix)) d.error("schema.epoch", "epoch must be 'YYYY-MM-DDTHH:MM:SSZ'", "scenario.epoch");
+    rd.epoch = p.epoch_unix;
 
     // Aircraft
     const std::string ac = root.value("aircraft", std::string("synthetic"));
@@ -281,8 +581,18 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         p.aircraft = std::move(*a);
     }
 
-    // Weather
+    // Altimetry: QNH and the transition altitude (FL at or above it, QNH below).
     p.qnh = rd.q(root, "qnh", Dimension::Pressure, "scenario", true).value_or(phys::p0);
+    rd.dc.qnh = p.qnh;
+    const json no_route = json::object();
+    const json& r = root.contains("route") && root["route"].is_object() ? root["route"] : no_route;
+    if (auto ta = rd.q(root, "transition_altitude", Dimension::Length, "scenario", true)) {
+        rd.dc.transition_altitude = *ta;
+    } else if (auto ta2 = rd.q(r, "transition_altitude", Dimension::Length, "route", true)) {
+        rd.dc.transition_altitude = *ta2;
+    }
+
+    // Weather
     {
         const json& w = root.contains("weather") ? root["weather"] : json::object();
         const double msl = rd.q(w, "msl_pressure", Dimension::Pressure, "weather", true).value_or(p.qnh);
@@ -292,9 +602,9 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         if (w.contains("wind") && w["wind"].is_array()) {
             for (const auto& l : w["wind"]) {
                 const auto h = rd.q(l, "altitude", Dimension::Length, "weather.wind");
-                const auto from = rd.q(l, "from", Dimension::Angle, "weather.wind");
+                const auto from = rd.angle_deg(l, "from", "weather.wind", false);
                 const auto spd = rd.q(l, "speed", Dimension::Speed, "weather.wind");
-                if (h && from && spd) layers.push_back(wind_from(*h, *from / units::deg, *spd));
+                if (h && from && spd) layers.push_back(wind_from(*h, *from, *spd));
             }
         }
         auto cw = std::make_shared<ColumnWeather>(atmosphere::AtmosphereColumn(msl, dt), layers, geoid);
@@ -308,7 +618,6 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         d.error("schema.missing", "route section is required", "scenario.route");
         return std::nullopt;
     }
-    const json& r = root["route"];
     if (r.contains("airac")) {
         airac::RouteRequest req;
         req.route = r.value("route", std::string());
@@ -319,10 +628,9 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         req.approach = r.value("approach", std::string());
         req.approach_transition = r.value("approach_transition", std::string());
         req.gate_fix = r.value("gate_fix", std::string());
+        req.allow_airway_reversal = r.value("allow_airway_reversal", false);
         req.qnh = p.qnh;
-        if (auto ta = rd.q(r, "transition_altitude", Dimension::Length, "route", true)) {
-            req.transition_altitude_ft = *ta / units::ft;
-        }
+        req.transition_altitude_ft = rd.dc.transition_altitude / units::ft;
         const auto db = airac::Database::load(resolve(r["airac"].get<std::string>()), d);
         if (!db) return std::nullopt;
         auto built = airac::build_flight_plan(*db, req, d);
@@ -333,32 +641,46 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         int i = 0;
         for (const auto& lj : r["legs"]) {
             PlanLeg leg;
-            leg.fix_ident = lj.value("fix", std::string());
+            const std::string ctx = "route.legs[" + std::to_string(i) + "]";
+            leg.fix_ident = lj.value("fix", std::string("WPT") + std::to_string(i));
             leg.id = "LEG " + std::to_string(i) + " " + leg.fix_ident;
             leg.type = parse_leg_type(lj.value("type", std::string(i == 0 ? "IF" : "TF")));
-            leg.fix = {lj.value("lat", 0.0), lj.value("lon", 0.0)};
+            if (lj.contains("position")) {
+                if (auto pos = rd.position(lj["position"], ctx + ".position", nullptr)) leg.fix = *pos;
+            } else {
+                leg.fix = {lj.value("lat", 0.0), lj.value("lon", 0.0)};
+            }
             leg.fly_over = lj.value("fly_over", false);
-            const std::string ctx = "route.legs[" + std::to_string(i) + "]";
-            if (auto c = rd.q(lj, "corridor", Dimension::Length, ctx, true)) leg.corridor_half_width = *c;
-            if (lj.contains("altitude")) leg.altitude = rd.altitude_window(lj["altitude"], ctx + ".altitude", p.qnh);
-            if (lj.contains("speed")) leg.speed = rd.speed_window(lj["speed"], ctx + ".speed");
-            plan.legs.push_back(std::move(leg));
+            leg.source = "user";
+            if (auto c = rd.distance(lj, "corridor", ctx)) leg.corridor_half_width = *c;
+            rd.restrictions(lj, leg, ctx);
+            plan.legs.push_back(leg);
+            if (lj.contains("hold")) {
+                const PlanLeg* prev = plan.legs.size() > 1 ? &plan.legs[plan.legs.size() - 2] : nullptr;
+                if (auto hl = rd.hold_leg(lj["hold"], plan.legs.back(), prev, ctx + ".hold")) {
+                    plan.legs.push_back(std::move(*hl));
+                }
+            }
             ++i;
         }
     } else {
         d.error("schema.route", "route needs either 'airac' with a route request or inline 'legs'", "scenario.route");
         return std::nullopt;
     }
+    // Holds and RTAs by fix identifier (any route kind).
+    if (root.contains("holds") && root["holds"].is_array()) {
+        int i = 0;
+        for (const auto& hj : root["holds"]) {
+            insert_hold(plan, hj, hj.value("fix", std::string()), rd, "holds[" + std::to_string(i++) + "]");
+        }
+    }
     if (root.contains("rta") && root["rta"].is_array()) {
         for (const auto& rj : root["rta"]) {
             const std::string fix = rj.value("fix", std::string());
             bool found = false;
             for (auto& leg : plan.legs) {
-                if (leg.fix_ident != fix) continue;
-                TimeWindow w;
-                if (auto v = rd.q(rj, "earliest", Dimension::Time, "rta." + fix, true)) w.earliest = *v;
-                if (auto v = rd.q(rj, "latest", Dimension::Time, "rta." + fix, true)) w.latest = *v;
-                leg.rta = w;
+                if (leg.fix_ident != fix || leg.hold) continue;
+                rd.restrictions(json{{"rta", rj.contains("time") ? rj["time"] : rj}}, leg, "rta." + fix);
                 found = true;
                 break;
             }
@@ -366,54 +688,130 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         }
     }
     CompileOptions co;
+    bool design_speed_given = false;
     if (root.contains("compile")) {
         const json& c = root["compile"];
-        if (auto v = rd.q(c, "design_ground_speed", Dimension::Speed, "compile", true)) co.design_ground_speed = *v;
+        if (auto v = rd.q(c, "design_ground_speed", Dimension::Speed, "compile", true)) {
+            co.design_ground_speed = *v;
+            design_speed_given = true;
+        }
         if (auto v = rd.q(c, "design_bank", Dimension::Angle, "compile", true)) co.design_bank = *v;
+    }
+    if (failed()) return std::nullopt;
+
+    // End of the run: a route fix, or any position along the route.
+    const json no_end = json::object();
+    const json& end = root.contains("end") ? root["end"] : no_end;
+    {
+        std::string end_fix;
+        std::optional<geo::LatLon> end_pos;
+        auto from_text = [&](const std::string& s) {
+            for (const PlanLeg& l : plan.legs) {
+                if (l.fix_ident == s) {
+                    end_fix = s;
+                    return;
+                }
+            }
+            end_pos = rd.position(json(s), "end", nullptr);
+        };
+        if (end.is_string()) {
+            from_text(end.get<std::string>());
+        } else if (end.is_object()) {
+            if (end.contains("fix")) from_text(end["fix"].get<std::string>());
+            if (end.contains("position")) end_pos = rd.position(end["position"], "end.position", nullptr);
+        }
+        if (!end_fix.empty()) {
+            int idx = -1;
+            for (int k = static_cast<int>(plan.legs.size()) - 1; k >= 0; --k) {
+                if (plan.legs[static_cast<std::size_t>(k)].fix_ident == end_fix) idx = k;
+            }
+            plan = truncate_plan_after(plan, idx);
+        } else if (end_pos) {
+            auto full = compile_plan(plan, co, d);
+            if (!full) return std::nullopt;
+            double off = 0;
+            auto cut = truncate_plan_at(*full, *end_pos, end.is_object() ? end.value("ident", std::string("END"))
+                                                                         : std::string("END"),
+                                        d, &off);
+            if (!cut) return std::nullopt;
+            if (off > 2 * units::nm) {
+                d.warning("plan.end_off_route",
+                          "end position is " + std::to_string(off / units::nm) + " NM from the route; the run ends abeam it",
+                          "end");
+            }
+            plan = std::move(*cut);
+        }
     }
     if (failed()) return std::nullopt;
     auto route = compile_plan(plan, co, d);
     if (!route) return std::nullopt;
     p.route = std::move(*route);
 
-    // Initial state
+    // Initial state: position, altitude and airspeed are enough.
     if (!root.contains("initial")) {
         d.error("schema.missing", "initial section is required", "scenario.initial");
         return std::nullopt;
     }
+    const json& in = root["initial"];
+    bool fuel_given = false;
+    std::string flap_name = "auto";
     {
-        const json& in = root["initial"];
         if (in.contains("position")) {
-            p.initial.position = {in["position"].value("lat", 0.0), in["position"].value("lon", 0.0)};
+            if (auto pos = rd.position(in["position"], "initial.position", &p.route.plan())) p.initial.position = *pos;
         } else {
             p.initial.position = p.route.plan().legs.front().fix;
         }
-        if (auto v = rd.q(in, "altitude", Dimension::Length, "initial")) p.initial.altitude = *v;
-        if (const auto dt = parse_datum(in.value("altitude_datum", std::string("FL")))) p.initial.altitude_datum = *dt;
-        if (auto s = rd.speed(in, "speed", "initial")) {
-            p.initial.speed = s->first;
-            p.initial.speed_basis = s->second;
+        if (auto a = rd.altitude(in, "altitude", "initial", false, "altitude_datum")) {
+            p.initial.altitude = a->value;
+            p.initial.altitude_datum = a->datum;
         }
-        if (auto v = rd.q(in, "zero_fuel_mass", Dimension::Mass, "initial")) p.initial.zero_fuel_mass = *v;
-        if (auto v = rd.q(in, "fuel", Dimension::Mass, "initial")) p.initial.fuel = *v;
-        if (auto v = rd.q(in, "heading", Dimension::Angle, "initial", true)) p.initial.heading_deg = *v / units::deg;
-        if (auto v = rd.q(in, "vertical_speed", Dimension::Speed, "initial", true)) p.initial.vertical_speed = *v;
-        const std::string flap = in.value("flap", p.aircraft.flaps.empty() ? std::string() : p.aircraft.flaps[0].name);
-        p.initial.flap_detent = p.aircraft.detent_index(flap);
+        if (auto s = rd.speed(in, "speed", "initial")) {
+            p.initial.speed = s->value;
+            p.initial.speed_basis = s->basis;
+        }
+        if (auto v = rd.vertical_speed(in, "vertical_speed", "initial")) p.initial.vertical_speed = *v;
+        if (auto v = rd.angle_deg(in, "heading", "initial")) p.initial.heading_deg = *v;
+        const AircraftModel& acm = p.aircraft;
+        if (auto v = rd.q(in, "zero_fuel_mass", Dimension::Mass, "initial", true)) {
+            p.initial.zero_fuel_mass = *v;
+        } else {
+            p.initial.zero_fuel_mass = acm.oew + 0.6 * (acm.mzfw - acm.oew);
+            d.info("initial.default_mass",
+                   "zero-fuel mass not given: OEW + 60 % of the maximum payload = " +
+                       std::to_string(std::lround(p.initial.zero_fuel_mass)) + " kg",
+                   "initial.zero_fuel_mass");
+        }
+        if (auto v = rd.q(in, "fuel", Dimension::Mass, "initial", true)) {
+            p.initial.fuel = *v;
+            fuel_given = true;
+        } else {  // provisional, replaced by the planned fuel below
+            p.initial.fuel = std::min(acm.max_fuel, std::max(0.0, acm.mtow - p.initial.zero_fuel_mass)) * 0.5;
+        }
+        flap_name = in.value("flap", std::string("auto"));
         p.initial.gear_down = in.value("gear_down", false);
     }
 
-    // Gate
-    if (root.contains("gate")) {
-        const json& g = root["gate"];
-        if (g.contains("altitude")) p.gate.altitude = rd.altitude_window(g["altitude"], "gate.altitude", p.qnh);
-        if (g.contains("speed")) p.gate.speed = rd.speed_window(g["speed"], "gate.speed");
+    // End conditions ("gate"), from "gate" and/or the "end" object.
+    auto read_gate = [&](const json& g, const std::string& ctx) {
+        if (g.contains("altitude")) {
+            if (auto ws = rd.altitude_windows(g["altitude"], ctx + ".altitude")) {
+                if (ws->size() != 1) {
+                    d.error("schema.gate", "the end altitude must be a window in one datum", ctx + ".altitude");
+                } else {
+                    p.gate.altitude = ws->front();
+                }
+            }
+        }
+        if (g.contains("speed")) p.gate.speed = rd.speed_window(g["speed"], ctx + ".speed");
         if (g.contains("flap")) {
             p.gate.min_flap_detent = p.aircraft.detent_index(g["flap"].get<std::string>());
-            if (p.gate.min_flap_detent < 0) d.error("schema.reference", "unknown gate flap detent", "gate.flap");
+            if (p.gate.min_flap_detent < 0) d.error("schema.reference", "unknown flap detent", ctx + ".flap");
         }
-        p.gate.gear_down = g.value("gear_down", false);
-    }
+        if (g.contains("gear_down")) p.gate.gear_down = g["gear_down"].get<bool>();
+        if (auto v = rd.distance(g, "passage_tolerance", ctx)) p.gate.passage_tolerance = *v;
+    };
+    if (root.contains("gate")) read_gate(root["gate"], "gate");
+    if (end.is_object()) read_gate(end, "end");
     if (root.contains("reserve")) {
         const json& rv = root["reserve"];
         if (auto v = rd.q(rv, "final_reserve", Dimension::Mass, "reserve", true)) p.reserve.final_reserve = *v;
@@ -422,29 +820,87 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         }
     }
     p.config_sequences = default_config_sequences(p.aircraft);
+    if (failed()) return std::nullopt;
 
-    // Profile (baseline schedule)
+    // Initial flap detent: named, or the cleanest one the initial speed allows.
+    if (flap_name == "auto") {
+        p.initial.flap_detent = auto_flap_detent(p);
+        if (p.initial.flap_detent > 0) {
+            d.info("initial.auto_flap",
+                   "initial flap " + p.aircraft.flaps[static_cast<std::size_t>(p.initial.flap_detent)].name +
+                       " chosen for the initial speed",
+                   "initial.flap");
+        }
+    } else {
+        p.initial.flap_detent = p.aircraft.detent_index(flap_name);
+        if (p.initial.flap_detent < 0) d.error("schema.reference", "unknown flap detent " + flap_name, "initial.flap");
+    }
+
+    // Profile (baseline schedule); everything absent is planned.
     ProfileParams& base = sc.baseline;
-    double tod_dist = -1, decel_dist = 30 * units::nm;
+    std::optional<double> tod_dist, decel_dist;
+    bool auto_cruise = true;
     if (root.contains("profile")) {
         const json& pr = root["profile"];
-        if (auto v = rd.q(pr, "cruise_altitude", Dimension::Length, "profile", true)) base.cruise_pressure_altitude = *v;
-        base.cruise_mach = pr.value("cruise_mach", base.cruise_mach);
-        base.descent_mach = pr.value("descent_mach", base.cruise_mach);
+        if (auto a = rd.altitude(pr, "cruise_altitude", "profile", true)) {
+            base.cruise_pressure_altitude = pressure_altitude_of(p, a->value, a->datum, a->setting);
+            auto_cruise = false;
+        }
+        if (auto m = rd.mach(pr, "cruise_mach", "profile", base.cruise_mach)) base.cruise_mach = *m;
+        if (auto m = rd.mach(pr, "descent_mach", "profile", base.cruise_mach)) base.descent_mach = *m;
+        if (auto m = rd.mach(pr, "climb_mach", "profile", base.cruise_mach)) base.climb_mach = *m;
         if (auto v = rd.q(pr, "descent_cas", Dimension::Speed, "profile", true)) base.descent_cas = *v;
         if (auto v = rd.q(pr, "climb_cas", Dimension::Speed, "profile", true)) base.climb_cas = *v;
-        base.climb_mach = pr.value("climb_mach", base.cruise_mach);
         if (auto v = rd.q(pr, "approach_ias", Dimension::Speed, "profile", true)) base.approach_ias = *v;
-        if (auto v = rd.q(pr, "tod_distance_to_gate", Dimension::Length, "profile", true)) tod_dist = *v;
-        if (auto v = rd.q(pr, "decel_distance_to_gate", Dimension::Length, "profile", true)) decel_dist = *v;
+        tod_dist = rd.distance(pr, "tod_distance_to_gate", "profile");
+        decel_dist = rd.distance(pr, "decel_distance_to_gate", "profile");
         base.config_sequence = pr.value("config_sequence", 0);
+    } else {
+        base.descent_mach = base.cruise_mach;
+        base.climb_mach = base.cruise_mach;
     }
     if (failed()) return std::nullopt;
-    const double s_gate = gate_station(p);
-    base.tod_station = tod_dist >= 0 ? s_gate - tod_dist : estimate_tod_station(p, base) - 8 * units::nm;
-    base.decel_station = s_gate - decel_dist;
-
+    VerticalPlan vp;
+    auto plan_vertical = [&]() {
+        const double s_gate = gate_station(p);
+        vp = plan_vertical_profile(p, base, auto_cruise, decel_dist.value_or(30 * units::nm), 8 * units::nm);
+        base.cruise_pressure_altitude = vp.cruise_pressure_altitude;
+        base.tod_station = tod_dist ? s_gate - *tod_dist : vp.tod_station;
+        base.decel_station = decel_dist ? s_gate - *decel_dist : vp.decel_station;
+    };
+    plan_vertical();
     sc.optimizer = default_optimizer_settings();
+
+    // Without a declared design ground speed, size each fix's turn as an FMS
+    // does: from the ground speed predicted there (one baseline rollout), with
+    // 10 % + 10 kt margin for the optimizer's speed changes.
+    if (!design_speed_given) {
+        const Trajectory pred = simulate(p, base, sc.optimizer.rollout);
+        bool changed = false;
+        for (const CrossingRecord& c : pred.crossings) {
+            if (c.leg_index < 0 || c.leg_index >= static_cast<int>(plan.legs.size())) continue;
+            PlanLeg& leg = plan.legs[static_cast<std::size_t>(c.leg_index)];
+            if (leg.hold) continue;
+            const double gs = std::max(co.design_ground_speed, 1.1 * c.ground_speed + 10 * units::kt);
+            if (!leg.design_ground_speed || gs > *leg.design_ground_speed + 1.0) {
+                leg.design_ground_speed = gs;
+                changed = true;
+            }
+        }
+        if (changed) {
+            auto sized = compile_plan(plan, co, d);
+            if (!sized) return std::nullopt;
+            p.route = std::move(*sized);
+            if (in.contains("position")) {
+                if (auto pos = rd.position(in["position"], "initial.position", &p.route.plan())) p.initial.position = *pos;
+            }
+            plan_vertical();
+            d.info("compile.predicted_speed", "fix transitions sized from the predicted ground speed at each fix",
+                   "compile");
+        }
+    }
+    if (auto_cruise || !tod_dist) d.info("profile.vnav", vp.note, "profile");
+
     if (root.contains("optimizer")) {
         const json& o = root["optimizer"];
         sc.optimizer.bounds.mach_min = o.value("mach_min", sc.optimizer.bounds.mach_min);
@@ -452,6 +908,15 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         sc.optimizer.bounds.mach_grid = o.value("mach_grid", sc.optimizer.bounds.mach_grid);
         if (auto v = rd.q(o, "time_cost", Dimension::MassFlow, "optimizer", true)) p.time_cost = *v;
         if (auto v = rd.q(o, "time_budget", Dimension::Time, "optimizer", true)) sc.optimizer.time_budget = *v;
+    }
+
+    // Fuel: planned from the model's own burn when not given.
+    if (!fuel_given) {
+        p.initial.fuel = plan_fuel(p, base, sc.optimizer.rollout);
+        d.info("initial.planned_fuel",
+               "fuel not given: planned " + std::to_string(std::lround(p.initial.fuel)) +
+                   " kg (burn to the end + 5 %, final reserve, gate-to-landing burn)",
+               "initial.fuel");
     }
     if (failed()) return std::nullopt;
     return sc;

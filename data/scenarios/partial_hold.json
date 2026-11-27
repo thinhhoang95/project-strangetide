@@ -1,0 +1,24 @@
+{
+  "schema": "strangetide.scenario/1",
+  "name": "Partial: FL250 cruise, two-lap hold at SYNB (FL150B), approach to SYNG",
+  "epoch": "2026-11-27T06:00:00Z",
+  "aircraft": "synthetic",
+  "qnh": "1010 hPa",
+  "weather": {"msl_pressure": "1010 hPa"},
+  "route": {
+    "legs": [
+      {"fix": "SYNA", "position": "13.4, 109.4"},
+      {"fix": "SYNB", "position": "11.4, 107.4", "altitude": "at or below FL150",
+       "hold": {"turn": "R", "leg_time": "1 min", "laps": 2}},
+      {"fix": "SYNG", "position": "11.4, 104.6", "corridor": "1 NM"}
+    ]
+  },
+  "initial": {"position": "SYNA", "altitude": "FL250", "speed": "M0.70"},
+  "end": {
+    "fix": "SYNG",
+    "altitude": "between 2700 ft and 3300 ft",
+    "speed": "130-155 kt",
+    "flap": "FULL",
+    "gear_down": true
+  }
+}

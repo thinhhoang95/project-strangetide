@@ -1,0 +1,247 @@
+{
+  "crossings": [
+    {
+      "cas_kt": 280.0,
+      "fix": "P1",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 332.01424033768575,
+      "ias_kt": 280.0,
+      "leg_id": "LEG 0 P1",
+      "mach": 0.5245311721829458,
+      "mass_kg": 57775.54023542577,
+      "pressure_altitude_ft": 11999.999999999987,
+      "qnh_altitude_ft": 11999.999999999987,
+      "station_nm": 2.1458336645782215e-13,
+      "t_s": 0.0,
+      "utc": "2026-11-27T06:00:00.000Z"
+    },
+    {
+      "cas_kt": 249.56080316917212,
+      "fix": "P2",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 426.55429479037645,
+      "ias_kt": 249.56080316917212,
+      "leg_id": "LEG 1 P2",
+      "mach": 0.7400076984976522,
+      "mass_kg": 56016.7299447663,
+      "pressure_altitude_ft": 35000.0,
+      "qnh_altitude_ft": 35000.0,
+      "station_nm": 326.4489003738368,
+      "t_s": 2786.9728326647755,
+      "utc": "2026-11-27T06:46:26.973Z"
+    }
+  ],
+  "diagnostics": [],
+  "elapsed_s": 2786.9728326647755,
+  "epoch": "2026-11-27T06:00:00.000Z",
+  "eta": "2026-11-27T06:46:26.973Z",
+  "events": [
+    {
+      "detail": "2026-11-27T06:00:00.000Z",
+      "kind": "start",
+      "station_nm": 2.1458336645782215e-13,
+      "t_s": 0.0
+    },
+    {
+      "detail": "P1 (LEG 0 P1)",
+      "kind": "crossing",
+      "station_nm": 2.1458336645782215e-13,
+      "t_s": 0.0
+    },
+    {
+      "detail": "CRUISE (cruise level capture)",
+      "kind": "mode",
+      "station_nm": 72.50644144721925,
+      "t_s": 640.2034485156679
+    },
+    {
+      "detail": "P2 (LEG 1 P2)",
+      "kind": "crossing",
+      "station_nm": 326.4489003738368,
+      "t_s": 2786.9728326647755
+    },
+    {
+      "detail": "gate P2",
+      "kind": "terminate",
+      "station_nm": 326.4489003738368,
+      "t_s": 2786.9728326647755
+    }
+  ],
+  "feasible": true,
+  "fuel_used_kg": 1758.810290659465,
+  "margins": [
+    {
+      "id": "envelope.vmo",
+      "kind": "placard",
+      "leg_id": "LEG 1 P2",
+      "margin": 61.200344207734716,
+      "satisfied": true,
+      "t_s": 400.0,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.mmo",
+      "kind": "placard",
+      "leg_id": "LEG 1 P2",
+      "margin": 0.07899932362184248,
+      "satisfied": true,
+      "t_s": 440.0,
+      "unit": "Mach"
+    },
+    {
+      "id": "envelope.min_speed",
+      "kind": "envelope",
+      "leg_id": "LEG 1 P2",
+      "margin": 63.00276912279402,
+      "satisfied": true,
+      "t_s": 708.2034485156679,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.lift",
+      "kind": "envelope",
+      "leg_id": "LEG 1 P2",
+      "margin": 1.9152798011934098,
+      "satisfied": true,
+      "t_s": 712.2034485156679,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.buffet",
+      "kind": "envelope",
+      "leg_id": "LEG 1 P2",
+      "margin": 0.640950293541651,
+      "satisfied": true,
+      "t_s": 712.2034485156679,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.bank",
+      "kind": "envelope",
+      "leg_id": "LEG 1 P2",
+      "margin": 32.99980991397,
+      "satisfied": true,
+      "t_s": 2784.203448515668,
+      "unit": "deg"
+    },
+    {
+      "id": "envelope.bank_available",
+      "kind": "envelope",
+      "leg_id": "LEG 1 P2",
+      "margin": 33.557119675890704,
+      "satisfied": true,
+      "t_s": 2784.203448515668,
+      "unit": "deg"
+    },
+    {
+      "id": "envelope.load",
+      "kind": "envelope",
+      "leg_id": "LEG 1 P2",
+      "margin": 1.4247534095870134,
+      "satisfied": true,
+      "t_s": 4.0,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.ceiling",
+      "kind": "envelope",
+      "leg_id": "LEG 1 P2",
+      "margin": 4800.000000000003,
+      "satisfied": true,
+      "t_s": 980.2034485156679,
+      "unit": "ft"
+    },
+    {
+      "id": "route.corridor",
+      "kind": "route",
+      "leg_id": "LEG 1 P2",
+      "margin": 0.9999931952751069,
+      "satisfied": true,
+      "t_s": 688.2034485156679,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.LEG 0 P1",
+      "kind": "route",
+      "leg_id": "LEG 0 P1",
+      "margin": 0.9999999999983217,
+      "satisfied": true,
+      "t_s": 0.0,
+      "unit": "NM"
+    },
+    {
+      "id": "envelope.buffet_reserve",
+      "kind": "envelope",
+      "leg_id": "LEG 1 P2",
+      "margin": 0.3399649110435965,
+      "satisfied": true,
+      "t_s": 700.2034485156679,
+      "unit": "g"
+    },
+    {
+      "id": "passage.LEG 1 P2",
+      "kind": "route",
+      "leg_id": "LEG 1 P2",
+      "margin": 0.9999933520792411,
+      "satisfied": true,
+      "t_s": 2786.9728326647755,
+      "unit": "NM"
+    },
+    {
+      "id": "gate.speedbrake",
+      "kind": "configuration",
+      "leg_id": "LEG 1 P2",
+      "margin": -0.0,
+      "satisfied": true,
+      "t_s": 2786.9728326647755,
+      "unit": "fraction"
+    },
+    {
+      "id": "fuel.reserve",
+      "kind": "fuel",
+      "leg_id": "LEG 1 P2",
+      "margin": 126.72994476630265,
+      "satisfied": true,
+      "t_s": 2786.9728326647755,
+      "unit": "kg"
+    },
+    {
+      "id": "mass.landing",
+      "kind": "mass",
+      "leg_id": "LEG 1 P2",
+      "margin": 10133.270055233697,
+      "satisfied": true,
+      "t_s": 2786.9728326647755,
+      "unit": "kg"
+    }
+  ],
+  "objective": {
+    "fuel_kg": 1758.810290659465,
+    "time_cost_kg_per_s": 0.0,
+    "time_s": 2786.9728326647755,
+    "total": 1758.810290659465
+  },
+  "profile": {
+    "config_sequence": 0,
+    "cruise_mach": 0.74,
+    "cruise_pressure_altitude_ft": 35000.0,
+    "decel_station_nm": 5.3995680345572356e+296,
+    "description": "FL350 M0.740, descent 280 kt, TOD none, decel none, config F1>F2>GEAR>F3>FULL",
+    "tod_station_nm": 5.3995680345572356e+296
+  },
+  "schema": "strangetide.result/1",
+  "status": "reached_gate",
+  "versions": {
+    "integrator": "RK4 (event-aligned)",
+    "model": "SYN-TWIN-1@0.1.0",
+    "weather": "scenario-column-weather/1"
+  },
+  "work": {
+    "event_localizations": 2,
+    "rhs_evaluations": 2816,
+    "steps": 698,
+    "wall_time_s": 0.0135097
+  }
+}

@@ -60,9 +60,25 @@ double AircraftModel::cas_from_ias(double ias, double flap_position) const {
 }
 
 double AircraftModel::ias_from_cas(double cas, double flap_position) const {
-    double ias = cas;
-    for (int i = 0; i < 6; ++i) ias = cas - (cas_from_ias(ias, flap_position) - ias);
-    return ias;
+    // CAS(IAS) is strictly increasing (validated), so bisection on a bracket is
+    // exact to the tolerance for any calibration slope - unlike a fixed-point
+    // iteration, which can stop short where the correction varies steeply.
+    {
+        const double maxpos = static_cast<double>(flaps.size() - 1);
+        const double pos = std::clamp(flap_position, 0.0, maxpos);
+        const auto k = static_cast<std::size_t>(std::floor(pos));
+        const bool upper_empty = k + 1 >= flaps.size() || pos == static_cast<double>(k) ||
+                                 flaps[k + 1].ias_correction.empty();
+        if (flaps[k].ias_correction.empty() && upper_empty) return cas;  // identity calibration
+    }
+    double lo = cas - 60.0 * units::kt, hi = cas + 60.0 * units::kt;
+    while (cas_from_ias(lo, flap_position) > cas) lo -= 60.0 * units::kt;
+    while (cas_from_ias(hi, flap_position) < cas) hi += 60.0 * units::kt;
+    for (int i = 0; i < 60 && hi - lo > 1e-9; ++i) {
+        const double mid = 0.5 * (lo + hi);
+        if (cas_from_ias(mid, flap_position) < cas) lo = mid; else hi = mid;
+    }
+    return 0.5 * (lo + hi);
 }
 
 double AircraftModel::stall_eas(double mass, double flap_position, double n) const {
