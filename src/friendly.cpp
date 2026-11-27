@@ -387,6 +387,53 @@ std::optional<TurnDirection> parse_turn(std::string_view text, Diagnostics& d, s
     return std::nullopt;
 }
 
+std::optional<Course> parse_course(std::string_view text, Diagnostics& d, std::string_view where) {
+    std::string s = trim(upper(text));
+    if (s.rfind("R-", 0) == 0) s = trim(s.substr(2));
+    else if (s.size() > 1 && s[0] == 'R' && std::isdigit(static_cast<unsigned char>(s[1]))) s = s.substr(1);
+    double v = 0;
+    std::string rest;
+    if (!leading_number(s, v, rest) || v < 0.0 || v > 360.0) {
+        fail(d, "friendly.course", text, "a course in degrees (095, 095M, 095T)", where);
+        return std::nullopt;
+    }
+    if (rest.rfind("DEG", 0) == 0) rest = trim(rest.substr(3));
+    Course c;
+    c.deg = v;
+    if (rest.empty() || rest == "M" || rest == "MAG" || rest == "MAGNETIC") {
+        c.magnetic = true;
+    } else if (rest == "T" || rest == "TRUE") {
+        c.magnetic = false;
+    } else {
+        fail(d, "friendly.course", text, "a course in degrees (095, 095M, 095T)", where);
+        return std::nullopt;
+    }
+    return c;
+}
+
+std::optional<double> parse_magnetic_variation(std::string_view text, Diagnostics& d, std::string_view where) {
+    std::string s = trim(upper(text));
+    double sign = 1.0;
+    if (!s.empty() && (s[0] == 'E' || s[0] == 'W')) {
+        sign = s[0] == 'W' ? -1.0 : 1.0;
+        s = trim(s.substr(1));
+        double v = 0;
+        std::string rest;
+        if (leading_number(s, v, rest) && (rest.empty() || rest == "DEG")) return sign * v;
+    } else {
+        double v = 0;
+        std::string rest;
+        if (leading_number(s, v, rest)) {
+            if (rest.rfind("DEG", 0) == 0) rest = trim(rest.substr(3));
+            if (rest.empty()) return v;
+            if (rest == "E" || rest == "EAST") return std::abs(v);
+            if (rest == "W" || rest == "WEST") return -std::abs(v);
+        }
+    }
+    fail(d, "friendly.variation", text, "a magnetic variation (1.5W, 2E, -1.5)", where);
+    return std::nullopt;
+}
+
 double resolve_datum(Altitude& a, const DatumContext& c) {
     if (!a.datum_explicit) {
         a.datum = a.value >= c.transition_altitude - 1e-6 ? AltitudeDatum::PressureAltitude : AltitudeDatum::Qnh;

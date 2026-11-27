@@ -1,0 +1,92 @@
+﻿airports 16124, cases 290284, compiled 282171 (97.2 %), build failures 1315; wall 1104.7 s, compile 51.6 s
+
+kind,cases,compiled,percent
+APPROACH,101432,98812,97.4
+APPROACH+MA,101432,97297,95.9
+SID,49652,48635,98.0
+STAR,37768,37427,99.1
+
+leg_type,legs,in_compiled_cases,percent,first_error_here
+AF,27888,25764,92.4,632
+CA,75742,73122,96.5,102
+CD,4858,4674,96.2,0
+CF,319698,301237,94.2,3144
+CI,17099,15941,93.2,433
+CR,1038,877,84.5,53
+DF,100647,98261,97.6,108
+FA,9780,8703,89.0,459
+FC,9070,8107,89.4,16
+FD,17215,15954,92.7,76
+FM,7076,6929,97.9,10
+HA,150,139,92.7,0
+HF,17132,16842,98.3,14
+HM,74064,71687,96.8,114
+IF,295309,287691,97.4,95
+PI,4860,4224,86.9,400
+RF,11129,10899,97.9,62
+TF,656789,650587,99.1,469
+VA,12051,11804,98.0,1
+VD,1100,1057,96.1,2
+VI,15323,13817,90.2,560
+VM,12399,12196,98.4,0
+VR,321,264,82.2,48
+
+failure (first error @ leg type),count,example
+plan.transition_fit @CF,3064,"AGGM APP N07.MUD1: leg 2 (CF FF07, APPTR N07.MUD1 #3 FF07) is 296.815 m long but its transitions need 517.774 m"
+airac.approach @-,1296,"04TT APP R18-M.APOLE: approach transition APOLE ends at BOVIE but the final starts at FANIG"
+plan.transition_fit @VI,538,"CYTS APP I03.BONAG: leg 5 (VI , FINAL I03 #5) is 508.173 m long but its transitions need 3476.02 m"
+plan.af_radius @AF,480,"DFFD STAR BULS1G 04: leg 3 (AF GARNU, STAR BULS1G[04] #4 GARNU): published arc radius 11.0 NM but the fix is 8.8 NM from OG"
+plan.transition_fit @FA,459,"AYXM APP D16.D311O: leg 12 (FA YXM, FINAL D16 #9 YXM) is 370.4 m long but its transitions need 377.259 m"
+plan.transition_fit @PI,398,"CYDA APP N03-A.DA: leg 1 (PI DA, APPTR N03-A.DA #2 DA) is 186.561 m long but its transitions need 567.094 m"
+plan.transition_fit @CI,321,"CYGP APP L10.UBTEV: leg 1 (CI , APPTR L10.UBTEV #2) is 1482.16 m long but its transitions need 2092.56 m"
+plan.transition_fit @TF,276,"ANYN APP D30.NI1: leg 1 (TF NI, APPTR D30.NI1 #1 NI) is 351.072 m long but its transitions need 600.25 m"
+plan.af_join @AF,143,"CYHY APP I32.XEXES: no fly-by turn of radius 0.506805 to 2.02722 NM fits the DME arc join at D142P"
+plan.rf_tangent @TF,140,"DTTA APP I29-Y.TUC: RF join at NIREM is not tangent (course change -179.766 deg)"
+plan.transition_fit @CA,102,"AYPY APP R14L: leg 6 (CA , FINAL R14L #7) is 370.4 m long but its transitions need 454.467 m"
+plan.transition_fit @DF,98,"64OG SID RIFTE1 RW25: leg 1 (DF HILLO, SID RIFTE1[25] #1 HILLO) is 240.832 m long but its transitions need 242.548 m"
+plan.hold_fix @HM,93,"CYLT APP Q23: leg 6 (HM LT, FINAL Q23 #7 LT) holds at LT but the route arrives at (2000)"
+plan.transition_fit @IF,89,"CYVO APP I18.YVO: leg 2 (IF DAVDI, FINAL I18 #1 DAVDI) is 538.466 m long but its transitions need 1851.07 m"
+plan.transition_fit @FD,76,"FWKI SID ELEP1W RW32: leg 3 (FD DVL, SID ELEP1W[32] #3 DVL) is 370.4 m long but its transitions need 362.65 m"
+plan.rf_tangent @CF,73,"EIME APP I10-W.ERLIC: RF join at DAP22 is not tangent (course change 83.5693 deg)"
+plan.af_join @CI,67,"ESNQ STAR LAPL4F 21: no fly-by turn of radius 1.582 to 6.32802 NM fits the DME arc join at (INTC)"
+plan.termination_unreachable @CR,53,"EGLL APP I27L.BIG: leg 2 (CR , APPTR I27L.BIG #2): the course from 51.4,-0.2 never reaches radial 301.0 (true) of BIG within 120.0 NM"
+plan.termination_unreachable @VR,48,"EGSS APP I04.ABBOT: leg 7 (VR , APPTR I04.ABBOT #7): the course from 51.8,-0.0 never reaches radial 71.0 (true) of BPK within 120.0 NM"
+plan.intercept @CI,45,"LFOA APP T24.IAF4: leg 10 (CI , FINAL T24 #8): the course never intercepts the next leg"
+plan.af_join @TF,43,"KELP APP T26L.EWM: no fly-by turn of radius 0.58481 to 2.33924 NM fits the DME arc join at XAVGE"
+plan.rf_radius @RF,35,"ESNZ APP R12-Y.NZ704: leg 6 (RF NZ402, FINAL R12-Y #6 NZ402): start and end fixes are 6003.91 m and 6039.66 m from the arc centre"
+plan.intercept @VI,22,"FKKD SID EDEB1N RW12: leg 2 (VI , SID EDEB1N[12] #2): the course never intercepts the next leg"
+plan.geometry_gap @HM,21,"DNAS APP D11.SAB: path gap of 32.3748 m between 'leg' and 'hold-entry' segments near SAB"
+plan.contradictory_restrictions @-,16,"ETMN APP N26.NOR: contradictory altitude restrictions 'at or above 2000 ft' and 'at 1600 ft (+/-100 ft tolerance)'"
+plan.transition_fit @FC,16,"KNTD SID DOYLE9 RW03.SXC: leg 1 (FC RW03, SID DOYLE9[03] #1 RW03) is 262.301 m long but its transitions need 774.611 m"
+plan.hold_fix @HF,14,"LFLN APP N33RY.SN1: leg 1 (HF SN, APPTR N33RY.SN1 #1 SN) holds at SN but the route arrives at SN"
+plan.rf_tangent @RF,13,"FSIA APP R13.LIZZY: RF join at FS403 is not tangent (course change 14.0505 deg)"
+plan.rf_center @RF,12,"LPPD APP R30.SM800: leg 2 (RF SM650, APPTR R30.SM800 #3 SM650) has no arc centre"
+plan.polar @TF,10,"NZSP STAR WIKTA1 02.P3: polar operation (|lat| > 89 deg) is unsupported by the lat/lon state frame"
+plan.transition_fit @FM,10,"KSFO SID GAPP7 RW01R: leg 2 (FM SFO, SID GAPP7[01R] #2 SFO) is 334.364 m long but its transitions need 490.427 m"
+plan.af_join @CF,7,"HBBA APP I17.RG: no fly-by turn of radius 1.582 to 6.32802 NM fits the DME arc join at D027U"
+plan.degenerate_leg @DF,7,"NFTF APP N29.FM1: leg 4 (DF FM, FINAL N29 #3 FM) starts at its own fix"
+plan.geometry_gap @AF,6,"GMFO APP D13.ADRER: path gap of 137.633 m between 'hold' and 'arc' segments near D287P"
+plan.degenerate_leg @IF,6,"KALW APP S20.ALW: leg 3 (IF HODIM, FINAL S20 #1 HODIM) starts at its own fix"
+plan.rf_tangent @DF,3,"URMG SID PINT1Y RW08: RF join at WK is not tangent (course change -50.574 deg)"
+plan.rf_degenerate @AF,3,"ENSK APP D26.FS: leg 3 (AF D063O, APPTR D26.FS #4 D063O) sweeps less than 1 deg"
+airac.route @-,2,"RKJJ STAR XEMIX1 04R: route resolves to fewer than two fixes"
+plan.rf_direction @RF,2,"YPPD APP R14-U.PD928: leg 1 (RF PD906, APPTR R14-U.PD928 #2 PD906) has no turn direction"
+plan.intercept @PI,2,"CYTE APP N31.YTE: leg 1 (PI YTE, APPTR N31.YTE #1 YTE): the course never intercepts the next leg"
+plan.dme @VD,2,"KLAS SID MCCRN7 RW26L: leg 1 (VD , SID MCCRN7[26L] #1) needs a DME station and distance"
+airac.departure @-,1,"NVVV SID 29N RW60VLI.SON: runway 60VLI not found at NVVV"
+plan.transition_fit @VA,1,"VVPB SID HUTR1C RW27: leg 4 (VA , SID HUTR1C[27] #4) is 370.4 m long but its transitions need 806.224 m"
+
+warning,count
+airac.join,3159
+plan.af_end,309
+plan.af_join_radius,8183
+plan.af_start,792
+plan.cf_intercept,26154
+plan.direct_turn,786
+plan.flyby_turn,2846
+plan.intercept_heading,1709
+plan.leg_start,1315
+plan.manual_termination,19438
+plan.pi_limit,802
+plan.termination_met,252
+plan.transition_radius,19404

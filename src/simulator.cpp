@@ -413,6 +413,21 @@ public:
         }
         std::stable_sort(speed_constraints_.begin(), speed_constraints_.end(),
                          [](const auto& a, const auto& b) { return a.station < b.station; });
+        // Altitude-terminated legs (CA/FA/VA): where the altitude is reached is
+        // tracked along the route and compared with the compiled termination.
+        const auto& cr = route_.crossings();
+        for (std::size_t j = 0; j < cr.size(); ++j) {
+            const PlanLeg& leg = legs[static_cast<std::size_t>(cr[j].leg_index)];
+            if (cr[j].kind == CrossingKind::HoldPassage || !has_altitude_termination(leg.type)) continue;
+            const AltitudeWindow* w = termination_window(leg);
+            if (!w) continue;
+            Termination t;
+            t.crossing = j;
+            t.leg = cr[j].leg_index;
+            t.s_start = route_.leg_start_station(cr[j].leg_index);
+            t.window = *w;
+            terms_.push_back(t);
+        }
         gin_.aircraft = &ac_;
         gin_.route = &route_;
         gin_.profile = &prof_;
@@ -465,6 +480,106 @@ private:
     double progress_t_ = 0, progress_s_ = -kInf;
     double h_adaptive_ = 2.0;
     std::vector<MarginSample> scratch_margins_;  // reused per step
+
+    // --- path terminators ---
+    struct Termination {
+        std::size_t crossing = 0;
+        int leg = -1;
+        double s_start = 0;  // the leg's own path starts here
+        AltitudeWindow window;
+        double s_reached = kNaN;  // station where the altitude was first reached on the leg
+        double prev_margin = kNaN;  // at the last tracked point, m
+    };
+    std::vector<Termination> terms_;
+    double prev_track_s_ = kNaN;
+    struct HeadingTrack {
+        double dev = 0, drift = 0, time = 0;  // deg*s, deg*s, s
+    };
+    std::unordered_map<int, HeadingTrack> heading_tracks_;
+    double prev_accept_t_ = kNaN;
+    static constexpr double kHeadingTolerance = 5.0;  // deg: mean heading off the published one (drift approximation)
+
+    // The altitude of each pending CA/FA/VA leg relative to its termination: the
+    // first point at or after the leg's start where it is reached (interpolated
+    // between tracked points; at the leg start when already above).
+    void track_terminations(const Point& pt) {
+        const double s = pt.proj.station;
+        for (Termination& t : terms_) {
+            if (!std::isnan(t.s_reached) || t.crossing < d_.next_crossing) continue;
+            const double m = altitude_in_datum(pt.ctx, t.window.datum, t.window.altimeter_setting) - t.window.lower;
+            if (s >= t.s_start - 1.0 && m >= 0.0) {
+                if (!std::isnan(t.prev_margin) && t.prev_margin < 0.0 && s > prev_track_s_) {
+                    const double f = -t.prev_margin / (m - t.prev_margin);
+                    t.s_reached = std::max(t.s_start, prev_track_s_ + f * (s - prev_track_s_));
+                } else {
+                    t.s_reached = std::max(t.s_start, std::isnan(prev_track_s_) ? s : std::min(s, t.s_start));
+                }
+            }
+            t.prev_margin = m;
+        }
+        prev_track_s_ = s;
+    }
+
+    // Heading legs are flown as their predicted ground track: accumulate the
+    // heading actually flown on each one's straight part.
+    void track_headings(const FullEval& f) {
+        const double t = f.pt.t;
+        const double dt = std::isnan(prev_accept_t_) ? 0.0 : t - prev_accept_t_;
+        prev_accept_t_ = t;
+        const RouteSegment& seg = route_.segments()[static_cast<std::size_t>(f.pt.proj.segment)];
+        if (dt <= 0.0 || seg.role != "leg" || seg.leg_index < 0) return;
+        const PlanLeg& leg = route_.plan().legs[static_cast<std::size_t>(seg.leg_index)];
+        if (!is_heading_leg(leg.type) || !leg.path.course_deg) return;
+        HeadingTrack& h = heading_tracks_[seg.leg_index];
+        const double psi = f.pt.ctx.psi / units::deg;
+        h.dev += geo::wrap180(psi - *leg.path.course_deg) * dt;
+        h.drift += geo::wrap180(f.pt.ctx.track / units::deg - psi) * dt;
+        h.time += dt;
+    }
+
+    // At a CA/FA/VA termination: how far before (+) or after (-) the compiled
+    // turn the altitude was reached; late is a hard failure of the static
+    // resolution (the profile flown differs from the one predicted).
+    void termination_margin(std::size_t j, const PlanLeg& leg, const Point& pt, CrossingRecord& r) {
+        for (Termination& t : terms_) {
+            if (t.crossing != j) continue;
+            track_terminations(pt);
+            const RouteCrossing& c = route_.crossings()[j];
+            double offset = 0;
+            if (!std::isnan(t.s_reached)) {
+                offset = c.station - t.s_reached;
+            } else {
+                const AltitudeWindow& w = t.window;
+                const double deficit = w.lower - altitude_in_datum(pt.ctx, w.datum, w.altimeter_setting);
+                const double rate = pt.ctx.v_ground[2] * datum_rate_factor(pt.ctx, w.datum, w.altimeter_setting);
+                const double gradient = rate / std::max(pt.ctx.air.ground_speed, 30.0);
+                offset = -deficit / std::max(gradient, 300.0 * units::ft / units::nm);
+            }
+            r.termination_offset = offset;
+            const double tol = leg.path.termination_tolerance / units::nm;
+            record_margin({"leg.termination." + leg.id, "termination", "NM", offset / units::nm, tol, c.leg_index},
+                          pt.t);
+            if (offset / units::nm < -tol) {
+                std::ostringstream os;
+                os.setf(std::ios::fixed);
+                os.precision(2);
+                os << "TERMINATION " << c.fix_ident << ": " << t.window.published << " reached " << -offset / units::nm
+                   << " NM after the compiled turn";
+                log(pt, "alert", os.str());
+            }
+            return;
+        }
+    }
+
+    void heading_margin(const PlanLeg& leg, int leg_index, const Point& pt, CrossingRecord& r) {
+        const auto it = heading_tracks_.find(leg_index);
+        if (it == heading_tracks_.end() || it->second.time <= 0.0) return;
+        const double mean_dev = it->second.dev / it->second.time;
+        r.mean_drift_deg = it->second.drift / it->second.time;
+        record_margin({"leg.heading." + leg.id, "termination", "deg", kHeadingTolerance - std::abs(mean_dev),
+                       tolerance_for("deg"), leg_index},
+                      pt.t);
+    }
 
     // --- evaluation ---
     void evaluate(Point& pt) const {
@@ -1292,7 +1407,11 @@ private:
         const bool geographic_gate = c.leg_index == gate_leg_ && P_.gate.passage_tolerance.has_value();
         r.miss_distance = c.kind == CrossingKind::FlyByBisector && !geographic_gate
                               ? std::abs(pt.proj.cross_track)
-                              : geo::inverse({r.lat_deg, r.lon_deg}, leg.fix).distance;
+                              : geo::inverse({r.lat_deg, r.lon_deg}, c.position).distance;
+        if (c.kind != CrossingKind::HoldPassage) {
+            termination_margin(j, leg, pt, r);
+            if (is_heading_leg(leg.type)) heading_margin(leg, c.leg_index, pt, r);
+        }
         tr_.crossings.push_back(r);
         // A crossing counts only if it happens within the passage tolerance.
         if (!(c.kind == CrossingKind::HoldPassage && c.hold_lap < c.hold_laps)) {
@@ -1401,7 +1520,9 @@ private:
         };
         {
             int n = 0;
+            // A CA/FA/VA window is the leg's termination (leg.termination margin), not a crossing check.
             for (const AltitudeWindow* w : altitude_windows(leg)) {
+                if (has_altitude_termination(leg.type)) break;
                 altitude_margin(*w, "alt." + leg.id + (n++ ? "#" + std::to_string(n) : std::string()));
             }
             n = 0;
@@ -1544,6 +1665,8 @@ private:
 
     void accept(const FullEval& f, bool force_sample) {
         record_continuous(f);
+        if (!terms_.empty()) track_terminations(f.pt);
+        track_headings(f);
         if (force_sample || f.pt.t >= last_sample_t_ + S_.sample_interval - 1e-9) sample(f);
         // Note once when the regulatory limit is raised to the minimum clean speed.
         if (!speed_limit_raised_logged_ && prof_.speed_limit_ias > 0 &&

@@ -3,6 +3,12 @@
 - `PlanLeg`: source id, ARINC path terminator, fix, fly-over flag, turn direction, RF centre and published radius, corridor half-width.
   - Restrictions: altitude/speed windows, plus extras in other datums or bases; RTA; `HoldSpec`; `design_ground_speed`.
   - Speed rules: `speed_persists` (a maximum speed persists outside a procedure); `clears_speed_limits` (persisting limits end at this fix).
+  - `path` (`LegPathSpec`), for the terminators that are not fix to fix, all angles true:
+    - course or heading (`course_deg`), the published value and `magnetic_variation_deg`;
+    - navaid identifier and position; DME distance (FD/CD/VD, AF radius); radial (CR/VR, AF start); FC distance; PI 45-degree course, limit and outbound distance; the initial course of an IF (a departure);
+    - performance-dependent terminations: `resolved_length` (CA/FA/VA), `manual_length` / `manual_time` (FM/VM), `drift_deg` (heading legs), `termination_tolerance` (0.1 NM).
+  - Fix semantics: CF/DF/TF/AF end at the fix; FA/FC/FD/FM start at it; CA, CD, CI, CR, VA, VD, VI, VM, VR have none.
+- Path-terminator classes: `is_heading_leg`, `has_altitude_termination`, `has_manual_termination`, `starts_at_fix`, `ends_at_fix`; `termination_window` (the lower bound that ends a CA/FA/VA).
 - Constraints use the four FMS / ARINC 424 descriptors (`ConstraintForm`: AT, AT OR ABOVE, AT OR BELOW, BETWEEN), each one box `lower <= x <= upper`:
   - AT has `lower == upper` and is met within ± `tolerance`; for an RTA, AT OR ABOVE reads AT OR AFTER and AT OR BELOW reads AT OR BEFORE.
   - `AltitudeWindow`: datum (FL, QNH with setting, MSL, ellipsoidal), `tolerance` (m), published text.

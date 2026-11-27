@@ -541,6 +541,198 @@ bool insert_hold(FlightPlan& plan, const json& h, const std::string& ident, Read
     return false;
 }
 
+// Inline path terminators beyond TF/RF (ARINC 424): course, heading, DME,
+// radial, intercept, arc, procedure turn and manual-termination legs, in
+// friendly forms. Courses, headings and radials are magnetic unless written
+// "...T"; the variation comes from the leg, the route or the scenario
+// ("magnetic_variation": "1.5W"), else from the named navaid's declination.
+struct PathLegReader {
+    Reader& rd;
+    const json& root;
+    const json& route;
+    bool warned_variation = false;
+
+    struct Navaid {
+        std::string ident;
+        geo::LatLon position;
+        std::optional<double> declination;
+    };
+
+    std::optional<double> variation(const json& j, const std::string& ctx) {
+        if (!j.contains("magnetic_variation")) return std::nullopt;
+        const json& v = j["magnetic_variation"];
+        if (v.is_number()) return v.get<double>();
+        if (v.is_string()) return friendly::parse_magnetic_variation(v.get<std::string>(), rd.d, ctx + ".magnetic_variation");
+        rd.d.error("schema.magnetic_variation", "magnetic_variation is a number (east +) or text such as \"1.5W\"",
+                   ctx + ".magnetic_variation");
+        return std::nullopt;
+    }
+
+    // A navaid: {"ident", "position", "declination"}, or an identifier from the
+    // root "navaids" object or a fix already on the route.
+    std::optional<Navaid> navaid(const json& j, const FlightPlan& plan, const std::string& ctx) {
+        auto from_object = [&](const std::string& ident, const json& o) -> std::optional<Navaid> {
+            Navaid n;
+            n.ident = o.is_object() ? o.value("ident", ident) : ident;
+            const json& pos = o.is_object() ? (o.contains("position") ? o["position"] : o) : o;
+            const auto p = rd.position(pos, ctx + ".navaid", nullptr);
+            if (!p) return std::nullopt;
+            n.position = *p;
+            if (o.is_object() && o.contains("declination")) {
+                const json& dj = o["declination"];
+                n.declination = dj.is_number() ? std::optional<double>(dj.get<double>())
+                                               : friendly::parse_magnetic_variation(dj.get<std::string>(), rd.d,
+                                                                                    ctx + ".navaid.declination");
+            }
+            return n;
+        };
+        if (j.is_object()) return from_object(j.value("ident", std::string("NAV")), j);
+        if (!j.is_string()) {
+            rd.d.error("schema.navaid", "navaid is an identifier or {\"ident\", \"position\"}", ctx + ".navaid");
+            return std::nullopt;
+        }
+        const std::string ident = j.get<std::string>();
+        for (const json* src : {&route, &root}) {
+            if (src->contains("navaids") && (*src)["navaids"].is_object() && (*src)["navaids"].contains(ident)) {
+                return from_object(ident, (*src)["navaids"][ident]);
+            }
+        }
+        for (const PlanLeg& l : plan.legs) {
+            if (l.fix_ident == ident && ends_at_fix(l.type)) return Navaid{ident, l.fix, std::nullopt};
+        }
+        rd.d.error("schema.navaid", "navaid " + ident + " is neither in \"navaids\" nor a fix on the route",
+                   ctx + ".navaid");
+        return std::nullopt;
+    }
+
+    // The leg's path terminator from its keys when "type" is absent.
+    static LegType infer(const json& lj, bool first) {
+        if (first) return LegType::IF;
+        const bool heading = lj.contains("heading");
+        const bool course = lj.contains("course");
+        const bool fix = lj.contains("fix") || lj.contains("position");
+        std::string until = lj.contains("until") && lj["until"].is_string() ? lj["until"].get<std::string>() : "";
+        for (char& c : until) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        const bool intercept = until.rfind("intercept", 0) == 0;
+        const bool manual = lj.contains("manual") || until == "vectors" || until == "manual";
+        const bool altitude = !until.empty() && !intercept && !manual;
+        if (lj.value("direct", false)) return LegType::DF;
+        if (heading) {
+            if (lj.contains("dme")) return LegType::VD;
+            if (lj.contains("radial")) return LegType::VR;
+            if (intercept) return LegType::VI;
+            if (manual) return LegType::VM;
+            return LegType::VA;
+        }
+        if (course && !fix) {
+            if (lj.contains("dme")) return LegType::CD;
+            if (lj.contains("radial")) return LegType::CR;
+            if (intercept) return LegType::CI;
+            return LegType::CA;
+        }
+        if (course && fix) {
+            if (altitude) return LegType::FA;
+            if (lj.contains("dme")) return LegType::FD;
+            if (manual) return LegType::FM;
+            if (lj.contains("distance")) return LegType::FC;
+            return LegType::CF;
+        }
+        return LegType::TF;
+    }
+
+    // Fill leg.path (and the termination altitude) from the JSON leg.
+    bool read(const json& lj, PlanLeg& leg, const FlightPlan& plan, const std::string& ctx) {
+        bool ok = true;
+        std::optional<Navaid> nav;
+        if (lj.contains("navaid")) {
+            nav = navaid(lj["navaid"], plan, ctx);
+            if (!nav) return false;
+            leg.path.navaid_ident = nav->ident;
+            leg.path.navaid = nav->position;
+        }
+        std::optional<double> var = variation(lj, ctx);
+        if (!var) var = variation(route, "route");
+        if (!var) var = variation(root, "scenario");
+        if (!var && nav && nav->declination) var = nav->declination;
+        bool used_magnetic = false;
+        auto angle = [&](const char* key) -> std::optional<double> {
+            if (!lj.contains(key)) return std::nullopt;
+            const json& a = lj[key];
+            friendly::Course c;
+            if (a.is_number()) {
+                c.deg = a.get<double>();
+            } else if (a.is_string()) {
+                const auto r = friendly::parse_course(a.get<std::string>(), rd.d, ctx + "." + key);
+                if (!r) {
+                    ok = false;
+                    return std::nullopt;
+                }
+                c = *r;
+            } else {
+                rd.d.error("schema.course", std::string(key) + " is a course such as \"095\" or \"095T\"", ctx + "." + key);
+                ok = false;
+                return std::nullopt;
+            }
+            if (!c.magnetic) return geo::wrap360(c.deg);
+            used_magnetic = true;
+            return geo::wrap360(c.deg + var.value_or(0.0));
+        };
+        auto published = [&](const char* key) -> std::optional<double> {
+            if (!lj.contains(key)) return std::nullopt;
+            if (lj[key].is_number()) return lj[key].get<double>();
+            Diagnostics quiet;
+            const auto r = friendly::parse_course(lj[key].get<std::string>(), quiet, ctx);
+            return r ? std::optional<double>(r->deg) : std::nullopt;
+        };
+        leg.path.magnetic_variation_deg = var.value_or(0.0);
+        if (auto c = angle(is_heading_leg(leg.type) ? "heading" : "course")) {
+            leg.path.course_deg = *c;
+            leg.path.published_course_deg = published(is_heading_leg(leg.type) ? "heading" : "course");
+        } else if (auto c2 = angle(lj.contains("course") ? "course" : "heading")) {
+            leg.path.course_deg = *c2;
+            leg.path.published_course_deg = published(lj.contains("course") ? "course" : "heading");
+        }
+        if (auto r = angle("radial")) leg.path.radial_deg = *r;
+        if (auto r = angle("pt_course")) leg.path.pt_course_deg = *r;
+        if (auto v = rd.distance(lj, "dme", ctx)) leg.path.dme_distance = *v;
+        if (auto v = rd.distance(lj, "radius", ctx)) leg.path.dme_distance = *v;
+        if (auto v = rd.distance(lj, "distance", ctx)) leg.path.leg_distance = *v;
+        if (auto v = rd.distance(lj, "limit", ctx)) leg.path.pt_limit = *v;
+        if (lj.contains("manual")) {
+            const json& m = lj["manual"];
+            const std::string text = m.is_string() ? m.get<std::string>() : std::string();
+            Diagnostics quiet;
+            if (auto dist = friendly::parse_distance(text, quiet, ctx)) {
+                leg.path.manual_length = *dist;
+            } else if (auto dur = friendly::parse_duration(text, rd.d, ctx + ".manual")) {
+                leg.path.manual_time = *dur;
+            } else {
+                ok = false;
+            }
+        }
+        if (lj.contains("turn")) {
+            if (const auto t = friendly::parse_turn(lj["turn"].get<std::string>(), rd.d, ctx + ".turn")) leg.turn = *t;
+            else ok = false;
+        }
+        if (lj.contains("until") && lj["until"].is_string() && has_altitude_termination(leg.type)) {
+            if (auto ws = rd.altitude_windows(lj["until"], ctx + ".until")) {
+                for (const AltitudeWindow& w : *ws) ok = add_altitude_window(leg, w, rd.d) && ok;
+            } else {
+                ok = false;
+            }
+        }
+        if (used_magnetic && !lj.contains("magnetic_variation") && !route.contains("magnetic_variation") &&
+            !root.contains("magnetic_variation") && !(nav && nav->declination) && !warned_variation) {
+            rd.d.warning("schema.magnetic_variation",
+                         "magnetic courses without a magnetic_variation (scenario, route, leg or navaid declination) "
+                         "are taken as true",
+                         ctx);
+            warned_variation = true;
+        }
+        return ok;
+    }
+};
+
 }  // namespace
 
 int auto_flap_detent(const Problem& problem) {
@@ -729,6 +921,16 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         req.approach_transition = r.value("approach_transition", std::string());
         req.gate_fix = r.value("gate_fix", std::string());
         req.allow_airway_reversal = r.value("allow_airway_reversal", false);
+        req.departure_airport = r.value("departure", std::string());
+        req.departure_runway = r.value("departure_runway", std::string());
+        req.sid = r.value("sid", std::string());
+        req.sid_transition = r.value("sid_transition", std::string());
+        req.missed_approach = r.value("missed_approach", false);
+        {
+            PathLegReader mv{rd, root, r};
+            if (auto v = mv.variation(r, "route")) req.magnetic_variation_deg = v;
+            else if (auto v2 = mv.variation(root, "scenario")) req.magnetic_variation_deg = v2;
+        }
         req.qnh = p.qnh;
         req.transition_altitude_ft = rd.dc.transition_altitude / units::ft;
         // STRANGETIDE_AIRAC_DIR (environment) overrides the scenario's path: one
@@ -743,21 +945,29 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
     } else if (r.contains("legs") && r["legs"].is_array()) {
         plan.id = sc.name;
         int i = 0;
+        PathLegReader paths{rd, root, r};
         for (const auto& lj : r["legs"]) {
             PlanLeg leg;
             const std::string ctx = "route.legs[" + std::to_string(i) + "]";
-            leg.fix_ident = lj.value("fix", std::string("WPT") + std::to_string(i));
-            leg.id = "LEG " + std::to_string(i) + " " + leg.fix_ident;
-            leg.type = parse_leg_type(lj.value("type", std::string(i == 0 ? "IF" : "TF")));
+            leg.type = lj.contains("type") ? parse_leg_type(lj["type"].get<std::string>())
+                                           : PathLegReader::infer(lj, i == 0);
+            if (leg.type == LegType::Unknown) {
+                d.error("schema.leg_type", "unknown path terminator '" + lj.value("type", std::string()) + "'", ctx);
+            }
+            const bool has_fix = ends_at_fix(leg.type) || starts_at_fix(leg.type) || leg.type == LegType::PI;
+            leg.fix_ident = lj.value("fix", has_fix ? std::string("WPT") + std::to_string(i) : std::string());
+            leg.id = "LEG " + std::to_string(i) + (leg.fix_ident.empty() ? " " + std::string(to_string(leg.type))
+                                                                           : " " + leg.fix_ident);
             if (lj.contains("position")) {
                 if (auto pos = rd.position(lj["position"], ctx + ".position", nullptr)) leg.fix = *pos;
-            } else {
+            } else if (lj.contains("lat") || has_fix) {
                 leg.fix = {lj.value("lat", 0.0), lj.value("lon", 0.0)};
             }
             leg.fly_over = lj.value("fly_over", false);
             leg.source = "user";
             if (auto c = rd.distance(lj, "corridor", ctx)) leg.corridor_half_width = *c;
             rd.restrictions(lj, leg, ctx);
+            paths.read(lj, leg, plan, ctx);
             plan.legs.push_back(leg);
             if (lj.contains("hold")) {
                 const PlanLeg* prev = plan.legs.size() > 1 ? &plan.legs[plan.legs.size() - 2] : nullptr;
@@ -800,6 +1010,13 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
             design_speed_given = true;
         }
         if (auto v = rd.q(c, "design_bank", Dimension::Angle, "compile", true)) co.design_bank = *v;
+        if (auto v = rd.distance(c, "manual_termination", "compile")) co.manual_termination_distance = *v;
+    }
+    // First estimate of altitude terminations (CA/FA/VA) from the initial altitude.
+    if (root.contains("initial") && root["initial"].is_object() && root["initial"].contains("altitude")) {
+        Diagnostics quiet;
+        Reader pre{quiet, rd.dc, rd.epoch};
+        if (auto a = pre.altitude(root["initial"], "altitude", "initial", true)) co.start_altitude_estimate = a->value;
     }
     if (failed()) return std::nullopt;
 
@@ -862,7 +1079,15 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
             Diagnostics retry;
             CompileOptions lower = co;
             lower.design_ground_speed = gs_kt * units::kt;
-            if ((route = compile_plan(plan, lower, retry))) {
+            // Procedure legs carry their own design speeds (AIRAC builder): cap them too.
+            FlightPlan capped = plan;
+            for (PlanLeg& l : capped.legs) {
+                if (l.design_ground_speed && *l.design_ground_speed > lower.design_ground_speed) {
+                    l.design_ground_speed = lower.design_ground_speed;
+                }
+            }
+            if ((route = compile_plan(capped, lower, retry))) {
+                plan = std::move(capped);
                 co = lower;
                 d.info("compile.design_speed", "turns sized at " + std::to_string(static_cast<int>(gs_kt)) +
                                                    " kt to fit the route geometry before prediction", "compile");
@@ -1053,19 +1278,62 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
     // Without a declared design ground speed, size each fix's turn as an FMS
     // does: from the ground speed predicted there (one baseline rollout), with
     // 10 % + 10 kt margin for the optimizer's speed changes.
-    if (!design_speed_given) {
-        const Trajectory pred = simulate(p, base, sc.optimizer.rollout);
-        bool changed = false;
-        for (const CrossingRecord& c : pred.crossings) {
+    //
+    // Performance-dependent terminations (CA/FA/VA altitude, heading-leg drift)
+    // are resolved the same way: compiled at a predicted point, flown, moved to
+    // where the condition actually happened, recompiled - to a fixed point.
+    bool conditional = false;
+    for (const PlanLeg& l : plan.legs) conditional = conditional || has_altitude_termination(l.type) || is_heading_leg(l.type);
+    double resolution_tol = 0.1 * units::nm;
+    constexpr double kDriftTol = 0.5;  // deg
+    constexpr int kMaxResolution = 6;
+    // Moves each conditional termination to where the prediction met it;
+    // returns whether anything moved beyond the tolerance.
+    auto resolve_terminations = [&](const Trajectory& t, double& worst_nm, double& worst_drift, int& count) {
+        worst_nm = 0;
+        worst_drift = 0;
+        count = 0;
+        bool moved = false;
+        for (const CrossingRecord& c : t.crossings) {
             if (c.leg_index < 0 || c.leg_index >= static_cast<int>(plan.legs.size())) continue;
             PlanLeg& leg = plan.legs[static_cast<std::size_t>(c.leg_index)];
-            if (leg.hold) continue;
-            // Tighter or wider than the default: each turn from its own predicted speed.
-            const double gs = std::max(120 * units::kt, 1.1 * c.ground_speed + 10 * units::kt);
-            const double current = leg.design_ground_speed.value_or(co.design_ground_speed);
-            if (std::abs(gs - current) > 1.0) {
-                leg.design_ground_speed = gs;
-                changed = true;
+            const PlanLeg& used = p.route.plan().legs[static_cast<std::size_t>(c.leg_index)];
+            if (has_altitude_termination(leg.type) && std::isfinite(c.termination_offset)) {
+                ++count;
+                const double now = used.path.resolved_length.value_or(0.0);
+                const double next = std::max(co.min_conditional_length, now - c.termination_offset);
+                resolution_tol = std::min(resolution_tol, leg.path.termination_tolerance);
+                worst_nm = std::max(worst_nm, std::abs(next - now) / units::nm);
+                leg.path.resolved_length = next;
+                moved = moved || std::abs(next - now) > leg.path.termination_tolerance;
+            }
+            if (is_heading_leg(leg.type) && std::isfinite(c.mean_drift_deg)) {
+                ++count;
+                worst_drift = std::max(worst_drift, std::abs(c.mean_drift_deg - used.path.drift_deg));
+                leg.path.drift_deg = c.mean_drift_deg;
+                moved = moved || std::abs(c.mean_drift_deg - used.path.drift_deg) > kDriftTol;
+            }
+        }
+        return moved;
+    };
+    if (!design_speed_given || conditional) {
+        Trajectory pred = simulate(p, base, sc.optimizer.rollout);
+        bool changed = false;
+        double worst_nm = 0, worst_drift = 0;
+        int resolved = 0;
+        if (conditional) changed = resolve_terminations(pred, worst_nm, worst_drift, resolved);
+        if (!design_speed_given) {
+            for (const CrossingRecord& c : pred.crossings) {
+                if (c.leg_index < 0 || c.leg_index >= static_cast<int>(plan.legs.size())) continue;
+                PlanLeg& leg = plan.legs[static_cast<std::size_t>(c.leg_index)];
+                if (leg.hold) continue;
+                // Tighter or wider than the default: each turn from its own predicted speed.
+                const double gs = std::max(120 * units::kt, 1.1 * c.ground_speed + 10 * units::kt);
+                const double current = leg.design_ground_speed.value_or(co.design_ground_speed);
+                if (std::abs(gs - current) > 1.0) {
+                    leg.design_ground_speed = gs;
+                    changed = true;
+                }
             }
         }
         std::optional<CompiledRoute> sized;
@@ -1075,6 +1343,14 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
             if (!sized) {
                 d.warning("compile.predicted_speed", "turns sized from the predicted speeds do not fit the route; "
                                                      "keeping the first sizing", "compile");
+                if (conditional) {
+                    // Keep the first sizing but still move the conditional terminations.
+                    for (std::size_t k = 0; k < plan.legs.size(); ++k) {
+                        plan.legs[k].design_ground_speed = p.route.plan().legs[k].design_ground_speed;
+                    }
+                    Diagnostics again;
+                    sized = compile_plan(plan, co, again);
+                }
             }
         }
         if (sized) {
@@ -1083,8 +1359,55 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
                 if (auto pos = rd.position(in["position"], "initial.position", &p.route.plan())) p.initial.position = *pos;
             }
             plan_vertical();
-            d.info("compile.predicted_speed", "fix transitions sized from the predicted ground speed at each fix",
-                   "compile");
+            if (!design_speed_given) {
+                d.info("compile.predicted_speed", "fix transitions sized from the predicted ground speed at each fix",
+                       "compile");
+            }
+        }
+        if (conditional) {
+            // Fixed point: fly, move each termination to where it happened, recompile.
+            int rollouts = 1;
+            bool converged = !changed;
+            while (sized && !converged && rollouts < kMaxResolution) {
+                pred = simulate(p, base, sc.optimizer.rollout);
+                ++rollouts;
+                if (!resolve_terminations(pred, worst_nm, worst_drift, resolved)) {
+                    converged = true;
+                    break;
+                }
+                Diagnostics attempt;
+                sized = compile_plan(plan, co, attempt);
+                if (!sized) {
+                    d.warning("compile.termination", "the route with the resolved terminations does not compile: " +
+                                                         (attempt.first_error() ? attempt.first_error()->message : ""),
+                              "compile");
+                    break;
+                }
+                p.route = std::move(*sized);
+                if (in.contains("position")) {
+                    if (auto pos = rd.position(in["position"], "initial.position", &p.route.plan())) {
+                        p.initial.position = *pos;
+                    }
+                }
+                plan_vertical();
+            }
+            std::ostringstream os;
+            os.setf(std::ios::fixed);
+            os.precision(3);
+            os << resolved << " conditional terminations (altitude, heading drift) resolved by " << rollouts
+               << " prediction rollout(s); last change " << worst_nm << " NM, " << worst_drift << " deg drift";
+            if (resolved == 0) {
+                d.warning("compile.termination", "no conditional termination was reached by the prediction rollout ("
+                                                     + std::string(to_string(pred.status)) + "); estimates kept",
+                          "compile");
+            } else if (converged) {
+                d.info("compile.termination", os.str(), "compile");
+            } else {
+                d.warning("compile.termination_not_converged", os.str() + " (tolerance " +
+                                                                    std::to_string(resolution_tol / units::nm) +
+                                                                    " NM, " + std::to_string(kDriftTol) + " deg)",
+                          "compile");
+            }
         }
     }
     if (auto_cruise || !tod_dist) d.info("profile.vnav", vp.note, "profile");

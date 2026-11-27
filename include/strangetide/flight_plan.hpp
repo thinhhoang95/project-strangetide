@@ -134,6 +134,41 @@ struct HoldSpec {
     std::optional<double> speed_limit;   // IAS m/s; default: ICAO maximum holding speed at the hold altitude
 };
 
+// Course, heading, DME, radial, arc and procedure-turn data of the path
+// terminators that are not fix to fix (ARINC 424 CF, DF, FA, FC, FD, FM, CA,
+// CD, CI, CR, VA, VD, VI, VM, VR, AF, PI). Angles are TRUE degrees: the AIRAC
+// builder and the scenario loader convert published magnetic values with
+// `magnetic_variation_deg` and keep the published value for reports.
+//
+// Fix semantics by type (PlanLeg::fix): CF/DF/TF/AF end at the fix; FA, FC, FD
+// and FM start at it (the course origin) and end at their termination; CA, CD,
+// CI, CR, VA, VD, VI, VM and VR have no fix. The compiled route records where
+// every leg actually ends (RouteCrossing::position).
+struct LegPathSpec {
+    std::optional<double> course_deg;            // true course; V* legs: true heading; PI: outbound course; IF: initial course
+    std::optional<double> published_course_deg;  // as published (magnetic for procedures)
+    double magnetic_variation_deg = 0;           // east positive: true = magnetic + variation
+    std::string navaid_ident;                    // recommended navaid: DME, radial or arc station
+    std::optional<geo::LatLon> navaid;
+    std::optional<double> dme_distance;          // m: FD/CD/VD termination; AF arc radius
+    std::optional<double> radial_deg;            // true: CR/VR termination radial; AF boundary (start) radial
+    std::optional<double> leg_distance;          // m: FC distance along the course; PI outbound distance before the turn
+    std::optional<double> pt_course_deg;         // PI: true course of the 45-degree leg
+    std::optional<double> pt_limit;              // m: PI "remain within" distance from the fix
+    // Performance-dependent terminations. CA/FA/VA end where the leg's altitude
+    // window is reached and FM/VM at a manual termination; the compiled route
+    // places them at a predicted distance along the leg's straight part, which
+    // the scenario loader refines with prediction rollouts (fixed point). The
+    // compiler writes the length it used back into its copy of the plan.
+    std::optional<double> resolved_length;       // m: predicted distance to the altitude (CA/FA/VA)
+    std::optional<double> manual_length;         // m: FM/VM distance flown before joining the next leg
+    std::optional<double> manual_time;           // s: FM/VM time on the vector (at the design ground speed)
+    // Heading legs (VA/VD/VI/VM/VR) are flown as the ground track heading +
+    // drift (exact in a constant wind); the drift is predicted, then refined.
+    double drift_deg = 0;
+    double termination_tolerance = 0.1 * units::nm;  // m: an altitude termination may be met this much late
+};
+
 struct PlanLeg {
     std::string id;  // stable source id carried into every result
     LegType type = LegType::TF;
@@ -152,6 +187,7 @@ struct PlanLeg {
     std::vector<SpeedWindow> extra_speeds;
     std::optional<double> arc_radius;       // RF: published radius (m), when the source gives one
     std::optional<HoldSpec> hold;           // HM/HA/HF: holding at this leg's fix (= the previous fix)
+    LegPathSpec path;                       // course/heading/DME/radial/arc/procedure-turn legs
     double corridor_half_width = 1852.0;  // m (RNP 1 default)
     std::optional<double> design_ground_speed;  // m/s: sizes the transition at this leg's fix (default: compile option)
     bool clears_speed_limits = false;  // persisting speed limits end at this fix ("until cleared")
@@ -163,6 +199,16 @@ struct FlightPlan {
     std::string id;
     std::vector<PlanLeg> legs;  // legs[0] is the initial fix (IF)
 };
+
+// Path-terminator classes.
+bool is_heading_leg(LegType type);             // VA, VD, VI, VM, VR
+bool has_altitude_termination(LegType type);   // CA, FA, VA: end where the altitude window is reached
+bool has_manual_termination(LegType type);     // FM, VM
+bool starts_at_fix(LegType type);              // FA, FC, FD, FM: the fix is the course origin
+bool ends_at_fix(LegType type);                // IF, TF, RF, CF, DF, AF (and holds at their fix)
+// The altitude that ends a CA/FA/VA leg: the lower bound of its primary window
+// (the AT value for an AT window); nullptr when the leg has no lower bound.
+const AltitudeWindow* termination_window(const PlanLeg& leg);
 
 // Every altitude / speed window that applies at the leg's crossing (primary first).
 std::vector<const AltitudeWindow*> altitude_windows(const PlanLeg& leg);

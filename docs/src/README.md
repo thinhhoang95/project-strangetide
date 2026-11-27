@@ -15,11 +15,12 @@ One page per source file in [`src/`](../../src). Headers are in `include/strange
 | [weather](weather.md) | weather interface; column weather with wind gradient | atmosphere, geodesy |
 | [dynamics](dynamics.md) | 12-state point-mass right-hand side | aircraft, weather |
 | [flight_plan](flight_plan.md) | typed legs and restrictions in published bases | airdata, geodesy |
-| [route](route.md) | route compiler: TF/RF, fly-by, fly-over, projection | flight_plan, geodesy |
-| [airac](airac.md) | AIRAC text import and route-request builder | flight_plan |
+| [route](route.md) | route compiler: every ARINC 424 path terminator, fly-by, fly-over, projection | flight_plan, geodesy |
+| [airac](airac.md) | AIRAC text import and route-request builder (SIDs, STARs, approaches, magnetic variation) | flight_plan |
 | [guidance](guidance.md) | lateral/vertical guidance, speed targets, config sequences | dynamics, route |
 | [simulator](simulator.md) | event-driven rollout, margins, replay, UTC | guidance |
 | [optimizer](optimizer.md) | fixed-route schedule search with replay acceptance | simulator |
 | [scenario](scenario.md) | first-build scenario, JSON scenario loader | optimizer, airac |
 | [report](report.md) | text, CSV and JSON reports | optimizer |
 | [main](main.md) | `strangetide` CLI | all |
+| [leg_sweep](leg_sweep.md) | `strangetide sweep`: compile every procedure of a set of airports | airac, route |

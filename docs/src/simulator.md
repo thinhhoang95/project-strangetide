@@ -31,8 +31,11 @@
   - demand is the maximum, over every upper window through the gate, of the gradient needed (including clean deceleration energy) relative to the clean idle gradient;
   - on at 1.10x, off at 0.95x;
   - also released at level-off and by a conflicting flap selection.
-- Crossings record where they happened (`lat_deg`, `lon_deg`) and `miss_distance`: from the fix for passages and gates, cross-track for fly-by bisectors. A `passage.<leg>` margin checks it against the leg corridor or `GateSpec::passage_tolerance`.
+- Crossings record where they happened (`lat_deg`, `lon_deg`) and `miss_distance`: from the leg's compiled end (`RouteCrossing::position`: the fix, or a resolved termination) for passages and gates, cross-track for fly-by bisectors. A `passage.<leg>` margin checks it against the leg corridor or `GateSpec::passage_tolerance`.
   - An explicit gate passage tolerance is geographic: distance from the fix, even at a fly-by.
+- Path terminators on a static route:
+  - CA/FA/VA: the station where the termination altitude is first reached on the leg is tracked at every committed point (interpolated); at the compiled termination `leg.termination.<leg>` (NM, always hard) is the compiled termination minus that station, with the leg's `termination_tolerance` (0.1 NM). Late (negative) means the profile flown turns before the altitude: an optimizer or replay candidate that climbs differently fails it. Not yet reached: estimated from the climb gradient. `CrossingRecord::termination_offset` carries it; the window itself is not an `alt.` check.
+  - Heading legs: the mean heading flown on the leg's straight part against the published heading, `leg.heading.<leg>` (deg, 5 - |mean deviation|), and `CrossingRecord::mean_drift_deg` (mean track - heading) for the next prediction.
 - `GateSpec::landing` (default true) applies the MLW check; a partial end in flight sets it false.
 - Projection seed: each stage is projected from the last committed station extrapolated at the ground speed.
 - Replay's interior search records every sample, including margins inactive at the step's start.

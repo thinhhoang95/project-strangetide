@@ -142,17 +142,29 @@ TEST_CASE("Route builder: airways both directions, STAR, approach, gate", "[aira
     REQUIRE(p2);
     CHECK(p2->legs.back().fix_ident == "DELTA");
 
-    // Continuing into the approach reaches a CF leg: the compiler names it.
+    // Continuing into the approach: its CF legs compile, and the FINAL ends at
+    // its missed-approach point (fix role 3) unless the missed approach is asked for.
     req.gate_fix.clear();
     req.approach = "V09";
     req.approach_transition = "FOXXX";
     auto p3 = airac::build_flight_plan(*db, req, d);
     REQUIRE(p3);
+    CHECK(p3->legs.back().fix_ident == "RW09");
+    CHECK(p3->legs.back().type == LegType::CF);
+    REQUIRE(p3->legs.back().path.course_deg);
+    CHECK_THAT(*p3->legs.back().path.course_deg, WithinAbs(270.0, 1e-9));  // TST declination 0
     Diagnostics d3;
-    CHECK_FALSE(compile_plan(*p3, CompileOptions{}, d3));
-    REQUIRE(d3.first_error());
-    CHECK(d3.first_error()->code == "plan.unsupported_leg");
-    CHECK(d3.first_error()->source_id.find("APPTR V09.FOXXX") != std::string::npos);
+    CHECK(compile_plan(*p3, CompileOptions{}, d3));
+    req.missed_approach = true;
+    auto p4 = airac::build_flight_plan(*db, req, d);
+    REQUIRE(p4);
+    CHECK(p4->legs.back().type == LegType::HM);
+    Diagnostics d4;  // this synthetic missed approach holds at TST without flying to it
+    CHECK_FALSE(compile_plan(*p4, CompileOptions{}, d4));
+    REQUIRE(d4.first_error());
+    CHECK(d4.first_error()->code == "plan.hold_fix");
+    CHECK(d4.first_error()->source_id.find("FINAL V09") != std::string::npos);
+    req.missed_approach = false;
 
     // Errors are explicit.
     airac::RouteRequest bad;

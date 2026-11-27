@@ -1,0 +1,26 @@
+{
+  "schema": "strangetide.scenario/1",
+  "name": "VVTS VOR/DME 07L via D129N: CI inbound on R129, the 12 DME arc (AF), CF to the final approach fix",
+  "epoch": "2026-11-28T03:00:00Z",
+  "aircraft": "b737-800-prior",
+  "qnh": "1009 hPa",
+  "weather": {
+    "wind": [
+      {"altitude": "0 ft", "from": "240", "speed": "10 kt"},
+      {"altitude": "10000 ft", "from": "250", "speed": "25 kt"}
+    ]
+  },
+  "route": {
+    "airac": "../../airac/airac",
+    "route": "D129N",
+    "arrival": "VVTS",
+    "runway": "07L",
+    "approach": "D07L",
+    "approach_transition": "D129N",
+    "transition_altitude": "11000 ft"
+  },
+  "initial": {"position": "D129N", "altitude": "3000 ft", "speed": "210 kt",
+              "zero_fuel_mass": "58000 kg", "fuel": "3000 kg", "flap": "0"},
+  "profile": {"cruise_altitude": "3000 ft"},
+  "end": {"fix": "FF07L", "altitude": "between 1400 ft and 2100 ft", "speed": "150-210 kt", "landing": false}
+}

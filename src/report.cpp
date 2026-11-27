@@ -88,17 +88,22 @@ std::string margin_report(const Trajectory& t, bool only_violations) {
 
 std::string crossing_report(const Trajectory& t) {
     std::ostringstream os;
-    os << std::left << std::setw(10) << "fix" << std::right << std::setw(10) << "t [s]" << std::setw(26) << "UTC"
+    os << std::left << std::setw(12) << "fix" << std::right << std::setw(10) << "t [s]" << std::setw(26) << "UTC"
        << std::setw(10) << "FL/alt" << std::setw(9) << "IAS kt" << std::setw(8) << "Mach" << std::setw(9) << "GS kt"
        << std::setw(10) << "mass kg" << std::setw(6) << "flap" << "\n";
     for (const auto& c : t.crossings) {
         const bool fl = c.pressure_altitude > 10000 * units::ft;
         const std::string alt = fl ? "FL" + std::to_string(std::lround(c.pressure_altitude / units::ft / 100.0))
                                    : std::to_string(std::lround(c.qnh_altitude / units::ft));
-        os << std::left << std::setw(10) << c.fix << std::right << std::setw(10) << fixed(c.t, 1) << std::setw(26)
+        os << std::left << std::setw(12) << c.fix << std::right << std::setw(10) << fixed(c.t, 1) << std::setw(26)
            << format_utc(t.epoch_unix + c.t) << std::setw(10) << alt << std::setw(9) << fixed(c.ias / units::kt, 1)
            << std::setw(8) << fixed(c.mach, 3) << std::setw(9) << fixed(c.ground_speed / units::kt, 1) << std::setw(10)
-           << fixed(c.mass, 0) << std::setw(6) << fixed(c.flap, 2) << "\n";
+           << fixed(c.mass, 0) << std::setw(6) << fixed(c.flap, 2);
+        // Conditional terminations: where the altitude was reached relative to
+        // the compiled turn, and the drift a heading leg was flown with.
+        if (std::isfinite(c.termination_offset)) os << "  term " << fixed(c.termination_offset / units::nm, 2) << " NM";
+        if (std::isfinite(c.mean_drift_deg)) os << "  drift " << fixed(c.mean_drift_deg, 1) << " deg";
+        os << "\n";
     }
     return os.str();
 }
@@ -186,8 +191,22 @@ std::string trajectory_json(const Trajectory& t, const ProfileParams& profile, c
                  {"event_localizations", t.event_localizations},
                  {"wall_time_s", t.wall_time}};
     json crossings = json::array();
+    const auto& plan_legs = problem.route.plan().legs;
     for (const auto& c : t.crossings) {
+        json path = json::object();
+        if (c.leg_index >= 0 && c.leg_index < static_cast<int>(plan_legs.size())) {
+            const PlanLeg& l = plan_legs[static_cast<std::size_t>(c.leg_index)];
+            path["leg_type"] = std::string(to_string(l.type));
+            if (l.path.course_deg) path["course_true_deg"] = *l.path.course_deg;
+            if (l.path.published_course_deg) path["course_published_deg"] = *l.path.published_course_deg;
+            if (l.path.course_deg || l.path.radial_deg) path["magnetic_variation_deg"] = l.path.magnetic_variation_deg;
+            if (l.path.resolved_length) path["resolved_length_nm"] = *l.path.resolved_length / units::nm;
+            if (is_heading_leg(l.type)) path["predicted_drift_deg"] = l.path.drift_deg;
+        }
+        if (std::isfinite(c.termination_offset)) path["termination_offset_nm"] = c.termination_offset / units::nm;
+        if (std::isfinite(c.mean_drift_deg)) path["mean_drift_deg"] = c.mean_drift_deg;
         crossings.push_back({{"fix", c.fix},
+                             {"path", path},
                              {"leg_id", c.leg_id},
                              {"t_s", c.t},
                              {"utc", format_utc(t.epoch_unix + c.t)},
