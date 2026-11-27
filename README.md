@@ -4,25 +4,36 @@ C++20 project built with CMake.
 
 ## Requirements
 
-- CMake 3.20+
-- A C++20 compiler (GCC 11+, Clang 14+, or MSVC 2022)
-- Ninja
+- CMake 3.20+ and Ninja
+- **Windows:** Visual Studio 2022 (or Build Tools) with the *C++ Clang Compiler for Windows* component (`clang-cl`)
+- **macOS:** Xcode Command Line Tools (Apple Clang), plus `brew install cmake ninja`
 
-## Build and run
+## Build, run and test
 
-```sh
-cmake --preset debug
-cmake --build --preset debug
-./build/debug/strangetide
+Windows (PowerShell, from the repo root):
+
+```powershell
+. .\scripts\vsenv.ps1          # load the VS environment for clang-cl
+cmake --preset windows-debug
+cmake --build --preset windows-debug
+.\build\windows-debug\strangetide.exe
+ctest --preset windows-debug
 ```
 
-## Test
+macOS:
 
 ```sh
-ctest --preset debug
+cmake --preset macos-debug
+cmake --build --preset macos-debug
+./build/macos-debug/strangetide
+ctest --preset macos-debug
 ```
 
-Use the `release` preset for an optimized build.
+Use the `windows-release` / `macos-release` presets for optimized builds.
+VS Code's CMake Tools extension loads the VS environment by itself, so the
+`vsenv.ps1` step is only needed in a plain terminal.
+
+CI (`.github/workflows/ci.yml`) builds and tests every preset on Windows and macOS.
 
 ## Layout
 

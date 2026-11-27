@@ -16,9 +16,17 @@ endif()
 
 # Shared warning settings
 add_library(strangetide_warnings INTERFACE)
-if(MSVC)
-    target_compile_options(strangetide_warnings INTERFACE /W4 /permissive-)
+if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    # MSVC cl.exe and clang-cl (MSVC-style command line)
+    target_compile_options(strangetide_warnings INTERFACE /W4 /utf-8)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        # clang-cl: match the extra warnings used on macOS
+        target_compile_options(strangetide_warnings INTERFACE -Wshadow -Wconversion)
+    else()
+        target_compile_options(strangetide_warnings INTERFACE /permissive-)
+    endif()
 else()
+    # GCC / Clang / Apple Clang
     target_compile_options(strangetide_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion)
 endif()
 

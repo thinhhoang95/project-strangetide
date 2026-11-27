@@ -8,24 +8,63 @@
       "binaryDir": "${sourceDir}/build/${presetName}"
     },
     {
-      "name": "debug",
+      "name": "windows-clang-cl",
+      "hidden": true,
       "inherits": "base",
-      "displayName": "Debug",
+      "description": "clang-cl from Visual Studio. Run from a VS developer shell (scripts/vsenv.ps1) or VS Code CMake Tools.",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "architecture": { "value": "x64", "strategy": "external" },
+      "toolset": { "value": "host=x64", "strategy": "external" },
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang-cl"
+      }
+    },
+    {
+      "name": "macos-clang",
+      "hidden": true,
+      "inherits": "base",
+      "description": "Apple Clang from the Xcode Command Line Tools.",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" },
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "clang++"
+      }
+    },
+    {
+      "name": "windows-debug",
+      "inherits": "windows-clang-cl",
+      "displayName": "Windows clang-cl Debug",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
     },
     {
-      "name": "release",
-      "inherits": "base",
-      "displayName": "Release",
+      "name": "windows-release",
+      "inherits": "windows-clang-cl",
+      "displayName": "Windows clang-cl Release",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "macos-debug",
+      "inherits": "macos-clang",
+      "displayName": "macOS Clang Debug",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "macos-release",
+      "inherits": "macos-clang",
+      "displayName": "macOS Clang Release",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     }
   ],
   "buildPresets": [
-    { "name": "debug", "configurePreset": "debug" },
-    { "name": "release", "configurePreset": "release" }
+    { "name": "windows-debug", "configurePreset": "windows-debug" },
+    { "name": "windows-release", "configurePreset": "windows-release" },
+    { "name": "macos-debug", "configurePreset": "macos-debug" },
+    { "name": "macos-release", "configurePreset": "macos-release" }
   ],
   "testPresets": [
-    { "name": "debug", "configurePreset": "debug", "output": { "outputOnFailure": true } },
-    { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true } }
+    { "name": "base", "hidden": true, "output": { "outputOnFailure": true } },
+    { "name": "windows-debug", "inherits": "base", "configurePreset": "windows-debug" },
+    { "name": "windows-release", "inherits": "base", "configurePreset": "windows-release" },
+    { "name": "macos-debug", "inherits": "base", "configurePreset": "macos-debug" },
+    { "name": "macos-release", "inherits": "base", "configurePreset": "macos-release" }
   ]
 }
