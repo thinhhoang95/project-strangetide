@@ -9,9 +9,19 @@
 // the course); holding patterns (HM/HA/HF with a HoldSpec): a minimum-length
 // Dubins entry from the arrival direction to the outbound leg - which reproduces
 // direct, teardrop- and parallel-like entries - then unrolled racetrack circuits
-// with a HoldPassage crossing at every fix passage. Anything else - vectors,
-// course/heading legs, unresolved discontinuities - is reported as the first
-// unsupported leg with its source id.
+// with a HoldPassage crossing at every fix passage.
+//
+// Every other ARINC 424 path terminator resolves, from where the previous leg
+// ended, into fixed geometry (see docs/src/route.md): CF (course to a fix, with
+// an intercept when the start is off the course), DF (direct, turning first
+// after a fly-over or conditional point), FC/FD/CD/VD (course or heading to a
+// distance or a DME distance), CR/VR (to a radial), CI/VI (to the intercept of
+// the next leg), AF (DME arc, joined and left with fly-by fillets), PI (45/180
+// procedure turn), and the performance- or pilot-dependent CA/FA/VA (to an
+// altitude) and FM/VM (manual termination), placed at a predicted distance
+// (PlanLeg::path). Conditional terminations are flown over; heading legs are
+// flown as the predicted ground track. Unresolved discontinuities are reported
+// with the leg's source id.
 //
 // Geodesic legs are WGS-84 geodesics; arcs are geodesic circles (constant
 // geodesic distance from a centre), matching RF leg definitions.
@@ -60,6 +70,7 @@ struct RouteCrossing {
     CrossingKind kind = CrossingKind::FixPassage;
     int hold_lap = 0;   // HoldPassage: circuit number (1-based)
     int hold_laps = 0;  // HoldPassage: circuits compiled for this hold
+    geo::LatLon position{};  // where the leg terminates (its fix, or the resolved conditional point)
 };
 
 struct PathPoint {
@@ -85,6 +96,16 @@ struct CompileOptions {
     double rf_radius_tolerance = 0.002;     // fraction of radius (and >= 20 m): radial mismatch of the two fixes
     double joint_tolerance = 25.0;          // m: largest gap allowed between consecutive generated segments
     double rf_tangent_tolerance_deg = 5.0;  // RF joins must be tangent
+    // Path terminators beyond TF/RF (LegPathSpec):
+    double intercept_angle_deg = 45.0;      // CF/CI/VI/PI: intercept of a course the start is not on
+    double course_alignment_deg = 5.0;      // a CF whose start lies within this of its course is flown fix to fix
+    double af_radius_tolerance = 0.3 * units::nm;  // DME arc: start/end distance from the station vs the radius
+    double start_altitude_estimate = 0.0;   // m: altitude at the plan start, for the first CA/FA/VA estimate
+    double climb_gradient_estimate = 700.0 * units::ft / units::nm;  // first estimate to an altitude termination
+    double min_conditional_length = 0.2 * units::nm;  // shortest straight part of a conditional leg
+    double manual_termination_distance = 5.0 * units::nm;  // FM/VM (and a CI/VI with nothing to intercept)
+    double pi_leg_time = 60.0;              // s: procedure-turn 45-degree leg, at the design ground speed
+    double max_intercept_range = 120.0 * units::nm;  // search range for DME, radial and course intercepts
 };
 
 class CompiledRoute {
@@ -106,6 +127,8 @@ public:
 
     // Crossing record for a plan leg's terminating fix (nullptr if none).
     [[nodiscard]] const RouteCrossing* crossing_for_leg(int leg_index) const;
+    // Station where a plan leg's own path starts (its first segment), or -1.
+    [[nodiscard]] double leg_start_station(int leg_index) const;
 
 private:
     friend std::optional<CompiledRoute> compile_plan(const FlightPlan&, const CompileOptions&, Diagnostics&);

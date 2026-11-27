@@ -1,6 +1,6 @@
 # route
 
-- `compile_plan(plan, options)` supports IF/TF/RF and holds (HM/HA/HF):
+- `compile_plan(plan, options)` supports every ARINC 424 path terminator (IF, TF, RF, holds, and CF, DF, FA, FC, FD, FM, CA, CD, CI, CR, VA, VD, VI, VM, VR, AF, PI):
   - Fly-by: arcs sized from design ground speed and bank, crossing at the bisector.
   - Fly-over: overfly, turn, intercept geodesic, turn back. The intercept angle shrinks when the nominal one would overshoot.
   - RF: radial tolerance at both joins, published-radius agreement, a sweep check.
@@ -9,13 +9,32 @@
     - each lap is a racetrack with a `HoldPassage` crossing at the fix;
     - ICAO holding speed by altitude (230/240/265 kt); radius from TAS + 30 kt;
     - leg length from the leg time (60/90 s) or the leg distance;
-    - the exit is a fly-over on the inbound course.
+    - the exit is a fly-over on the inbound course;
+    - a plan that starts at the hold fix enters it on its inbound course.
+- Path terminators beyond TF/RF (`PlanLeg::path`, true degrees). A `Resolver` builds, leg by leg from where the previous one ended (a node with a heading), the base legs and inner nodes; transitions are then added as for TF:
+  - CF: fix to fix when the start lies within `course_alignment_deg` (5) of the course; otherwise a turn to course ± `intercept_angle_deg` (45), the intercept (inner node `(INTC)`, fly-by) and the course to the fix; if that cannot happen before the fix, the shortest Dubins path arriving on course (published first-turn direction), else direct.
+  - DF: a geodesic after a fly-by fix; after a fly-over or conditional end, a turn (published or shorter direction) until the tangent passes through the fix; a fix inside the turn circle is reached with the shortest Dubins path.
+  - FA/FC/FD/FM start at their fix: within 0.1 NM it is the start; already passed along the course: the course is intercepted ahead; else direct to it (overflown).
+  - CA/VA/FA (altitude) and FM/VM (manual): a straight on the course for `path.resolved_length` (first estimate: `start_altitude_estimate`, `climb_gradient_estimate` 700 ft/NM) or `manual_length` / `manual_time` × design speed / `manual_termination_distance` (5 NM, warning). The compiled plan records the length used.
+  - FD/CD/VD: to the DME distance (first root along the geodesic); already beyond it outbound: ends at once (warning).
+  - CR/VR: to the radial.
+  - CI/VI: to the next leg's course line (CF/FA/FC/FD/FM, or the leg after an IF) or DME/RF circle; a course that never intercepts it is replaced by a 45-degree intercept heading (warning); nothing to intercept: a manual termination.
+  - AF: geodesic circle around the DME station through the end fix; a start up to `af_radius_tolerance` (0.3 NM) off the arc is moved onto it (or, after a turn, the arc keeps the start's distance). Non-tangent joins get fly-by fillets (line-circle tangent turns, verified for direction continuity), tighter down to 25 % of the design radius when the line is short (warning).
+  - PI: overfly the fix, outbound for the published distance, the 45-degree leg for `pi_leg_time` (60 s), the 180-degree turn the published way, and the intercept of the inbound course; the outbound distance shrinks to stay within the "remain within" limit (warning if still beyond).
+  - Heading legs are flown as the ground track heading + `path.drift_deg` (exact in a constant wind).
+  - Conditional terminations (altitude, DME, radial, manual) are flown over: the next leg starts with its own turn. Intercepts are fly-by unless steeper than the fly-by limit.
+  - Termination names, as an FMS shows them: `(1500)`, `(FL070)`, `(TSH D4.3)`, `(AKI R340)`, `(INTC)`, `(VECTORS)`, `(FIX+4.4)`.
+  - A TF shorter than 50 m, or a CF/DF shorter than 0.1 NM with compatible restrictions, merges into the previous fix (`plan.zero_length`).
+  - An IF after a leg that does not end at a fix is joined direct (`plan.join`).
 - Each transition is sized from its fix leg's `design_ground_speed` (default `CompileOptions::design_ground_speed`); the scenario loader fills these from predicted ground speeds.
+  - A leg too short for its transitions has them flown tighter (down to 35 % of the design radius, warning `plan.transition_radius`) before `plan.transition_fit` is reported.
+  - A fly-by turn beyond `max_flyby_turn_deg` (120) is flown over (warning `plan.flyby_turn`).
 - Coincident IF joins merge restrictions (`merge_restrictions`). A joint-gap check runs at the end of compilation.
-- Explicit diagnostics: first unsupported leg, unresolved discontinuity, degenerate leg, transition fit, RF radius, hold fix, polar operation.
+- Explicit diagnostics: unsupported leg (hold without a hold specification, unknown type), unresolved discontinuity, degenerate leg, transition fit, RF radius and tangency, AF radius and join, unreachable termination, intercept, hold fix, polar operation.
 - `CompiledRoute`:
-  - stations; segments (geodesic or geodesic-circle arc, with role and `speed_limit_ias`); crossings
-  - `point_at`, `segment_at`
+  - stations; segments (geodesic or geodesic-circle arc, with role and `speed_limit_ias`); crossings with the leg's resolved end `position`
+  - segment roles: `leg`, `rf`, `arc` (AF), `turn` (constructed turn), `intercept`, `pt` (procedure turn), `fly-by`, `fly-over`, `hold-entry`, `hold`
+  - `point_at`, `segment_at`, `leg_start_station`
   - `project`: segment hint and station warm start, clamped at kinks
   - `nearest`: global foot point over all segments, each projected on its own and clamped (station, point and distance agree; never beyond the route ends)
-- `truncate_plan_at(route, point, ident)` ends the plan at the point's nearest route position. A point within 50 m of a fix ends at that fix with its restrictions; a point on a transition or hold snaps to its fix with a warning. `truncate_plan_after(plan, leg)` ends it at a leg.
+- `truncate_plan_at(route, point, ident)` ends the plan at the point's nearest route position. A point within 50 m of a fix ends at that fix with its restrictions; a point on a transition or hold snaps to its fix with a warning; a point on a course/heading leg ends it as a TF (an AF stays an arc). `truncate_plan_after(plan, leg)` ends it at a leg.

@@ -12,7 +12,10 @@
     - `STRANGETIDE_AIRAC_DIR` (environment) overrides a scenario's `airac` path, so several checkouts can share one licensed cycle.
   - route:
     - inline `legs` with `fix`, `position`, `type`, `fly_over`, `corridor`, `altitude`, `speed`, `rta`, `hold`, `vertical_angle` (final-approach angle, 0.5 to 10 deg, e.g. `"3 deg"`);
-    - or an AIRAC request (`allow_airway_reversal` optional);
+    - path terminators in friendly form (the type is inferred from the keys, except AF and PI): `course` / `heading` (`"095"` magnetic, `"095T"` true), `until` (`"at or above 1500 ft"`, `"intercept"`, `"vectors"`), `dme` with `navaid`, `radial`, `distance` (FC; PI outbound), `radius` (AF), `pt_course` and `limit` (PI), `manual` (`"3 NM"`, `"2 min"`), `direct: true` (DF), `turn`;
+    - `navaid`: an identifier from the root or route `navaids` object (`{"NAV": {"position", "declination"}}`) or a fix on the route, or an object;
+    - `magnetic_variation` (`"1.5W"`, `-1.5`) on a leg, the route or the scenario; else the navaid's declination; else magnetic is taken as true (warning);
+    - or an AIRAC request (`allow_airway_reversal` optional): `departure`, `departure_runway`, `sid`, `sid_transition` for a departure from the runway end, `missed_approach`, and `magnetic_variation` (overrides the station declinations);
     - root `holds: [{fix, ...}]` and `rta: [{fix, earliest|latest|time}]` attach by fix identifier.
   - holds:
     - fields `turn`, `inbound_course` (default: the arriving course), `leg_time` / `leg_distance`, `exit`, `laps`, `exit_time` (EFC), `max_laps`, `speed_limit`, and the exit `altitude`;
@@ -34,6 +37,9 @@
     - `speed_limit`: `{ias, below}` or `"none"`;
     - `constraints`: `{"soft": ["rta","altitude","speed"], "weights": {"rta": {"w","a"}, ...}}` (hard vs soft, see [simulator](simulator.md)).
 - Without `compile.design_ground_speed`, one prediction rollout sizes each fix's turn from its predicted ground speed (×1.1 + 10 kt), as an FMS does (`compile.predicted_speed`).
+- Conditional terminations (CA/FA/VA altitude, heading-leg drift) are resolved by a fixed point on the same prediction rollouts: compile at the predicted point (first: the initial altitude and 700 ft/NM), fly, move each termination by its `termination_offset` and each drift to the measured mean, recompile; until every change is within 0.1 NM and 0.5 deg, at most 6 rollouts (`compile.termination`, or `compile.termination_not_converged`). If the predicted turn sizes do not fit, the terminations are still moved with the first sizing.
+- `compile.manual_termination` (distance) sets the FM/VM default.
+- The design-speed retry (200/160/130 kt) also caps the procedure legs' own design speeds.
 - `auto_flap_detent`: the cleanest detent with the minimum operating speed at least 5 kt below the initial speed, else the cleanest feasible one (-1: none, an error). It is redone at the planned fuel.
 - `plan_fuel`: baseline rollouts give the burn to the end; fuel = burn + 5 % + final reserve + gate-to-landing burn. A fuel-limited run is retried at capacity; insufficient capacity or a failed baseline is reported (`initial.fuel_plan`).
 - End checks: landing mass and stowed speedbrake apply when the end requires a configuration (an approach gate), unless `landing` / `speedbrake_retracted` say otherwise. `"end": "FIX"` takes the fix's last occurrence (a hold there is included).
@@ -44,4 +50,5 @@
   - [sgn_han_b738.json](../../data/scenarios/sgn_han_b738.json) (`tests/test_sgn_han.cpp`);
   - [sgn_han_b738_gfs.json](../../data/scenarios/sgn_han_b738_gfs.json): the same flight in GFS forecast winds (`data/weather/`);
   - partial runs in friendly form: [partial_descent.json](../../data/scenarios/partial_descent.json), [partial_climb.json](../../data/scenarios/partial_climb.json), [partial_hold.json](../../data/scenarios/partial_hold.json), [partial_two_points.json](../../data/scenarios/partial_two_points.json);
-  - constraint forms and hard vs soft: [constraints_forms.json](../../data/scenarios/constraints_forms.json), [constraints_soft_rta.json](../../data/scenarios/constraints_soft_rta.json), [constraints_soft_altitude.json](../../data/scenarios/constraints_soft_altitude.json).
+  - constraint forms and hard vs soft: [constraints_forms.json](../../data/scenarios/constraints_forms.json), [constraints_soft_rta.json](../../data/scenarios/constraints_soft_rta.json), [constraints_soft_altitude.json](../../data/scenarios/constraints_soft_altitude.json);
+  - path terminators: [sid_vvts_xoba1p.json](../../data/scenarios/sid_vvts_xoba1p.json) (VVTS SID: VA, DF, TF, VI, CF), [app_vvts_d07l_arc.json](../../data/scenarios/app_vvts_d07l_arc.json) (CI, DME arc, CF), [legs_inline_friendly.json](../../data/scenarios/legs_inline_friendly.json) (inline CA, CR, VI, CF, VD, DF, VM).

@@ -50,6 +50,17 @@ std::optional<double> parse_distance(std::string_view text, Diagnostics& diags, 
 // Turn direction: "L", "LEFT", "R", "RIGHT".
 std::optional<TurnDirection> parse_turn(std::string_view text, Diagnostics& diags, std::string_view where);
 
+// A course, heading or radial as published: magnetic unless marked true.
+// "095", "095M", "095 MAG", "095 deg M" (magnetic); "095T", "095 TRUE" (true);
+// radials may be written "R095" or "R-095".
+struct Course {
+    double deg = 0;
+    bool magnetic = true;
+};
+std::optional<Course> parse_course(std::string_view text, Diagnostics& diags, std::string_view where);
+// Magnetic variation (declination), east positive: "1.5W", "W1.5", "-1.5", "2E", "2 deg E".
+std::optional<double> parse_magnetic_variation(std::string_view text, Diagnostics& diags, std::string_view where);
+
 // How an altitude without an explicit datum is read: a flight level at or above
 // the transition altitude, a QNH altitude (with `qnh`) below it.
 struct DatumContext {

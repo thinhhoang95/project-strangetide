@@ -13,6 +13,8 @@ Human-friendly text forms for scenario input. Each parser returns SI values with
 | `parse_angle_deg` | `266`, `266 deg`, `266T` |
 | `parse_distance` | `20 NM`, `5 km`, `1500 m`, `3000 ft` |
 | `parse_turn` | `L`, `LEFT`, `R`, `RIGHT` |
+| `parse_course` | `095`, `095M`, `095 MAG`, `113 deg M` (magnetic), `095T`, `095 TRUE`, radials `R095`, `R-095` |
+| `parse_magnetic_variation` | `1.5W`, `W1.5`, `2E`, `-1.5` (east positive) |
 
 - Datum inference: `resolve_datum` with a `DatumContext` (transition altitude, QNH) treats an altitude with no written datum as a flight level at or above the transition altitude, and as QNH below it.
 - `parse_altitude_window` returns one window per datum:

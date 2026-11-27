@@ -17,8 +17,8 @@ One page per source file in [`src/`](../../src). Headers are in `include/strange
 | [gridded_weather](gridded_weather.md) | forecast weather on isobaric lat/lon grids at several times | grib2, weather, atmosphere |
 | [dynamics](dynamics.md) | 12-state point-mass right-hand side | aircraft, weather |
 | [flight_plan](flight_plan.md) | typed legs and restrictions in published bases | airdata, geodesy |
-| [route](route.md) | route compiler: TF/RF, fly-by, fly-over, projection | flight_plan, geodesy |
-| [airac](airac.md) | AIRAC text import and route-request builder | flight_plan |
+| [route](route.md) | route compiler: every ARINC 424 path terminator, fly-by, fly-over, projection | flight_plan, geodesy |
+| [airac](airac.md) | AIRAC text import and route-request builder (SIDs, STARs, approaches, magnetic variation) | flight_plan |
 | [vnav](vnav.md) | VNAV path builder (backward, energy-exact), path queries, required gamma | dynamics, route |
 | [guidance](guidance.md) | lateral/vertical guidance, VNAV PATH law, speed targets, config sequences | dynamics, route, vnav |
 | [simulator](simulator.md) | event-driven rollout, margins, replay, UTC | guidance |
@@ -26,3 +26,4 @@ One page per source file in [`src/`](../../src). Headers are in `include/strange
 | [scenario](scenario.md) | first-build scenario, JSON scenario loader | optimizer, airac |
 | [report](report.md) | text, CSV and JSON reports | optimizer |
 | [main](main.md) | `strangetide` CLI | all |
+| [leg_sweep](leg_sweep.md) | `strangetide sweep`: compile every procedure of a set of airports | airac, route |

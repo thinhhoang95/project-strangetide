@@ -31,6 +31,10 @@ struct Fix {
     geo::LatLon position;
     std::string region;
     FixKind kind = FixKind::Waypoint;
+    // Navaids: station declination (Navaids.txt field 12, east positive, the
+    // variation the station's radials are referenced to) and whether it is a VOR.
+    double declination_deg = 0.0;
+    bool vor = false;
 };
 
 struct Runway {
@@ -78,10 +82,14 @@ struct ProcLeg {
     int speed_code = 0;
     double speed_kt = 0;
     bool fly_over = false;
-    double course_deg = 0;      // CF/hold inbound course (magnetic in the source)
-    double distance_nm = 0;     // hold leg distance
+    double course_deg = 0;      // course or heading (magnetic in the source); hold inbound course; PI outbound course
+    double distance_nm = 0;     // hold leg distance; FC distance; FD/CD/VD DME distance; PI outbound distance
     double arc_radius_nm = 0;   // RF published radius
     double rnp_nm = 0;          // trailing RNP value, 0 if absent
+    double theta_deg = 0;       // magnetic: AF end radial, CR/VR radial, PI 45-degree course
+    double rho_nm = 0;          // AF arc radius; PI "remain within" limit
+    double boundary_deg = 0;    // AF: magnetic radial where the arc starts
+    int fix_role = 0;           // TF/CF field 16: 1 = IF/IAF, 2 = FAF, 3 = MAPt
     int line = 0;               // 1-based source line
     std::vector<std::string> problems;  // malformed fields: the leg must not be used
 };
@@ -113,9 +121,13 @@ public:
     [[nodiscard]] const std::string& directory() const { return dir_; }
     [[nodiscard]] std::size_t fix_count() const { return fixes_.size(); }
     [[nodiscard]] std::size_t airway_count() const { return airways_.size(); }
+    [[nodiscard]] const std::vector<Airport>& airports() const { return airports_; }
 
     [[nodiscard]] std::vector<const Fix*> fixes(std::string_view ident) const;
     [[nodiscard]] const Fix* nearest_fix(std::string_view ident, geo::LatLon near) const;
+    // The nearest navaid (Navaids.txt) with this identifier, and the nearest VOR to a position.
+    [[nodiscard]] const Fix* navaid(std::string_view ident, geo::LatLon near) const;
+    [[nodiscard]] const Fix* nearest_vor(geo::LatLon near) const;
     [[nodiscard]] const Airport* airport(std::string_view icao) const;
     [[nodiscard]] std::vector<const Airway*> airways(std::string_view ident) const;
 
@@ -136,6 +148,13 @@ private:
 AirportProcedures parse_procedures(std::string_view icao, std::string_view text, Diagnostics& diags);
 
 struct RouteRequest {
+    // Departure (optional): the route starts airborne at the departure end of
+    // the runway on the runway's true course, then flies the SID's runway part,
+    // common part and enroute transition. The takeoff roll is out of scope.
+    std::string departure_airport;  // ICAO
+    std::string departure_runway;   // e.g. "07R"
+    std::string sid;                // optional
+    std::string sid_transition;     // optional enroute transition name
     std::string route;              // "START AWY FIX DCT FIX ..."; first token is the initial fix
     std::string arrival_airport;    // ICAO
     std::string star;               // optional
@@ -157,6 +176,13 @@ struct RouteRequest {
     // ATS blocks are published per direction; reversal is only allowed on request.
     bool allow_airway_reversal = false;
     int hold_laps = 1;  // circuits flown in a manually terminated (HM) hold
+    // The FINAL ends at its missed-approach point (fix role 3) unless the
+    // missed approach is requested.
+    bool missed_approach = false;
+    // Magnetic variation (east positive) for every procedure course, heading and
+    // radial. Default: the recommended navaid's declination when it is a VOR,
+    // else the declination of the VOR nearest the procedure's airport.
+    std::optional<double> magnetic_variation_deg;
 };
 
 // Windows for a restriction code. Usually one; a "between" whose bounds sit on

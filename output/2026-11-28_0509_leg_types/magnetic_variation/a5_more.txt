@@ -1,0 +1,4 @@
+runway heading (f2) - true bearing + decl(nearest VOR to airport): n=34432 mean=+0.977 sd=8.165 median|r|=1.212 p90=5.018 p99=11.939 <=0.5:31.7% <=1:45.6% <=2:61.8%
+ILS course (f7) - true bearing + decl: n=4342 mean=+0.865 sd=4.010 median|r|=0.483 p90=4.064 p99=7.792 <=0.5:51.2% <=1:66.5% <=2:76.6%
+hold inbound course - arriving true course + decl (aligned holds, |r|<10): n=2018 mean=+0.306 sd=2.835 median|r|=1.048 p90=5.039 p99=9.429 <=0.5:30.0% <=1:48.6% <=2:67.4%
+first SID CA/VA course - runway true bearing + decl: n=23187 mean=+0.489 sd=3.427 median|r|=0.393 p90=2.361 p99=6.177 <=0.5:60.4% <=1:77.1% <=2:86.1%

@@ -70,7 +70,7 @@ target_link_libraries(strangetide_core
 target_compile_definitions(strangetide_core PUBLIC _USE_MATH_DEFINES)
 
 # Command-line driver
-add_executable(strangetide src/main.cpp)
+add_executable(strangetide src/main.cpp src/leg_sweep.cpp)
 target_link_libraries(strangetide PRIVATE strangetide_core strangetide_warnings)
 
 # Tests

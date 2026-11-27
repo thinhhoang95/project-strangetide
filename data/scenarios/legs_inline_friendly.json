@@ -1,0 +1,33 @@
+{
+  "schema": "strangetide.scenario/1",
+  "name": "Inline path terminators in friendly form: CA, CR, VI, CF, VD, DF and VM",
+  "epoch": "2026-11-28T02:00:00Z",
+  "aircraft": "synthetic",
+  "qnh": "1012 hPa",
+  "magnetic_variation": "1W",
+  "navaids": {
+    "NAV": {"position": "10.818306, 106.650556", "declination": "1W"},
+    "NAV2": {"position": "11.00, 106.70", "declination": "1W"}
+  },
+  "weather": {
+    "wind": [
+      {"altitude": "0 ft", "from": "220", "speed": "12 kt"},
+      {"altitude": "15000 ft", "from": "250", "speed": "35 kt"}
+    ]
+  },
+  "route": {
+    "legs": [
+      {"fix": "DEP", "position": "10.823714, 106.669531", "course": "069T"},
+      {"course": "070", "until": "at or above 1200 ft"},
+      {"course": "070", "radial": "120", "navaid": "NAV2"},
+      {"heading": "030", "until": "intercept"},
+      {"fix": "WPT1", "position": "11.25, 107.00", "course": "011"},
+      {"heading": "011", "dme": "40 NM", "navaid": "NAV"},
+      {"fix": "WPT2", "position": "11.40, 107.10", "direct": true, "altitude": "at or below FL150"},
+      {"heading": "090", "manual": "3 min"}
+    ]
+  },
+  "initial": {"position": "DEP", "altitude": "100 ft", "speed": "220 kt", "vertical_speed": "+1500 fpm",
+              "zero_fuel_mass": "52000 kg", "fuel": "6000 kg", "flap": "0"},
+  "profile": {"cruise_altitude": "FL150", "climb_cas": "230 kt"}
+}

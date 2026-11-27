@@ -1,0 +1,97 @@
+info [airac.missed_approach] FINAL D07L ends at its missed-approach point MA07L (the missed approach is not requested) (at FINAL D07L)
+warning [plan.af_join_radius] DME arc join at D253L flown with a 1.63502 NM turn (design 1.99393 NM does not fit) (at APPTR D07L.D129N #3 D253L)
+info [compile.predicted_speed] fix transitions sized from the predicted ground speed at each fix (at compile)
+info [profile.vnav] TOD 25.6171 NM before the end (at profile)
+scenario: VVTS VOR/DME 07L via D129N: CI inbound on R129, the 12 DME arc (AF), CF to the final approach fix
+legs:
+  IF D129N (ROUTE D129N) alt at or above 3000 ft
+  CI  (APPTR D07L.D129N #2)
+  AF D253L (APPTR D07L.D129N #3 D253L)
+  CF BUNVI (APPTR D07L.D129N #4 BUNVI) alt at or above 2000 ft
+  CF FF07L (FINAL D07L #2 FF07L) alt at or above 1480 ft
+baseline: FL31 M0.780, descent 280 kt, TOD 25.6 NM before gate, decel none, config F1>F5>GEAR>F15
+status reached_gate, all constraints satisfied
+  ETA 2026-11-28T03:08:14.212Z (+494.2 s), fuel 248.7 kg, objective 248.7
+  RK4 (event-aligned): 223 steps, 988 RHS evaluations, 7 event localizations, 2.5 ms wall
+  model B738-PRIOR@0.1.0, weather scenario-column-weather/1
+fix              t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+D129N              0.0  2026-11-28T03:00:00.000Z      3000    210.0   0.336    212.7     61000  0.00
+(INTC)            25.9  2026-11-28T03:00:25.941Z      3000    226.5   0.362    223.4     60979  0.00
+D253L            397.0  2026-11-28T03:06:37.034Z      2000    240.8   0.378    256.9     60782  0.00
+BUNVI            421.5  2026-11-28T03:07:01.539Z      2000    232.2   0.364    252.3     60771  0.00
+FF07L            494.2  2026-11-28T03:08:14.212Z      1531    208.0   0.324    225.1     60751  0.00
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             94.42  kt           159.1  APPTR D07L.D129N #3 D253L
+envelope.mmo                            0.4287  Mach         109.9  APPTR D07L.D129N #3 D253L
+envelope.min_speed                       12.01  kt           494.2  FINAL D07L #2 FF07L
+envelope.lift                            0.894  g            494.2  FINAL D07L #2 FF07L
+envelope.buffet                          0.722  g              4.0  APPTR D07L.D129N #3 D253L
+envelope.buffet_reserve                  0.442  g              0.0  APPTR D07L.D129N #2
+envelope.bank                            10.00  deg          423.5  FINAL D07L #2 FF07L
+envelope.bank_available                   8.56  deg          421.5  FINAL D07L #2 FF07L
+envelope.load                            1.397  g            421.5  FINAL D07L #2 FF07L
+envelope.ceiling                       37886.1  ft             4.0  APPTR D07L.D129N #3 D253L
+envelope.speed_limit                      4.42  kt           159.1  APPTR D07L.D129N #3 D253L
+route.corridor                           0.053  NM           425.5  FINAL D07L #2 FF07L
+passage.ROUTE D129N                      1.000  NM             0.0  ROUTE D129N
+alt.ROUTE D129N                           -0.0  ft             0.0  ROUTE D129N
+passage.APPTR D07L.D129N #2              0.999  NM            25.9  APPTR D07L.D129N #2
+passage.APPTR D07L.D129N #3 D253L        0.958  NM           397.0  APPTR D07L.D129N #3 D253L
+passage.APPTR D07L.D129N #4 BUNVI        0.062  NM           421.5  APPTR D07L.D129N #4 BUNVI
+alt.APPTR D07L.D129N #4 BUNVI              0.0  ft           421.5  APPTR D07L.D129N #4 BUNVI
+passage.FINAL D07L #2 FF07L              0.298  NM           494.2  FINAL D07L #2 FF07L
+alt.FINAL D07L #2 FF07L                   50.6  ft           494.2  FINAL D07L #2 FF07L
+gate.altitude                            130.6  ft           494.2  FINAL D07L #2 FF07L
+gate.speed                                2.04  kt           494.2  FINAL D07L #2 FF07L
+fuel.reserve                            1401.3  kg           494.2  FINAL D07L #2 FF07L
+  wrote output/2026-11-28_0509_leg_types/app_vvts_d07l_arc\baseline.csv and .json
+outcome: verified_feasible - no verified improvement beyond the tie tolerance (5); returning the verified baseline (best candidate replayed at 246.049 vs 248.644)
+rollouts 330, replays 3, wall 0.40 s; prefix cache: 119 resumed, 147 repeated, 63 from the start, 60 % of simulated time skipped
+baseline: feasible (replay-verified), objective 248.7
+accepted: FL31 M0.780, descent 280 kt, TOD 25.6 NM before gate, decel none, config F1>F5>GEAR>F15
+replay: accepted (accepted), max crossing-time error 0.081 s, fuel error 0.05 kg, replay wall 25.2 ms
+candidates:
+  M0.74 seq 0                feasible   J=250.5
+  M0.77 seq 0                feasible   J=250.5
+  M0.8 seq 0                 feasible   J=250.5
+  refine M0.755              feasible   J=250.5
+  M0.74 seq 1                feasible   J=245.9
+  M0.74 seq 2                feasible   J=246.1
+  M0.74 seq 3                feasible   J=264.4
+  verified by replay         feasible   J=245.9
+  verified by replay         feasible   J=246.0
+status reached_gate, all constraints satisfied
+  ETA 2026-11-28T03:08:14.212Z (+494.2 s), fuel 248.7 kg, objective 248.7
+  RK4 (event-aligned): 223 steps, 988 RHS evaluations, 7 event localizations, 2.2 ms wall
+  model B738-PRIOR@0.1.0, weather scenario-column-weather/1
+fix              t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+D129N              0.0  2026-11-28T03:00:00.000Z      3000    210.0   0.336    212.7     61000  0.00
+(INTC)            25.9  2026-11-28T03:00:25.941Z      3000    226.5   0.362    223.4     60979  0.00
+D253L            397.0  2026-11-28T03:06:37.034Z      2000    240.8   0.378    256.9     60782  0.00
+BUNVI            421.5  2026-11-28T03:07:01.539Z      2000    232.2   0.364    252.3     60771  0.00
+FF07L            494.2  2026-11-28T03:08:14.212Z      1531    208.0   0.324    225.1     60751  0.00
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             94.42  kt           159.1  APPTR D07L.D129N #3 D253L
+envelope.mmo                            0.4287  Mach         109.9  APPTR D07L.D129N #3 D253L
+envelope.min_speed                       12.01  kt           494.2  FINAL D07L #2 FF07L
+envelope.lift                            0.894  g            494.2  FINAL D07L #2 FF07L
+envelope.buffet                          0.722  g              4.0  APPTR D07L.D129N #3 D253L
+envelope.buffet_reserve                  0.442  g              0.0  APPTR D07L.D129N #2
+envelope.bank                            10.00  deg          423.5  FINAL D07L #2 FF07L
+envelope.bank_available                   8.56  deg          421.5  FINAL D07L #2 FF07L
+envelope.load                            1.397  g            421.5  FINAL D07L #2 FF07L
+envelope.ceiling                       37886.1  ft             4.0  APPTR D07L.D129N #3 D253L
+envelope.speed_limit                      4.42  kt           159.1  APPTR D07L.D129N #3 D253L
+route.corridor                           0.053  NM           425.5  FINAL D07L #2 FF07L
+passage.ROUTE D129N                      1.000  NM             0.0  ROUTE D129N
+alt.ROUTE D129N                           -0.0  ft             0.0  ROUTE D129N
+passage.APPTR D07L.D129N #2              0.999  NM            25.9  APPTR D07L.D129N #2
+passage.APPTR D07L.D129N #3 D253L        0.958  NM           397.0  APPTR D07L.D129N #3 D253L
+passage.APPTR D07L.D129N #4 BUNVI        0.062  NM           421.5  APPTR D07L.D129N #4 BUNVI
+alt.APPTR D07L.D129N #4 BUNVI              0.0  ft           421.5  APPTR D07L.D129N #4 BUNVI
+passage.FINAL D07L #2 FF07L              0.298  NM           494.2  FINAL D07L #2 FF07L
+alt.FINAL D07L #2 FF07L                   50.6  ft           494.2  FINAL D07L #2 FF07L
+gate.altitude                            130.6  ft           494.2  FINAL D07L #2 FF07L
+gate.speed                                2.04  kt           494.2  FINAL D07L #2 FF07L
+fuel.reserve                            1401.3  kg           494.2  FINAL D07L #2 FF07L
+  wrote output/2026-11-28_0509_leg_types/app_vvts_d07l_arc\optimized.csv and .json

@@ -1,0 +1,24 @@
+{
+  "schema": "strangetide.scenario/1",
+  "name": "VVTS departure RWY 07R, SID XOBA1P (VA, DF, TF, VI, CF) to XOBAV",
+  "epoch": "2026-11-28T01:00:00Z",
+  "aircraft": "b737-800-prior",
+  "qnh": "1009 hPa",
+  "weather": {
+    "wind": [
+      {"altitude": "0 ft", "from": "160", "speed": "15 kt"},
+      {"altitude": "10000 ft", "from": "200", "speed": "30 kt"}
+    ]
+  },
+  "route": {
+    "airac": "../../airac/airac",
+    "departure": "VVTS",
+    "departure_runway": "07R",
+    "sid": "XOBA1P",
+    "transition_altitude": "11000 ft"
+  },
+  "initial": {"position": "DER07R", "altitude": "100 ft", "speed": "220 kt", "vertical_speed": "+1500 fpm",
+              "zero_fuel_mass": "60000 kg", "fuel": "6000 kg", "flap": "0"},
+  "profile": {"cruise_altitude": "FL150", "climb_cas": "230 kt"},
+  "end": "XOBAV"
+}

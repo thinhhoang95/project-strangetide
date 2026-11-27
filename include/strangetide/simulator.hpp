@@ -145,6 +145,12 @@ struct CrossingRecord {
     CrossingKind kind = CrossingKind::FixPassage;
     double lat_deg = 0, lon_deg = 0;  // where the crossing actually happened
     double miss_distance = 0;         // m: from the fix (passages, gate) or from the path (fly-by bisector)
+    // Path-terminator checks (leg.termination.<id>, leg.heading.<id> margins):
+    // CA/FA/VA: compiled termination minus where the altitude was reached along
+    // the route (m, + = reached before the turn); heading legs: mean ground track
+    // minus heading on the leg's straight part (deg). NaN when not applicable.
+    double termination_offset = kNaN;
+    double mean_drift_deg = kNaN;
 };
 
 struct EventRecord {

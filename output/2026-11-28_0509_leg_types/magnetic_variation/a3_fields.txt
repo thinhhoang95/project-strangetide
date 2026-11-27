@@ -1,0 +1,39 @@
+== CF course (field 8) vs true course from the previous fix, distance-consistent legs only (|f9 - dist| < 0.15 NM, > 3 NM)
+none: n=38491 mean=-1.436 sd=12.953 median|r|=5.009 p90=15.023 p99=30.150 <=0.5:5.7% <=1:11.2% <=2:21.3%
+recommended non-VOR navaid -> nearest VOR to airport: n=19165 mean=+0.790 sd=7.599 median|r|=0.446 p90=3.743 p99=11.376 <=0.5:53.2% <=1:69.6% <=2:80.4%
+nearest VOR to the fix: n=38317 mean=+0.506 sd=10.050 median|r|=0.288 p90=2.686 p99=26.017 <=0.5:63.8% <=1:78.6% <=2:87.2%
+nearest VOR to the airport: n=38317 mean=+0.496 sd=10.047 median|r|=0.285 p90=2.643 p99=26.017 <=0.5:64.1% <=1:78.8% <=2:87.4%
+POLICY: recommended VOR, else nearest VOR to airport: n=38491 mean=+0.550 sd=10.459 median|r|=0.280 p90=2.678 p99=29.356 <=0.5:64.6% <=1:79.1% <=2:87.3%
+recommended VOR (when a VOR): n=19280 mean=+0.314 sd=12.681 median|r|=0.164 p90=1.095 p99=50.585 <=0.5:76.0% <=1:88.7% <=2:94.2%
+
+== FD/CD/VD field patterns (theta f6, rho f7, distance f9):
+   ('FD', 'f6=0', 'f7==f9') 6957
+   ('CD', 'f6=0', 'f7=0') 4042
+   ('FD', 'f6!=0', 'f7==f9') 1545
+   ('VD', 'f6=0', 'f7=0') 794
+   ('CD', 'f6=0', 'f7!=f9') 36
+FD: field 9 minus the start fix's distance from the navaid (NM): n=8502 mean=+8.060 sd=5.839 median|r|=8.800 p90=13.500 p99=22.849 <=0.5:0.1% <=1:0.8% <=2:3.1%
+
+== PI
+course8 - (theta + sigma*45): n=2430 mean=-0.000 sd=0.028 median|r|=0.000 p90=0.000 p99=0.100 <=0.5:100.0% <=1:100.0% <=2:100.0%
+theta - (next CF course + 180): n=1527 mean=-8.830 sd=48.289 median|r|=45.000 p90=45.000 p99=157.500 <=0.5:0.0% <=1:0.0% <=2:0.0%
+PI fix == next CF fix: n=1527 mean=+0.492 sd=0.500 median|r|=0.000 p90=1.000 p99=1.000 <=0.5:50.8% <=1:100.0% <=2:100.0%
+  field 9 values: [(5.0, 2430)]
+  rho values: [(10.0, 2231), (15.0, 136), (9.0, 19), (12.0, 13), (5.0, 9), (7.0, 7)]
+
+== CI/VI field 3: [(('CI', '0.0'), 11484), (('VI', '0.0'), 9154)] navaid present: {('VI', False): 7657, ('CI', False): 11059, ('VI', True): 1497, ('CI', True): 425}
+
+== CR/VR: next fix bearing vs radial + decl
+radial + decl - bearing(navaid->next fix): n=481 mean=-4.677 sd=45.879 median|r|=10.000 p90=83.378 p99=178.000 <=0.5:9.4% <=1:13.5% <=2:16.0%
+
+== VM lat/lon all-zero: {False: 1384, True: 6852}
+VM lat/lon distance from the previous fix (NM): n=1370 mean=+20.734 sd=12.211 median|r|=17.965 p90=37.687 p99=60.068 <=0.5:0.7% <=1:1.1% <=2:1.2%
+
+== AF boundary radial (f8) + decl - bearing(navaid->previous fix)
+AF boundary: n=10852 mean=-0.026 sd=5.720 median|r|=0.011 p90=0.711 p99=10.547 <=0.5:86.0% <=1:93.4% <=2:95.9%
+  AF turn vs boundary->theta sense: {('1', 'ccw'): 5381, ('2', 'cw'): 5421, ('2', 'ccw'): 31, ('1', 'cw'): 19}
+
+== FC start: {'fix == previous fix': 4171, 'other': 369}
+== DF fields 6,7,13,14: [(('0.0', '0.0', '0', '0'), 51798), (('0.0', '0.0', '0', '1'), 3), (('175.8', '0.2', '0', '0'), 1)]
+== CA/VA altitude code: [(('CA', '2'), 38036), (('VA', '2'), 9072), (('CA', '1'), 1)]
+== FA/FM f9 (alt code), f12: [(('FA', '2', '0'), 3953), (('FM', '0', '0'), 3056), (('FM', '2', '0'), 282), (('FA', '2', '1'), 227), (('FM', '1', '0'), 146), (('FM', '0', '1'), 141), (('FM', '2', '1'), 61), (('FM', '1', '1'), 39), (('FM', '3', '0'), 8), (('FM', '3', '1'), 1)]

@@ -97,6 +97,30 @@ std::vector<const SpeedWindow*> speed_windows(const PlanLeg& leg) {
     return out;
 }
 
+bool is_heading_leg(LegType t) {
+    return t == LegType::VA || t == LegType::VD || t == LegType::VI || t == LegType::VM || t == LegType::VR;
+}
+
+bool has_altitude_termination(LegType t) { return t == LegType::CA || t == LegType::FA || t == LegType::VA; }
+
+bool has_manual_termination(LegType t) { return t == LegType::FM || t == LegType::VM; }
+
+bool starts_at_fix(LegType t) {
+    return t == LegType::FA || t == LegType::FC || t == LegType::FD || t == LegType::FM;
+}
+
+bool ends_at_fix(LegType t) {
+    return t == LegType::IF || t == LegType::TF || t == LegType::RF || t == LegType::CF || t == LegType::DF ||
+           t == LegType::AF || t == LegType::HA || t == LegType::HF || t == LegType::HM;
+}
+
+const AltitudeWindow* termination_window(const PlanLeg& leg) {
+    for (const AltitudeWindow* w : altitude_windows(leg)) {
+        if (w->has_lower()) return w;
+    }
+    return nullptr;
+}
+
 namespace {
 
 // Windows intersect into one box only with the same reference and no

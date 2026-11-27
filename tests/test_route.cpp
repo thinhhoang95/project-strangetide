@@ -136,6 +136,9 @@ TEST_CASE("RF leg uses its published centre, radius and direction", "[route]") {
 
 TEST_CASE("Unsupported legs and discontinuities are diagnosed with their source id", "[route]") {
     {
+        // Every ARINC 424 path terminator is compiled now (a CF without a course
+        // flies fix to fix); a hold leg without a hold specification, or an
+        // unknown terminator, is still the first unsupported leg.
         FlightPlan plan;
         plan.legs = {fix("A", 10, 100, LegType::IF), fix("B", 10.5, 100), fix("C", 11, 100, LegType::CF),
                      fix("D", 12, 100, LegType::HM)};
@@ -143,7 +146,12 @@ TEST_CASE("Unsupported legs and discontinuities are diagnosed with their source 
         CHECK_FALSE(compile_plan(plan, CompileOptions{}, d));
         REQUIRE(d.first_error());
         CHECK(d.first_error()->code == "plan.unsupported_leg");
-        CHECK(d.first_error()->source_id == "T C");  // the first unsupported leg
+        CHECK(d.first_error()->source_id == "T D");  // the first unsupported leg
+        plan.legs[3].type = LegType::Unknown;
+        Diagnostics d2;
+        CHECK_FALSE(compile_plan(plan, CompileOptions{}, d2));
+        REQUIRE(d2.first_error());
+        CHECK(d2.first_error()->source_id == "T D");
     }
     {
         FlightPlan plan;

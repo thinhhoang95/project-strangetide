@@ -1,6 +1,7 @@
 #include "strangetide/airac.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -96,7 +97,7 @@ bool has_fix_fields(LegType t) {
     switch (t) {
         case LegType::IF: case LegType::TF: case LegType::CF: case LegType::DF: case LegType::RF:
         case LegType::AF: case LegType::FA: case LegType::FC: case LegType::FD: case LegType::FM:
-        case LegType::HA: case LegType::HF: case LegType::HM:
+        case LegType::HA: case LegType::HF: case LegType::HM: case LegType::PI:
             return true;
         default:
             return false;
@@ -111,14 +112,26 @@ ProcLeg parse_leg(LegType type, const std::vector<std::string_view>& f, int line
     // Field positions by layout (0 = leg type); records of supported types are
     // validated strictly so a truncated record can never become an unrestricted leg.
     std::size_t turn = 0, nav = 0, alt = 0, flyover = 0, course = 0, dist = 0, radius = 0, rnp = 0, min_fields = 0;
+    std::size_t theta = 0, rho = 0, boundary = 0, role = 0;
     switch (type) {
         case LegType::IF: nav = 4; alt = 7; rnp = 15; min_fields = 15; break;
-        case LegType::TF: case LegType::CF:
-            turn = 4; nav = 5; course = 8; dist = 9; alt = 10; flyover = 17; rnp = 18; min_fields = 18; break;
+        // TF layout: fix, turn, navaid, theta, rho, course, distance, restrictions, role, fly-over.
+        // FC/FD/CD/VD/PI share it (CD/VD without a fix); see docs/airac_format.md.
+        case LegType::TF: case LegType::CF: case LegType::FC: case LegType::FD: case LegType::CD: case LegType::VD:
+        case LegType::PI:
+            turn = 4; nav = 5; theta = 6; rho = 7; course = 8; dist = 9; alt = 10; role = 16; flyover = 17; rnp = 18;
+            min_fields = 18;
+            break;
         case LegType::DF: turn = 4; nav = 5; alt = 8; flyover = 15; rnp = 16; min_fields = 16; break;
         case LegType::RF: turn = 4; nav = 5; radius = 7; alt = 8; rnp = 16; min_fields = 16; break;
         case LegType::HM: case LegType::HA: case LegType::HF:
             turn = 4; nav = 5; course = 8; dist = 9; alt = 10; rnp = 18; min_fields = 18; break;
+        case LegType::FA: case LegType::FM: turn = 4; nav = 5; theta = 6; rho = 7; course = 8; alt = 9; min_fields = 17; break;
+        case LegType::AF: turn = 4; nav = 5; theta = 6; rho = 7; boundary = 8; alt = 9; min_fields = 17; break;
+        case LegType::CA: case LegType::VA: turn = 1; course = 2; alt = 3; min_fields = 11; break;
+        case LegType::CI: case LegType::VI: case LegType::CR: case LegType::VR:
+            turn = 1; nav = 2; theta = 3; course = 4; alt = 5; min_fields = 13; break;
+        case LegType::VM: turn = 3; course = 4; alt = 5; min_fields = 13; break;  // fields 1-2: the airport
         default: break;
     }
     if (has_fix_fields(type)) {
@@ -148,6 +161,10 @@ ProcLeg parse_leg(LegType type, const std::vector<std::string_view>& f, int line
     if (course) leg.course_deg = number(course, "course");
     if (dist) leg.distance_nm = number(dist, "distance");
     if (radius) leg.arc_radius_nm = number(radius, "arc radius");
+    if (theta) leg.theta_deg = number(theta, "theta");
+    if (rho) leg.rho_nm = number(rho, "rho");
+    if (boundary) leg.boundary_deg = number(boundary, "boundary radial");
+    if (role) leg.fix_role = code(role, "fix role", 9);
     if (alt) {
         leg.altitude_code = code(alt, "altitude restriction", 4);
         leg.altitude1_ft = number(alt + 1, "altitude 1");
@@ -220,7 +237,10 @@ std::optional<Database> Database::load(const std::string& directory, Diagnostics
             split(line, f);
             const auto pos = latlon(f, 6);
             if (f.size() < 8 || !pos || f[0].empty()) return;
-            db.fixes_.push_back({std::string(f[0]), *pos, str(f, 9), FixKind::Navaid});
+            Fix nf{std::string(f[0]), *pos, str(f, 9), FixKind::Navaid};
+            nf.vor = str(f, 3) == "1";
+            nf.declination_deg = num(f, 12);
+            db.fixes_.push_back(std::move(nf));
         });
     } else {
         diags.warning("airac.io", "cannot read Navaids.txt", directory);
@@ -315,6 +335,38 @@ const Fix* Database::nearest_fix(std::string_view ident, geo::LatLon near) const
         if (!best || d < best_d) {
             best = fx;
             best_d = d;
+        }
+    }
+    return best;
+}
+
+const Fix* Database::navaid(std::string_view ident, geo::LatLon near) const {
+    const Fix* best = nullptr;
+    double best_d = 0;
+    for (const Fix* fx : fixes(ident)) {
+        if (fx->kind != FixKind::Navaid) continue;
+        const double d = geo::inverse(near, fx->position).distance;
+        if (!best || d < best_d) {
+            best = fx;
+            best_d = d;
+        }
+    }
+    return best;
+}
+
+const Fix* Database::nearest_vor(geo::LatLon near) const {
+    // Equirectangular screening, then the geodesic distance of the closest few.
+    const Fix* best = nullptr;
+    double best_d = kInf;
+    const double c = std::cos(near.lat_deg * units::deg);
+    for (const Fix& fx : fixes_) {
+        if (fx.kind != FixKind::Navaid || !fx.vor) continue;
+        const double dlat = fx.position.lat_deg - near.lat_deg;
+        const double dlon = geo::wrap180(fx.position.lon_deg - near.lon_deg) * c;
+        const double d2 = dlat * dlat + dlon * dlon;
+        if (d2 < best_d) {
+            best_d = d2;
+            best = &fx;
         }
     }
     return best;
@@ -479,19 +531,96 @@ struct Builder {
     FlightPlan plan;
     double persist_speed_kt = 1e9;   // most restrictive speed limit so far (persists until the gate)
     double altitude_estimate_ft = 20000.0;
+    bool departing = false;
+    bool approaching = false;
+    double departure_elevation_ft = 0.0;
 
     // Design ground speed for a procedure turn at this leg's fix.
     double procedure_design_speed(const ProcLeg& pl) {
         if (pl.altitude_code != 0) altitude_estimate_ft = pl.altitude_code == 4 ? pl.altitude2_ft : pl.altitude1_ft;
         if (pl.speed_code == 1 && pl.speed_kt > 0) persist_speed_kt = std::min(persist_speed_kt, pl.speed_kt);
-        const double base = altitude_estimate_ft > 10000.0 ? 300.0 : 250.0;
+        double base = altitude_estimate_ft > 10000.0 ? 300.0 : 250.0;
+        // Initial climb on a departure: below 3,000 ft above the field an FMS
+        // predicts the clean-up speed, not the 250 kt limit.
+        if (departing && altitude_estimate_ft < departure_elevation_ft + 3000.0) base = 210.0;
+        // Approach transitions and finals (reversals, DME arcs, intercepts) are
+        // flown at initial-approach speeds.
+        if (approaching && altitude_estimate_ft <= 10000.0) base = 210.0;
         const double ias_kt = std::min(base, persist_speed_kt);
         const double tas_kt = ias_kt * (1.0 + 0.02 * altitude_estimate_ft / 1000.0);
         return (tas_kt + req.terminal_wind_margin_kt) * units::kt;
     }
 
-    geo::LatLon last_position() const { return plan.legs.back().fix; }
+    // The last known position: the last leg's fix (FA/FC/FD/FM: their start fix);
+    // conditional legs (CA, VI, VM, ...) have none.
+    geo::LatLon last_position() const {
+        for (auto it = plan.legs.rbegin(); it != plan.legs.rend(); ++it) {
+            if (ends_at_fix(it->type) || starts_at_fix(it->type)) return it->fix;
+        }
+        return departure_ref;
+    }
     const std::string& last_ident() const { return plan.legs.back().fix_ident; }
+    // The plan currently ends at a fix (not at a conditional termination).
+    bool ends_at_a_fix() const { return !plan.legs.empty() && ends_at_fix(plan.legs.back().type); }
+
+    geo::LatLon departure_ref{};
+    std::unordered_map<std::string, double> airport_variation_cache{};
+
+    // Variation of the VOR nearest the airport (the default for legs that name no VOR).
+    double airport_variation(const std::string& icao) {
+        if (const auto it = airport_variation_cache.find(icao); it != airport_variation_cache.end()) return it->second;
+        double var = 0.0;
+        if (const Airport* ap = db.airport(icao)) {
+            if (const Fix* v = db.nearest_vor(ap->reference)) var = v->declination_deg;
+        }
+        airport_variation_cache[icao] = var;
+        return var;
+    }
+
+    // Course, heading, radial, DME and arc data of a procedure leg, in true
+    // degrees: magnetic + variation (the request override, the recommended
+    // VOR's station declination, else the VOR nearest the airport).
+    void fill_path(const AirportProcedures& ap, const ProcLeg& pl, PlanLeg& leg) {
+        LegPathSpec& ps = leg.path;
+        const Fix* nav = nullptr;
+        if (!pl.navaid.empty() && pl.type != LegType::RF) {
+            geo::LatLon near = pl.position.value_or(last_position());
+            if (const Airport* a = db.airport(ap.icao); a && !pl.position) near = a->reference;
+            nav = db.navaid(pl.navaid, near);
+            if (nav && geo::inverse(nav->position, near).distance > 300.0 * units::nm) nav = nullptr;
+            ps.navaid_ident = pl.navaid;
+            if (nav) ps.navaid = nav->position;
+        }
+        const double var = req.magnetic_variation_deg ? *req.magnetic_variation_deg
+                           : nav && nav->vor          ? nav->declination_deg
+                                                      : airport_variation(ap.icao);
+        ps.magnetic_variation_deg = var;
+        auto to_true = [&](double mag) { return geo::wrap360(mag + var); };
+        switch (pl.type) {
+            case LegType::CF: case LegType::FA: case LegType::FC: case LegType::FD: case LegType::FM: case LegType::CD:
+            case LegType::VD: case LegType::CA: case LegType::VA: case LegType::CI: case LegType::VI: case LegType::CR:
+            case LegType::VR: case LegType::VM: case LegType::PI:
+                ps.course_deg = to_true(pl.course_deg);
+                ps.published_course_deg = pl.course_deg;
+                break;
+            default: break;
+        }
+        switch (pl.type) {
+            case LegType::FC: ps.leg_distance = pl.distance_nm * units::nm; break;
+            case LegType::FD: case LegType::CD: case LegType::VD: ps.dme_distance = pl.distance_nm * units::nm; break;
+            case LegType::CR: case LegType::VR: ps.radial_deg = to_true(pl.theta_deg); break;
+            case LegType::AF:
+                ps.radial_deg = to_true(pl.boundary_deg);
+                if (pl.rho_nm > 0) ps.dme_distance = pl.rho_nm * units::nm;
+                break;
+            case LegType::PI:
+                ps.pt_course_deg = to_true(pl.theta_deg);
+                if (pl.rho_nm > 0) ps.pt_limit = pl.rho_nm * units::nm;
+                if (pl.distance_nm > 0) ps.leg_distance = pl.distance_nm * units::nm;
+                break;
+            default: break;
+        }
+    }
 
     void add_fix_leg(LegType type, const std::string& ident, geo::LatLon pos, const std::string& id,
                      const std::string& source, double rnp_nm) {
@@ -576,6 +705,8 @@ struct Builder {
         if (tok.empty()) return true;
         geo::LatLon ref{};
         if (const Airport* ap = db.airport(req.arrival_airport)) ref = ap->reference;
+        const bool after_departure = !plan.legs.empty();
+        if (after_departure) ref = last_position();
         // Disambiguate the first fix: prefer a candidate on the following airway.
         const Fix* first = nullptr;
         if (tok.size() > 1 && !db.airways(tok[1]).empty()) {
@@ -595,7 +726,21 @@ struct Builder {
             diags.error("airac.fix", "unknown fix " + tok[0], tok[0]);
             return false;
         }
-        add_fix_leg(LegType::IF, first->ident, first->position, "ROUTE " + first->ident, "route", req.rnp_enroute_nm);
+        if (!after_departure) {
+            add_fix_leg(LegType::IF, first->ident, first->position, "ROUTE " + first->ident, "route", req.rnp_enroute_nm);
+        } else if (!ends_at_a_fix() || geo::inverse(first->position, last_position()).distance >= 20.0) {
+            // The route joins the departure at the SID's last fix (nothing to add),
+            // direct from it (a warning), or after a conditional end (the compiler joins).
+            const bool from_fix = ends_at_a_fix();
+            const std::string from = from_fix ? last_ident() : std::string();
+            add_fix_leg(LegType::IF, first->ident, first->position, "ROUTE " + first->ident, "route", req.rnp_enroute_nm);
+            if (from_fix) {
+                diags.warning("airac.join", "route start " + first->ident + " is not the departure's last fix " + from +
+                                                "; joined direct",
+                              "ROUTE " + first->ident);
+                plan.legs.back().type = LegType::TF;
+            }
+        }
         for (std::size_t i = 1; i < tok.size(); ++i) {
             const std::string& t = tok[i];
             if (t == "DCT") continue;
@@ -611,7 +756,8 @@ struct Builder {
         return true;
     }
 
-    bool append_procedure(const AirportProcedures& ap, const Procedure& p, const std::string& label, double rnp_nm) {
+    bool append_procedure(const AirportProcedures& ap, const Procedure& p, const std::string& label, double rnp_nm,
+                          bool stop_at_map = false) {
         if (!p.problems.empty()) {
             std::string msg = label + " cannot be used: " + p.problems.front();
             if (p.problems.size() > 1) msg += " (and " + std::to_string(p.problems.size() - 1) + " more)";
@@ -632,6 +778,7 @@ struct Builder {
             leg.corridor_half_width = (pl.rnp_nm > 0 ? pl.rnp_nm : rnp_nm) * units::nm;
             leg.design_ground_speed = procedure_design_speed(pl);
             if (pl.position) leg.fix = *pl.position;
+            fill_path(ap, pl, leg);
             if (pl.type == LegType::RF) {
                 leg.arc_center_ident = pl.navaid;
                 if (pl.arc_radius_nm > 0) leg.arc_radius = pl.arc_radius_nm * units::nm;
@@ -655,32 +802,144 @@ struct Builder {
             }
             if (pl.type == LegType::HM || pl.type == LegType::HA || pl.type == LegType::HF) {
                 HoldSpec h;
-                h.inbound_course_deg = pl.course_deg;
+                // Magnetic in the source: true = magnetic + variation (fill_path).
+                h.inbound_course_deg = geo::wrap360(pl.course_deg + leg.path.magnetic_variation_deg);
                 h.turn = pl.turn == TurnDirection::None ? TurnDirection::Right : pl.turn;
                 if (pl.distance_nm > 0) h.leg_distance = pl.distance_nm * units::nm;
                 h.exit = pl.type == LegType::HA ? HoldSpec::Exit::Altitude : HoldSpec::Exit::Laps;
                 h.laps = pl.type == LegType::HM ? std::max(1, req.hold_laps) : 1;
                 leg.hold = h;
-                diags.warning("airac.magnetic_course",
-                              "hold inbound course " + std::to_string(pl.course_deg) +
-                                  " deg is magnetic in the source and is used as true (no variation model)",
-                              leg.id);
             }
             // Join: a procedure starting with IF at the current fix continues the
             // plan; every restriction of both is kept (intersected or checked separately).
-            if (!plan.legs.empty() && leg.type == LegType::IF && pl.position &&
+            if (ends_at_a_fix() && leg.type == LegType::IF && pl.position &&
                 geo::inverse(*pl.position, last_position()).distance < 20.0) {
                 if (!merge_restrictions(plan.legs.back(), leg, diags)) return false;
                 continue;
             }
-            if (!plan.legs.empty() && leg.type == LegType::IF && pl.position) {
+            if (ends_at_a_fix() && leg.type == LegType::IF && pl.position) {
                 // Procedure entry away from the current fix: join with a direct TF.
                 diags.warning("airac.join", "direct to procedure entry " + pl.ident + " from " + last_ident(), leg.id);
                 leg.type = LegType::TF;
             }
+            // After a conditional termination (an intercept, vectors) an IF stays
+            // an IF: the route compiler joins it direct.
             if (plan.legs.empty()) leg.type = LegType::IF;
             plan.legs.push_back(std::move(leg));
+            if (stop_at_map && pl.fix_role == 3) {
+                if (index < static_cast<int>(p.legs.size())) {
+                    diags.info("airac.missed_approach", label + " ends at its missed-approach point " + pl.ident +
+                                                            " (the missed approach is not requested)",
+                               label);
+                }
+                break;
+            }
         }
+        return true;
+    }
+
+    // Departure end of the runway: the opposite threshold when it is listed,
+    // else the threshold plus the runway length on the runway course.
+    bool departure() {
+        if (req.departure_airport.empty()) {
+            if (!req.sid.empty()) {
+                diags.error("airac.sid", "SID " + req.sid + " needs a departure airport and runway", req.sid);
+                return false;
+            }
+            return true;
+        }
+        const Airport* ap = db.airport(req.departure_airport);
+        if (!ap) {
+            diags.error("airac.departure", "unknown departure airport " + req.departure_airport, req.departure_airport);
+            return false;
+        }
+        departure_ref = ap->reference;
+        const Runway* rw = nullptr;
+        for (const Runway& r : ap->runways) {
+            if (runway_matches(r.ident, req.departure_runway) || runway_matches(req.departure_runway, r.ident)) rw = &r;
+        }
+        if (!rw) {
+            diags.error("airac.departure", "runway " + req.departure_runway + " not found at " + req.departure_airport,
+                        req.departure_airport);
+            return false;
+        }
+        std::string opp;
+        if (rw->ident.size() >= 2 && std::isdigit(static_cast<unsigned char>(rw->ident[0]))) {
+            const int num = std::atoi(rw->ident.substr(0, 2).c_str());
+            const int o = (num + 18 - 1) % 36 + 1;
+            opp = (o < 10 ? "0" : "") + std::to_string(o);
+            if (rw->ident.size() > 2) {
+                const char sfx = rw->ident[2];
+                opp += sfx == 'L' ? 'R' : sfx == 'R' ? 'L' : sfx;
+            }
+        }
+        const Runway* other = nullptr;
+        for (const Runway& r : ap->runways) {
+            if (r.ident == opp) other = &r;
+        }
+        geo::LatLon der;
+        double course = 0;
+        if (other && geo::inverse(rw->threshold, other->threshold).distance > 300.0) {
+            const geo::InverseResult inv = geo::inverse(rw->threshold, other->threshold);
+            der = other->threshold;
+            course = inv.azi2_deg;
+        } else {
+            course = geo::wrap360(rw->heading_deg + req.magnetic_variation_deg.value_or(airport_variation(ap->icao)));
+            const geo::DirectResult d = geo::direct(rw->threshold, course, rw->length_ft * units::ft);
+            der = d.point;
+            course = d.azi2_deg;
+        }
+        PlanLeg leg;
+        leg.type = LegType::IF;
+        leg.fix_ident = "DER" + rw->ident;
+        leg.fix = der;
+        leg.id = "DEP " + ap->icao + " RW" + rw->ident;
+        leg.source = "departure";
+        leg.corridor_half_width = req.rnp_terminal_nm * units::nm;
+        leg.path.course_deg = course;
+        leg.fly_over = true;  // airborne over the runway end: the first leg turns from the runway course
+        altitude_estimate_ft = other ? other->threshold_elevation_ft : rw->threshold_elevation_ft;
+        departure_elevation_ft = altitude_estimate_ft;
+        departing = true;
+        const ProcLeg none;
+        leg.design_ground_speed = procedure_design_speed(none);
+        plan.legs.push_back(std::move(leg));
+        if (req.sid.empty()) {
+            departing = false;
+            return true;
+        }
+
+        const auto procs = db.load_procedures(ap->icao, diags);
+        if (!procs) return false;
+        auto find = [&](auto pred) -> const Procedure* {
+            for (const auto& p : procs->procedures) {
+                if (p.kind == ProcKind::Sid && p.name == req.sid && pred(p)) return &p;
+            }
+            return nullptr;
+        };
+        std::vector<const Procedure*> parts;
+        if (const Procedure* r = find([&](const Procedure& p) { return runway_matches(p.qualifier, rw->ident); })) {
+            parts.push_back(r);
+        }
+        if (const Procedure* c = find([](const Procedure& p) { return p.qualifier == "ALL"; })) parts.push_back(c);
+        if (parts.empty()) {
+            diags.error("airac.sid", "SID " + req.sid + " not found for runway " + rw->ident, req.sid);
+            return false;
+        }
+        if (!req.sid_transition.empty()) {
+            const Procedure* t = find([&](const Procedure& p) { return p.qualifier == req.sid_transition; });
+            if (!t) {
+                diags.error("airac.sid", "SID " + req.sid + " has no transition " + req.sid_transition, req.sid);
+                return false;
+            }
+            parts.push_back(t);
+        }
+        for (const Procedure* p : parts) {
+            if (!append_procedure(*procs, *p, "SID " + req.sid + "[" + p->qualifier + "]", req.rnp_terminal_nm)) {
+                return false;
+            }
+        }
+        departing = false;
         return true;
     }
 
@@ -755,18 +1014,25 @@ struct Builder {
             const bool joined_in_space = joined_by_name && t->legs.back().position && fin->legs.front().position &&
                                          geo::inverse(*t->legs.back().position, *fin->legs.front().position).distance <
                                              50.0;
-            if (t && !t->legs.empty() && !fin->legs.empty() && !(joined_by_name && joined_in_space)) {
+            // A transition ending with an intercept or procedure turn (CI, VI, PI)
+            // has no fix of its own: it joins the final's course (route compiler).
+            const bool ends_conditionally = t && !t->legs.empty() && !ends_at_fix(t->legs.back().type);
+            if (t && !t->legs.empty() && !fin->legs.empty() && !ends_conditionally &&
+                !(joined_by_name && joined_in_space)) {
                 diags.error("airac.approach", "approach transition " + req.approach_transition + " ends at " +
                                                   t->legs.back().ident + " but the final starts at " +
                                                   fin->legs.front().ident,
                             req.approach);
                 return false;
             }
+            approaching = true;
             if (t && !append_procedure(*ap, *t, "APPTR " + req.approach + "." + req.approach_transition,
                                        req.rnp_terminal_nm)) {
                 return false;
             }
-            if (!append_procedure(*ap, *fin, "FINAL " + req.approach, req.rnp_approach_nm)) return false;
+            if (!append_procedure(*ap, *fin, "FINAL " + req.approach, req.rnp_approach_nm, !req.missed_approach)) {
+                return false;
+            }
             tag_vertical_angle(*fin, "FINAL " + req.approach);
         }
         return true;
@@ -813,9 +1079,10 @@ struct Builder {
 
 std::optional<FlightPlan> build_flight_plan(const Database& db, const RouteRequest& request, Diagnostics& diags) {
     Builder b{db, request, diags, {}};
-    b.plan.id = request.route + (request.star.empty() ? "" : " " + request.star) +
+    b.plan.id = (request.sid.empty() ? "" : request.sid + " ") + request.route +
+                (request.star.empty() ? "" : " " + request.star) +
                 (request.approach.empty() ? "" : " " + request.approach);
-    if (!b.enroute() || !b.procedures() || !b.truncate_at_gate()) return std::nullopt;
+    if (!b.departure() || !b.enroute() || !b.procedures() || !b.truncate_at_gate()) return std::nullopt;
     if (b.plan.legs.size() < 2) {
         diags.error("airac.route", "route resolves to fewer than two fixes", b.plan.id);
         return std::nullopt;

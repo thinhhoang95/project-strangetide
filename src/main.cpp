@@ -6,7 +6,10 @@
 //   strangetide fly SCENARIO.json [--optimize] [--descent-mode path|speed] [--out DIR]
 //   strangetide route --airac DIR --route "FIX AWY FIX ..." [--arrival ICAO] [--star NAME]
 //                     [--star-transition T] [--runway RWY] [--approach NAME]
-//                     [--approach-transition T] [--gate FIX]
+//                     [--approach-transition T] [--gate FIX] [--missed-approach]
+//                     [--departure ICAO --departure-runway RWY [--sid NAME] [--sid-transition T]]
+//                     [--magvar DEG] [--segments]
+//   strangetide sweep --airac DIR [--airports A,B,...] [--sample N] [--seed S] [--out DIR]
 //   strangetide bench [--runs N] [--descent-mode path|speed]
 //   strangetide aircraft-dump OUT.json [--model synthetic|b737-800-prior]
 //   strangetide replan BEFORE.json AFTER.json [--restart-at SECONDS] [--no-cold] [--descent-mode M] [--out DIR]
@@ -28,6 +31,7 @@
 #include <map>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -38,6 +42,12 @@
 #include "strangetide/scenario.hpp"
 
 using namespace strangetide;
+
+namespace strangetide {
+// src/leg_sweep.cpp
+int run_leg_sweep(const std::string& airac_dir, const std::vector<std::string>& airports, int sample, unsigned seed,
+                  const std::string& out_dir);
+}  // namespace strangetide
 
 namespace {
 
@@ -224,6 +234,12 @@ int cmd_route(const Args& args) {
     req.approach = args.get("approach");
     req.approach_transition = args.get("approach-transition");
     req.gate_fix = args.get("gate");
+    req.departure_airport = args.get("departure");
+    req.departure_runway = args.get("departure-runway");
+    req.sid = args.get("sid");
+    req.sid_transition = args.get("sid-transition");
+    req.missed_approach = args.has("missed-approach");
+    if (args.has("magvar")) req.magnetic_variation_deg = std::stod(args.get("magvar"));
     auto plan = airac::build_flight_plan(*db, req, d);
     if (plan) {
         std::cout << "plan " << plan->id << ":\n";
@@ -232,6 +248,16 @@ int cmd_route(const Args& args) {
                       << leg.fix.lon_deg << (leg.fly_over ? " fly-over" : "") << " [" << leg.id << "]";
             if (leg.altitude) std::cout << " alt " << leg.altitude->published << " (" << to_string(leg.altitude->datum) << ")";
             if (leg.speed) std::cout << " spd " << leg.speed->published;
+            if (leg.path.course_deg) {
+                std::cout << " crs " << *leg.path.course_deg << "T";
+                if (leg.path.published_course_deg) {
+                    std::cout << " (" << *leg.path.published_course_deg << "M var " << leg.path.magnetic_variation_deg
+                              << ")";
+                }
+            }
+            if (!leg.path.navaid_ident.empty()) std::cout << " nav " << leg.path.navaid_ident << (leg.path.navaid ? "" : "?");
+            if (leg.path.dme_distance) std::cout << " D" << *leg.path.dme_distance / units::nm;
+            if (leg.path.radial_deg) std::cout << " R" << *leg.path.radial_deg << "T";
             std::cout << "\n";
         }
         auto route = compile_plan(*plan, CompileOptions{}, d);
@@ -240,7 +266,18 @@ int cmd_route(const Args& args) {
                       << " NM\n";
             for (const auto& c : route->crossings()) {
                 std::cout << "  crossing " << c.fix_ident << " at " << c.station / units::nm << " NM"
-                          << (c.kind == CrossingKind::FlyByBisector ? " (fly-by bisector)" : "") << "\n";
+                          << (c.kind == CrossingKind::FlyByBisector ? " (fly-by bisector)" : "") << " "
+                          << c.position.lat_deg << "," << c.position.lon_deg << "\n";
+            }
+            if (args.has("segments")) {
+                for (const auto& sg : route->segments()) {
+                    const PathPoint a = route->point_at(sg.s_start + 1e-3);
+                    const PathPoint b = route->point_at(sg.s_end - 1e-3);
+                    std::cout << "    " << sg.role << " leg " << sg.leg_index << " " << sg.s_start / units::nm << "-"
+                              << sg.s_end / units::nm << " NM  " << a.position.lat_deg << "," << a.position.lon_deg
+                              << " -> " << b.position.lat_deg << "," << b.position.lon_deg << " crs "
+                              << a.azimuth_deg << " -> " << b.azimuth_deg << "\n";
+                }
             }
         }
     }
@@ -297,6 +334,16 @@ int cmd_bench(const Args& args) {
               << rep.replay.steps << " steps), end-to-end "
               << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rt0).count() << " ms\n";
     return 0;
+}
+
+int cmd_sweep(const Args& args) {
+    std::vector<std::string> airports;
+    std::istringstream in(args.get("airports"));
+    for (std::string a; std::getline(in, a, ',');) {
+        if (!a.empty()) airports.push_back(a);
+    }
+    return run_leg_sweep(args.get("airac", "airac/airac"), airports, std::stoi(args.get("sample", "0")),
+                         static_cast<unsigned>(std::stoul(args.get("seed", "1"))), args.get("out"));
 }
 
 int cmd_aircraft_dump(const Args& args) {
@@ -477,6 +524,7 @@ void usage() {
                  "  fly SCENARIO.json [--optimize] [--descent-mode path|speed] [--out DIR]\n"
                  "  route --airac DIR --route \"...\" [--arrival ICAO --star S --runway R --approach A\n"
                  "        --approach-transition T --gate FIX]\n"
+                 "  sweep --airac DIR [--airports A,B] [--sample N] [--out DIR]  compile every procedure\n"
                  "  bench [--runs N] [--descent-mode M]    single-prediction latency\n"
                  "  aircraft-dump OUT.json                 write the synthetic aircraft package\n"
                  "  replan BEFORE.json AFTER.json [--restart-at S] [--no-cold]\n"
@@ -498,6 +546,7 @@ int main(int argc, char** argv) {
         if (cmd == "demo") return cmd_demo(args);
         if (cmd == "fly") return cmd_fly(args);
         if (cmd == "route") return cmd_route(args);
+        if (cmd == "sweep") return cmd_sweep(args);
         if (cmd == "bench") return cmd_bench(args);
         if (cmd == "aircraft-dump") return cmd_aircraft_dump(args);
         if (cmd == "grib") return cmd_grib(args);

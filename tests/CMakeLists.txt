@@ -28,6 +28,7 @@ add_executable(strangetide_tests
     test_gridded_weather.cpp
     test_vnav.cpp
     test_warm_start.cpp
+    test_leg_types.cpp
 )
 target_link_libraries(strangetide_tests PRIVATE
     strangetide_core strangetide_warnings Catch2::Catch2WithMain)
