@@ -18,6 +18,19 @@
   - Replay acceptance, outcome classes, hard/soft passes and the deadline are unchanged. The result's `best.tod_station` / `decel_station` are the TOD and deceleration onset the verified trajectory flew (from its events).
 - Every search rollout goes through a `RolloutCache`. Trials that move only the TOD or the deceleration onset resume from a snapshot on the shared climb/cruise prefix, and exact repeats are free. `OptimizationResult::cache` reports the counts.
   - SGN-HAN: 53 s → 5.8 s for the same verified schedule.
+- Warm start and re-planning (a direct-to, a hold, a new forecast, a moved RTA):
+  - `remap_schedule(previous, from, to)` carries Mach, speeds and the sequence over.
+    - Speed mode: the deceleration onset keeps its distance to the gate (`distance_to_gate`: along the path, holding patterns excluded, so a level hold does not move the descent), and the TOD keeps its offset from `estimate_tod_station`, so it follows a changed descent requirement (a skipped restriction, a hold altitude).
+    - Path mode: the TOD and deceleration are outputs and are left unset.
+  - `OptimizerSettings::warm_start` (`WarmStart{params}`) makes `optimize` search locally first:
+    - the previous sequence only (no phase B);
+    - the previous Mach; with an RTA it misses, the window end (`mach_half_width` 0.01) in the residual's direction, then up to two secant steps on the crossing-time residual (15 % overshoot) and a least-change bisection with the descent held;
+    - speed mode: a 3 × 3 TOD × deceleration grid within `tod_half_width` 8 NM / `decel_half_width` 6 NM, with the same bracket refinement and golden section;
+    - path mode: the descent CAS and `descent_cas_half_width` 12 kt either side, then golden section.
+  - A local result verified with every constraint met is returned (`warm_start` = "local"). Otherwise, with `cold_fallback`, the cold search runs on the remaining budget and the better verified result is returned (`warm_start` = "cold fallback"; `warm_rollouts` counts the local part).
+  - `restart_problem(to, previous, t)` starts the rest of a flight from the last sample of `previous` at or before `t`: position, ellipsoidal height, TAS, heading, flight-path angle, bank, mass, configuration and thrust, with `InitialState::elapsed` = the sample time. Only the remaining flight is simulated and optimized; a flap or gear in transit is rounded (warning).
+  - `splice_trajectory(prefix, suffix, t_split)` joins the flown prefix with the re-planned suffix (samples, crossings, events, paths; whole-flight mass, fuel and objective; each margin the smaller).
+  - SGN-HAN (`output/2026-11-28_0541_warm_start`): about 80 % fewer rollouts than a cold re-plan for a direct-to, a hold or a moved RTA, with the same verified answer within the tie tolerance.
 - Outcomes: `verified_feasible`, `verified_with_slack`, `invalid_input`, `demonstrably_unreachable`, `search_exhausted`.
 - Hard vs soft (when `Problem::soft` declares any kind):
   - Pass 1 uses half the budget and treats every constraint as hard. If it verifies a schedule, the slack is exactly zero, just as an NLP with penalized slacks drives s to 0.

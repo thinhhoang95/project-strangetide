@@ -5,5 +5,6 @@
 - `route --airac DIR --route ... [--star --runway --approach --approach-transition --gate]`: build and compile an AIRAC plan.
 - `bench [--runs N] [--descent-mode path|speed]`: bare RHS, full rollout p50/p95/p99, replay.
 - `aircraft-dump OUT.json`
+- `replan BEFORE.json AFTER.json [--restart-at S] [--no-cold] [--descent-mode M] [--out DIR]`: optimizes BEFORE, then re-plans AFTER (an edited route, a new forecast, a moved RTA) cold and warm-started from that solution; with `--restart-at`, also restarts from the previous trajectory at that elapsed time and optimizes only the rest, spliced into a whole flight. Prints outcome, fuel, ETA, rollouts and wall time for each.
 - `grib FILE.grib2... [--point "LAT,LON" [--time ISO] [--vertical-wind]]`: GRIB2 inventory (offset, parameter, level, run, lead time, grid and packing templates). With `--point`, the gridded weather's vertical profile there (p, pressure altitude, T, ISA deviation, wind, w every 1000 ft).
 - Experiment runs go to a timestamped batch under `output/` (see `AGENTS.md`).
