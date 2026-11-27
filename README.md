@@ -46,10 +46,37 @@ batches go in timestamped folders under `output/`, each with a catalog
 `README.md` (see `AGENTS.md`). The first batch is
 [output/2026-11-28_0020_trajectory_first_runs](output/2026-11-28_0020_trajectory_first_runs/README.md).
 
+## Python binding (optional)
+
+Off by default (`STRANGETIDE_BUILD_PYTHON=OFF`). Install the pinned Python
+dependencies into a local virtual environment and enable the option at configure
+time:
+
+```sh
+python -m venv .venv
+.venv/Scripts/python -m pip install -r python/requirements.txt   # Linux/macOS: .venv/bin/python
+cmake --preset windows-release -DSTRANGETIDE_BUILD_PYTHON=ON
+cmake --build --preset windows-release
+ctest --preset windows-release -R python_pytest
+```
+
+The extension (`strangetide._core`) and package are staged in
+`build/<preset>/python`:
+
+```python
+import strangetide as st
+
+sc = st.load_scenario("data/scenarios/partial_descent.json")
+traj = st.simulate(sc)                      # NumPy arrays: traj.t, traj.cas, traj.pressure_altitude, ...
+opt = st.optimize(sc)                       # verified best schedule, replay report, objective components
+batch = st.simulate_many([(sc.problem, sc.baseline)] * 16, threads=4, summary_only=True)
+```
+
 ## Layout
 
 - `include/strangetide/`: public headers (atmosphere, airdata, geodesy, aircraft, weather, dynamics, flight_plan, route, airac, guidance, simulator, optimizer, scenario, report)
 - `src/`: library sources and the `strangetide` CLI (`main.cpp`)
+- `python/`: optional nanobind extension (`src/bindings.cpp`), `strangetide` package (`__init__.py`, `plot.py`), and pytest suite (`tests/`)
 - `tests/`: Catch2 tests (the plan's section 5 fixtures), plus `tests/data/airac_mini`, a synthetic AIRAC fixture
 - `data/aircraft/`: the synthetic aircraft package (`strangetide.aircraft/1`)
 - `data/scenarios/`: scenario files (`strangetide.scenario/1`)

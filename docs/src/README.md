@@ -23,3 +23,4 @@ One page per source file in [`src/`](../../src). Headers are in `include/strange
 | [scenario](scenario.md) | first-build scenario, JSON scenario loader | optimizer, airac |
 | [report](report.md) | text, CSV and JSON reports | optimizer |
 | [main](main.md) | `strangetide` CLI | all |
+| [python](python.md) | optional nanobind Python binding, batch thread pool and plotting (`python/`) | strangetide_core, nanobind |

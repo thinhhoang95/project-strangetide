@@ -1,0 +1,342 @@
+{
+  "meta": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+    "cpu_count": 20,
+    "python_version": "3.13.14",
+    "airac_present": true
+  },
+  "single_call": {
+    "partial_descent.json": {
+      "cli_p50_ms": 52.71955000353046,
+      "cli_p95_ms": 55.64372500011814,
+      "py_e2e_p50_ms": 48.49504999583587,
+      "py_e2e_p95_ms": 55.26888498789049,
+      "py_warm_p50_ms": 11.939649994019419,
+      "cpp_inner_p50_ms": 11.91155,
+      "binding_overhead_us": 28.099994019418872,
+      "numpy_7arrays_p50_us": 26.30000381032005,
+      "sample_count": 105,
+      "fuel_used_kg": 1440.0170194731254,
+      "t_end_s": 2958.2018323187594
+    },
+    "constraints_forms.json": {
+      "cli_p50_ms": 43.30259999551345,
+      "cli_p95_ms": 47.03588999691419,
+      "py_e2e_p50_ms": 35.60515000572195,
+      "py_e2e_p95_ms": 38.93728999973973,
+      "py_warm_p50_ms": 18.425300004309975,
+      "cpp_inner_p50_ms": 18.4121,
+      "binding_overhead_us": 13.20000430997581,
+      "numpy_7arrays_p50_us": 22.599997464567423,
+      "sample_count": 139,
+      "fuel_used_kg": 1724.3632564596555,
+      "t_end_s": 3844.8557309042267
+    }
+  },
+  "batch_simulate": {
+    "num_scenarios": 9,
+    "num_jobs": 144,
+    "modes": {
+      "full": {
+        "1": {
+          "wall_s": 2.306974999999511,
+          "trajectories_per_s": 62.419402030811135,
+          "sim_hours_per_wall_s": 68.93774907976382,
+          "speedup": 1.0,
+          "efficiency_pct": 100.0,
+          "deterministic": true
+        },
+        "2": {
+          "wall_s": 1.2171285999938846,
+          "trajectories_per_s": 118.311245007901,
+          "sim_hours_per_wall_s": 130.66627773273385,
+          "speedup": 1.8954241975836428,
+          "efficiency_pct": 94.77120987918214,
+          "deterministic": true
+        },
+        "4": {
+          "wall_s": 0.6195657000062056,
+          "trajectories_per_s": 232.42087158562472,
+          "sim_hours_per_wall_s": 256.6921695014129,
+          "speedup": 3.723535696014812,
+          "efficiency_pct": 93.0883924003703,
+          "deterministic": true
+        },
+        "8": {
+          "wall_s": 0.4357218999939505,
+          "trajectories_per_s": 330.4860279044943,
+          "sim_hours_per_wall_s": 364.9980955409,
+          "speedup": 5.294604196005619,
+          "efficiency_pct": 66.18255245007025,
+          "deterministic": true
+        }
+      },
+      "summary_only": {
+        "1": {
+          "wall_s": 2.5178049000096507,
+          "trajectories_per_s": 57.19267604866765,
+          "sim_hours_per_wall_s": 63.16520540675921,
+          "speedup": 1.0,
+          "efficiency_pct": 100.0,
+          "deterministic": true
+        },
+        "2": {
+          "wall_s": 1.4201901000051294,
+          "trajectories_per_s": 101.39487664326059,
+          "sim_hours_per_wall_s": 111.98336313052741,
+          "speedup": 1.772864703113025,
+          "efficiency_pct": 88.64323515565124,
+          "deterministic": true
+        },
+        "4": {
+          "wall_s": 0.6959536000067601,
+          "trajectories_per_s": 206.91034574517792,
+          "sim_hours_per_wall_s": 228.51762485560766,
+          "speedup": 3.617776960971528,
+          "efficiency_pct": 90.4444240242882,
+          "deterministic": true
+        },
+        "8": {
+          "wall_s": 0.4682910000119591,
+          "trajectories_per_s": 307.50110507424347,
+          "sim_hours_per_wall_s": 339.6128981321293,
+          "speedup": 5.376581868849394,
+          "efficiency_pct": 67.20727336061742,
+          "deterministic": true
+        }
+      }
+    }
+  },
+  "batch_optimize": {
+    "num_jobs": 9,
+    "scenarios": [
+      "constraints_forms.json",
+      "constraints_soft_altitude.json",
+      "constraints_soft_rta.json",
+      "partial_climb.json",
+      "partial_descent.json",
+      "partial_hold.json",
+      "partial_two_points.json",
+      "sgn_han_b738.json",
+      "vvts_n500_baom1s.json"
+    ],
+    "threads": {
+      "1": {
+        "wall_s": 35.170318199991016,
+        "solves_per_s": 0.2558975994707463,
+        "speedup": 1.0,
+        "efficiency_pct": 100.0,
+        "verified": 9,
+        "total": 9,
+        "deterministic": true
+      },
+      "2": {
+        "wall_s": 18.16366229999403,
+        "solves_per_s": 0.4954947879648125,
+        "speedup": 1.9363010399066147,
+        "efficiency_pct": 96.81505199533073,
+        "verified": 9,
+        "total": 9,
+        "deterministic": true
+      },
+      "4": {
+        "wall_s": 11.777785700003733,
+        "solves_per_s": 0.764150429396686,
+        "speedup": 2.9861570838379126,
+        "efficiency_pct": 74.65392709594781,
+        "verified": 9,
+        "total": 9,
+        "deterministic": true
+      },
+      "8": {
+        "wall_s": 13.200696300002164,
+        "solves_per_s": 0.6817822178060807,
+        "speedup": 2.664277504815049,
+        "efficiency_pct": 33.303468810188114,
+        "verified": 9,
+        "total": 9,
+        "deterministic": true
+      }
+    }
+  },
+  "memory": {
+    "scenario": "sgn_han_b738.json",
+    "modes": {
+      "sim_full": {
+        "1": {
+          "before": {
+            "ws_mb": 76.27,
+            "peak_ws_mb": 121.77,
+            "private_mb": 66.72,
+            "peak_commit_mb": 124.0
+          },
+          "after": {
+            "ws_mb": 26.93,
+            "peak_ws_mb": 121.77,
+            "private_mb": 16.63,
+            "peak_commit_mb": 124.0
+          }
+        },
+        "2": {
+          "before": {
+            "ws_mb": 76.15,
+            "peak_ws_mb": 121.54,
+            "private_mb": 66.54,
+            "peak_commit_mb": 123.78
+          },
+          "after": {
+            "ws_mb": 79.19,
+            "peak_ws_mb": 121.54,
+            "private_mb": 69.26,
+            "peak_commit_mb": 123.78
+          }
+        },
+        "4": {
+          "before": {
+            "ws_mb": 76.3,
+            "peak_ws_mb": 121.82,
+            "private_mb": 66.71,
+            "peak_commit_mb": 124.0
+          },
+          "after": {
+            "ws_mb": 79.5,
+            "peak_ws_mb": 121.82,
+            "private_mb": 69.56,
+            "peak_commit_mb": 124.0
+          }
+        },
+        "8": {
+          "before": {
+            "ws_mb": 76.39,
+            "peak_ws_mb": 121.73,
+            "private_mb": 66.79,
+            "peak_commit_mb": 123.96
+          },
+          "after": {
+            "ws_mb": 81.81,
+            "peak_ws_mb": 121.73,
+            "private_mb": 71.97,
+            "peak_commit_mb": 123.96
+          }
+        }
+      },
+      "sim_summary": {
+        "1": {
+          "before": {
+            "ws_mb": 76.13,
+            "peak_ws_mb": 121.63,
+            "private_mb": 66.51,
+            "peak_commit_mb": 123.8
+          },
+          "after": {
+            "ws_mb": 24.0,
+            "peak_ws_mb": 121.63,
+            "private_mb": 13.75,
+            "peak_commit_mb": 123.8
+          }
+        },
+        "2": {
+          "before": {
+            "ws_mb": 76.34,
+            "peak_ws_mb": 121.85,
+            "private_mb": 66.74,
+            "peak_commit_mb": 124.03
+          },
+          "after": {
+            "ws_mb": 24.59,
+            "peak_ws_mb": 121.85,
+            "private_mb": 14.24,
+            "peak_commit_mb": 124.03
+          }
+        },
+        "4": {
+          "before": {
+            "ws_mb": 72.69,
+            "peak_ws_mb": 117.99,
+            "private_mb": 63.08,
+            "peak_commit_mb": 120.16
+          },
+          "after": {
+            "ws_mb": 73.77,
+            "peak_ws_mb": 117.99,
+            "private_mb": 63.88,
+            "peak_commit_mb": 120.16
+          }
+        },
+        "8": {
+          "before": {
+            "ws_mb": 72.62,
+            "peak_ws_mb": 117.88,
+            "private_mb": 63.08,
+            "peak_commit_mb": 120.11
+          },
+          "after": {
+            "ws_mb": 75.31,
+            "peak_ws_mb": 117.88,
+            "private_mb": 65.45,
+            "peak_commit_mb": 120.11
+          }
+        }
+      },
+      "opt": {
+        "1": {
+          "before": {
+            "ws_mb": 76.23,
+            "peak_ws_mb": 121.73,
+            "private_mb": 66.63,
+            "peak_commit_mb": 123.91
+          },
+          "after": {
+            "ws_mb": 32.33,
+            "peak_ws_mb": 121.73,
+            "private_mb": 21.42,
+            "peak_commit_mb": 123.91
+          }
+        },
+        "2": {
+          "before": {
+            "ws_mb": 76.27,
+            "peak_ws_mb": 121.72,
+            "private_mb": 66.73,
+            "peak_commit_mb": 123.96
+          },
+          "after": {
+            "ws_mb": 43.95,
+            "peak_ws_mb": 121.72,
+            "private_mb": 33.01,
+            "peak_commit_mb": 123.96
+          }
+        },
+        "4": {
+          "before": {
+            "ws_mb": 76.2,
+            "peak_ws_mb": 121.71,
+            "private_mb": 66.6,
+            "peak_commit_mb": 123.89
+          },
+          "after": {
+            "ws_mb": 63.74,
+            "peak_ws_mb": 121.71,
+            "private_mb": 52.8,
+            "peak_commit_mb": 123.89
+          }
+        },
+        "8": {
+          "before": {
+            "ws_mb": 76.23,
+            "peak_ws_mb": 121.69,
+            "private_mb": 66.62,
+            "peak_commit_mb": 123.86
+          },
+          "after": {
+            "ws_mb": 106.24,
+            "peak_ws_mb": 121.69,
+            "private_mb": 95.59,
+            "peak_commit_mb": 123.86
+          }
+        }
+      }
+    }
+  }
+}

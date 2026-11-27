@@ -79,3 +79,6 @@ endif()
 
 # Optional CasADi/Ipopt sparse-NLP backend (milestone 5); off by default
 include(cmake/OptionalCasadi.cmake)
+
+# Optional nanobind Python binding; off by default
+include(cmake/OptionalPython.cmake)
