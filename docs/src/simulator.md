@@ -82,3 +82,4 @@
   - The engine owns copies of its profile and settings; `start` / `loop(hook)` / `finish` expose committed steps.
 - `make_initial_state`: explicit diagnostics for impossible initial states.
 - `format_utc` / `parse_utc`.
+- Allocation discipline in the step loop: margin samples are string views (literals, or ids the engine builds once and its snapshot copies share), the margin index takes string_view lookups, and the event lists use fixed-capacity storage. An SGN-HAN rollout makes 6.8k heap allocations in path mode and 19k in speed mode (previously 59k and 68k).

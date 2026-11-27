@@ -1,0 +1,200 @@
+{
+  "schema": "strangetide.scenario/1",
+  "name": "SGN-HAN: VVTS TSH Q2 BIVIM BISO1A(BIV1A) -> VVNB ILS 11R IF NB361, B737-800 [hold at BISON]",
+  "epoch": "2026-11-28T01:00:00Z",
+  "aircraft": "../../data/aircraft/b737_800_prior.json",
+  "qnh": {
+    "value": 1015,
+    "unit": "hPa"
+  },
+  "weather": {
+    "msl_pressure": {
+      "value": 1015,
+      "unit": "hPa"
+    },
+    "isa_deviation": {
+      "value": 8,
+      "unit": "K"
+    },
+    "geoid_undulation": {
+      "value": -10,
+      "unit": "m"
+    },
+    "wind": [
+      {
+        "altitude": {
+          "value": 0,
+          "unit": "ft"
+        },
+        "from": {
+          "value": 40,
+          "unit": "deg"
+        },
+        "speed": {
+          "value": 10,
+          "unit": "kt"
+        }
+      },
+      {
+        "altitude": {
+          "value": 10000,
+          "unit": "ft"
+        },
+        "from": {
+          "value": 250,
+          "unit": "deg"
+        },
+        "speed": {
+          "value": 15,
+          "unit": "kt"
+        }
+      },
+      {
+        "altitude": {
+          "value": 35000,
+          "unit": "ft"
+        },
+        "from": {
+          "value": 270,
+          "unit": "deg"
+        },
+        "speed": {
+          "value": 40,
+          "unit": "kt"
+        }
+      }
+    ]
+  },
+  "route": {
+    "airac": "../../airac/airac",
+    "route": "TSH Q2 BIVIM",
+    "arrival": "VVNB",
+    "star": "BISO1A",
+    "star_transition": "BIV1A",
+    "runway": "11R",
+    "gate_fix": "NB361",
+    "transition_altitude": {
+      "value": 11000,
+      "unit": "ft"
+    }
+  },
+  "compile": {
+    "design_ground_speed": {
+      "value": 520,
+      "unit": "kt"
+    },
+    "design_bank": {
+      "value": 25,
+      "unit": "deg"
+    }
+  },
+  "initial": {
+    "altitude": {
+      "value": 5000,
+      "unit": "ft"
+    },
+    "altitude_datum": "QNH",
+    "speed": {
+      "value": 245,
+      "unit": "kt",
+      "basis": "IAS"
+    },
+    "vertical_speed": {
+      "value": 2000,
+      "unit": "ft/min"
+    },
+    "zero_fuel_mass": {
+      "value": 58000,
+      "unit": "kg"
+    },
+    "fuel": {
+      "value": 7000,
+      "unit": "kg"
+    },
+    "flap": "0",
+    "gear_down": false
+  },
+  "gate": {
+    "altitude": {
+      "lower": {
+        "value": 2000,
+        "unit": "ft"
+      },
+      "upper": {
+        "value": 2600,
+        "unit": "ft"
+      },
+      "datum": "QNH"
+    },
+    "speed": {
+      "lower": {
+        "value": 150,
+        "unit": "kt"
+      },
+      "upper": {
+        "value": 185,
+        "unit": "kt"
+      },
+      "basis": "IAS"
+    },
+    "flap": "15",
+    "gear_down": true
+  },
+  "reserve": {
+    "final_reserve": {
+      "value": 1300,
+      "unit": "kg"
+    },
+    "burn_gate_to_landing": {
+      "value": 150,
+      "unit": "kg"
+    }
+  },
+  "profile": {
+    "cruise_altitude": {
+      "value": 35000,
+      "unit": "ft"
+    },
+    "cruise_mach": 0.78,
+    "climb_cas": {
+      "value": 280,
+      "unit": "kt"
+    },
+    "climb_mach": 0.78,
+    "descent_cas": {
+      "value": 280,
+      "unit": "kt"
+    },
+    "approach_ias": {
+      "value": 170,
+      "unit": "kt"
+    },
+    "decel_distance_to_gate": {
+      "value": 25,
+      "unit": "NM"
+    },
+    "config_sequence": 0
+  },
+  "optimizer": {
+    "mach_min": 0.74,
+    "mach_max": 0.8,
+    "mach_grid": 3,
+    "time_cost": {
+      "value": 0,
+      "unit": "kg/s"
+    },
+    "time_budget": {
+      "value": 300,
+      "unit": "s"
+    }
+  },
+  "holds": [
+    {
+      "fix": "BISON",
+      "turn": "R",
+      "leg_time": "1 min",
+      "exit": "laps",
+      "laps": 1
+    }
+  ]
+}

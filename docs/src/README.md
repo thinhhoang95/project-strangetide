@@ -25,5 +25,6 @@ One page per source file in [`src/`](../../src). Headers are in `include/strange
 | [optimizer](optimizer.md) | fixed-route schedule search with replay acceptance | simulator |
 | [scenario](scenario.md) | first-build scenario, JSON scenario loader | optimizer, airac |
 | [report](report.md) | text, CSV and JSON reports | optimizer |
+| [platform](platform.md) | process performance: opt out of Windows power throttling (EcoQoS) | - |
 | [main](main.md) | `strangetide` CLI | all |
 | [leg_sweep](leg_sweep.md) | `strangetide sweep`: compile every procedure of a set of airports | airac, route |
