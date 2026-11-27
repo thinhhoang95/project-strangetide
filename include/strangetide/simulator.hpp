@@ -46,6 +46,10 @@ struct InitialState {
     bool gear_down = false;
     double speedbrake = 0;
     std::optional<double> thrust;         // N total; default: trimmed for the initial state
+    // Elapsed seconds since the epoch at this state (0: the run starts at the
+    // epoch). A restart mid-flight keeps the plan's epoch, so RTA windows, hold
+    // exit times and the weather stay on the same clock.
+    double elapsed = 0;
 };
 
 struct GateSpec {

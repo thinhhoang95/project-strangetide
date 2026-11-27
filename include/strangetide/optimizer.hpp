@@ -61,8 +61,29 @@ struct DecisionBounds {
     double descent_cas_tolerance = 2 * units::kt;
 };
 
+// Warm start from a previous solution (plan section 3, seed reuse). `params` is
+// the previous schedule mapped onto this problem (remap_schedule). optimize()
+//  1. flies and replays the baseline it is given (pass the same remapped
+//     schedule: the immediate verified fallback);
+//  2. searches a local window around `params` only: its configuration sequence,
+//     its Mach (plus the window ends when an RTA needs a bracket), and the TOD /
+//     deceleration stations (speed mode) or the descent CAS (path mode) within
+//     the half-widths below;
+//  3. accepts that result when it is verified with every constraint met;
+//     otherwise, with `cold_fallback`, runs the full cold search on the
+//     remaining budget and returns the better verified result.
+struct WarmStart {
+    ProfileParams params;
+    double mach_half_width = 0.01;
+    double tod_half_width = 8 * units::nm;
+    double decel_half_width = 6 * units::nm;
+    double descent_cas_half_width = 12 * units::kt;
+    bool cold_fallback = true;
+};
+
 struct OptimizerSettings {
     DecisionBounds bounds;
+    std::optional<WarmStart> warm_start;
     double station_tolerance = 400.0;  // m, bisection resolution
     double time_budget = 120.0;        // s of wall time, verification and output included
     double verification_reserve = 0.25;  // fraction of the budget kept for replay and the final rollout
@@ -104,6 +125,11 @@ struct OptimizationResult {
     int rollouts = 0;
     int replays = 0;
     RolloutCache::Stats cache;  // prefix reuse during the search
+    // Warm start: "local" (the local search around the previous solution gave the
+    // result), "cold fallback" (it verified nothing complete; the full search
+    // ran), or empty without a warm start.
+    std::string warm_start;
+    int warm_rollouts = 0;  // rollouts of the local search
     double wall_time = 0;
     Diagnostics diagnostics;
 };
@@ -163,5 +189,43 @@ VerticalPlan plan_vertical_profile(const Problem& problem, const ProfileParams& 
                                    double decel_distance = 30 * units::nm, double tod_early = 8 * units::nm);
 
 OptimizationResult optimize(const Problem& problem, const ProfileParams& baseline, const OptimizerSettings& settings);
+
+// --- Re-planning after a route change (direct-to, hold, new forecast) ---
+
+// Distance from `station` to the run's end (gate) along the path, not counting
+// holding patterns (entry and laps): a level hold does not move the descent
+// relative to the gate.
+double distance_to_gate(const Problem& problem, double station);
+// The station at `distance` (as distance_to_gate measures it) before the end,
+// clamped to the start of the route.
+double station_at_distance_to_gate(const Problem& problem, double distance);
+
+// A schedule solved on `from` mapped onto `to`. Mach, speeds and the
+// configuration sequence carry over. Speed mode: the deceleration onset keeps
+// its distance to the gate; the TOD keeps its offset from the energy estimate
+// (estimate_tod_station) in distance to the gate, so it follows a changed
+// descent requirement (a skipped altitude restriction, a new hold altitude)
+// and is never trusted blindly. Path mode: the TOD and deceleration are
+// outputs of the path and are left unset. `note` describes the mapping.
+ProfileParams remap_schedule(const ProfileParams& previous, const Problem& from, const Problem& to,
+                             std::string* note = nullptr);
+
+// Restart from a point of a previous trajectory (an in-flight re-plan, or the
+// unchanged upstream part of an edited route): the last recorded sample of
+// `previous` at or before elapsed time `t_restart` becomes the initial state
+// of `to` (position, ellipsoidal height, TAS, heading, flight-path angle, bank,
+// mass, configuration, thrust, elapsed time), so only the remaining flight is
+// simulated and optimized. The epoch, RTAs and holds keep their clock. Needs
+// `previous` recorded with samples; a flap or gear in transit is rounded to
+// the nearest position (warning).
+std::optional<Problem> restart_problem(const Problem& to, const Trajectory& previous, double t_restart,
+                                       Diagnostics& diags);
+
+// The flight of `prefix` before elapsed time `t_split` followed by `suffix`
+// (a run restarted there): samples, crossings, events and vertical paths
+// concatenated; mass, fuel and objective over the whole flight; each margin the
+// smaller of the suffix's and the prefix's (those reached before the split).
+Trajectory splice_trajectory(const Trajectory& prefix, const Trajectory& suffix, double t_split,
+                             double time_cost = 0.0);
 
 }  // namespace strangetide

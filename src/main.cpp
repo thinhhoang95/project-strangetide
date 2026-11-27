@@ -9,6 +9,11 @@
 //                     [--approach-transition T] [--gate FIX]
 //   strangetide bench [--runs N] [--descent-mode path|speed]
 //   strangetide aircraft-dump OUT.json [--model synthetic|b737-800-prior]
+//   strangetide replan BEFORE.json AFTER.json [--restart-at SECONDS] [--no-cold] [--descent-mode M] [--out DIR]
+//       Optimize BEFORE, then re-plan AFTER (an edited route, a new forecast)
+//       warm-started from that solution, against a cold re-plan; with
+//       --restart-at, also restart from the previous trajectory at that elapsed
+//       time and optimize only the remaining flight.
 //   strangetide grib FILE.grib2... [--point "LAT,LON" [--time ISO8601] [--vertical-wind]]
 //       Inventory of GRIB2 messages; with --point, the gridded weather's
 //       vertical profile there (every 1000 ft of geometric height).
@@ -303,6 +308,105 @@ int cmd_aircraft_dump(const Args& args) {
     return write_text(args.positional[0], aircraft_to_json(ac)) ? 0 : 1;
 }
 
+int cmd_replan(const Args& args) {
+    if (args.positional.size() < 2) {
+        std::cerr << "usage: strangetide replan BEFORE.json AFTER.json [--restart-at SECONDS] [--no-cold] "
+                     "[--descent-mode path|speed] [--out DIR]\n";
+        return 2;
+    }
+    Diagnostics d;
+    auto load = [&](const std::string& path) -> std::optional<Scenario> {
+        if (!args.has("descent-mode")) return load_scenario_file(path, d);
+        std::ifstream in(path, std::ios::binary);
+        nlohmann::json j = nlohmann::json::parse(in, nullptr, false);
+        if (j.is_discarded() || !j.is_object()) {
+            d.error("cli.json", "cannot read " + path + " as JSON", path);
+            return std::nullopt;
+        }
+        j["profile"]["descent_mode"] = args.get("descent-mode");
+        const std::string base = std::filesystem::path(path).parent_path().string();
+        return parse_scenario_json(j.dump(), base.empty() ? "." : base, d);
+    };
+    auto before = load(args.positional[0]);
+    auto after = load(args.positional[1]);
+    if (!before || !after) {
+        std::cerr << d.to_string();
+        return 1;
+    }
+    auto verified = [](const OptimizationResult& r) {
+        return r.outcome == OptimizationOutcome::VerifiedFeasible || r.outcome == OptimizationOutcome::VerifiedWithSlack;
+    };
+    auto line = [](const std::string& label, const OptimizationResult& r) {
+        char buf[320];
+        std::snprintf(buf, sizeof buf, "  %-26s %-20s fuel %8.1f kg  ETA +%7.1f s  rollouts %4d (local %3d)  wall %6.2f s  %s\n",
+                      label.c_str(), std::string(to_string(r.outcome)).c_str(), r.trajectory.fuel_used,
+                      r.trajectory.t_end, r.rollouts, r.warm_rollouts, r.wall_time,
+                      r.warm_start.empty() ? "" : ("[" + r.warm_start + "]").c_str());
+        std::cout << buf;
+    };
+
+    // 1. The previous plan.
+    const OptimizationResult prev = optimize(before->problem, before->baseline, before->optimizer);
+    std::cout << "before: " << before->name << "\n";
+    line("previous plan (cold)", prev);
+    if (!verified(prev)) {
+        std::cerr << "error: the previous plan has no verified solution to warm-start from\n";
+        return 3;
+    }
+    std::cout << "  " << describe_profile(prev.best, before->problem) << "\n";
+    std::cout << "after: " << after->name << "\n";
+
+    // 2. Cold re-plan of the changed problem (the reference).
+    if (!args.has("no-cold")) {
+        const OptimizationResult cold = optimize(after->problem, after->baseline, after->optimizer);
+        line("re-plan, cold", cold);
+        if (verified(cold)) std::cout << "    " << describe_profile(cold.best, after->problem) << "\n";
+    }
+
+    // 3. Warm re-plan: the previous schedule mapped onto the new route.
+    std::string note;
+    const ProfileParams mapped = remap_schedule(prev.best, before->problem, after->problem, &note);
+    std::cout << "  remapped: " << note << "\n";
+    OptimizerSettings ws = after->optimizer;
+    ws.warm_start = WarmStart{mapped};
+    const OptimizationResult warm = optimize(after->problem, mapped, ws);
+    line("re-plan, warm", warm);
+    if (verified(warm)) {
+        std::cout << "    " << describe_profile(warm.best, after->problem) << "\n";
+        write_outputs(args.get("out"), "replan_warm", warm.trajectory, warm.best, after->problem);
+    }
+    int rc = verified(warm) ? 0 : 3;
+
+    // 4. Restart from the previous trajectory: only the remaining flight.
+    if (args.has("restart-at")) {
+        const double t_restart = std::stod(args.get("restart-at"));
+        Diagnostics rd;
+        const auto P2 = restart_problem(after->problem, prev.trajectory, t_restart, rd);
+        if (!rd.empty()) std::cout << rd.to_string();
+        if (!P2) return 1;
+        const ProfileParams m2 = remap_schedule(prev.best, before->problem, *P2);
+        if (!args.has("no-cold")) {
+            const OptimizationResult rc_cold = optimize(*P2, m2, after->optimizer);
+            line("restart, cold", rc_cold);
+        }
+        OptimizerSettings rs = after->optimizer;
+        rs.warm_start = WarmStart{m2};
+        const OptimizationResult rr = optimize(*P2, m2, rs);
+        line("restart, warm", rr);
+        if (verified(rr)) {
+            const Trajectory whole = splice_trajectory(prev.trajectory, rr.trajectory, P2->initial.elapsed, P2->time_cost);
+            char buf[200];
+            std::snprintf(buf, sizeof buf, "    whole flight (spliced at %.1f s): fuel %.1f kg, ETA +%.1f s, %s\n",
+                          P2->initial.elapsed, whole.fuel_used, whole.t_end, whole.feasible() ? "feasible" : "infeasible");
+            std::cout << buf;
+            write_outputs(args.get("out"), "restart_warm", whole, rr.best, *P2);
+        } else {
+            rc = 3;
+        }
+    }
+    return rc;
+}
+
 int cmd_grib(const Args& args) {
     if (args.positional.empty()) {
         std::cerr << "usage: strangetide grib FILE.grib2... [--point \"LAT,LON\" [--time ISO8601] [--vertical-wind]]\n";
@@ -375,6 +479,8 @@ void usage() {
                  "        --approach-transition T --gate FIX]\n"
                  "  bench [--runs N] [--descent-mode M]    single-prediction latency\n"
                  "  aircraft-dump OUT.json                 write the synthetic aircraft package\n"
+                 "  replan BEFORE.json AFTER.json [--restart-at S] [--no-cold]\n"
+                 "                                         warm-started re-plan after a route or weather change\n"
                  "  grib FILE.grib2... [--point \"LAT,LON\" [--time T] [--vertical-wind]]\n"
                  "                                         GRIB2 inventory and a gridded-weather profile\n";
 }
@@ -395,6 +501,7 @@ int main(int argc, char** argv) {
         if (cmd == "bench") return cmd_bench(args);
         if (cmd == "aircraft-dump") return cmd_aircraft_dump(args);
         if (cmd == "grib") return cmd_grib(args);
+        if (cmd == "replan") return cmd_replan(args);
     } catch (const std::exception& e) {
         std::cerr << "error: " << e.what() << "\n";
         return 1;

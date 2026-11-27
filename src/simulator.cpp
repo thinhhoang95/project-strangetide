@@ -259,7 +259,7 @@ std::optional<StateVector> make_initial_state(const Problem& P, Diagnostics& dia
 
     // Trim thrust and envelope checks at the initial state.
     StageContext ctx;
-    prepare_stage(0.0, x, P.epoch_unix, ac, *P.weather, P.model, ctx);
+    prepare_stage(P.initial.elapsed, x, P.epoch_unix, ac, *P.weather, P.model, ctx);
     // The same load balance as the dynamics (wind and frame terms included).
     const double n = required_load_factor(ctx, 0.0);
     if (ctx.n_stall < n) fail("initial.lift", "available lift cannot sustain the initial load factor (below stall speed)");
@@ -2058,7 +2058,7 @@ bool Engine::start(Point& cur) {
         tr_.diagnostics.error("profile.sequence", "configuration sequence index out of range", "profile");
     }
     cur = Point{};
-    cur.t = 0;
+    cur.t = P_.initial.elapsed;
     cur.x = *x0;
     tr_.mass_start = cur.x[kMass];
     {
@@ -2066,7 +2066,7 @@ bool Engine::start(Point& cur) {
         const PathProjection p0 = route_.nearest(P_.initial.position);
         d_.segment_hint = p0.segment;
         d_.station_guess = p0.station;
-        d_.station_guess_t = 0;
+        d_.station_guess_t = cur.t;
         d_.station_rate = 0;
     }
     evaluate(cur);
@@ -2136,14 +2136,14 @@ bool Engine::start(Point& cur) {
     // onset, inside a capture band, drag required, no usable fuel, ...).
     settle(cur);
     if (!d_.terminated) accept(full(cur), true);
-    progress_t_ = 0;
+    progress_t_ = cur.t;
     progress_s_ = cur.proj.station;
     return true;
 }
 
 void Engine::loop(Point& cur, const CommitHook* hook) {
     while (!d_.terminated) {
-        if (cur.t >= S_.max_duration) {
+        if (cur.t - P_.initial.elapsed >= S_.max_duration) {
             tr_.status = RunStatus::TimeLimit;
             tr_.status_detail = "maximum duration reached before the gate";
             log(cur, "terminate", "time limit");
@@ -2160,7 +2160,7 @@ void Engine::loop(Point& cur, const CommitHook* hook) {
         double h = S_.integrator == IntegratorKind::RK4
                        ? (d_.g.descent_started || d_.g.decel_started ? S_.step_terminal : S_.step_enroute)
                        : h_adaptive_;
-        h = std::min(h, S_.max_duration - cur.t);
+        h = std::min(h, P_.initial.elapsed + S_.max_duration - cur.t);
         const double t_sched = next_scheduled_time();
         bool scheduled = false;
         if (t_sched - cur.t <= h) {
@@ -2285,7 +2285,7 @@ Trajectory Engine::finish(Point& cur) {
     tr_.t_end = cur.t;
     tr_.mass_end = cur.x[kMass];
     tr_.fuel_used = tr_.mass_start - tr_.mass_end;
-    tr_.objective = tr_.fuel_used + P_.time_cost * tr_.t_end;
+    tr_.objective = tr_.fuel_used + P_.time_cost * (tr_.t_end - P_.initial.elapsed);
     const double fuel_left = tr_.mass_end - P_.initial.zero_fuel_mass;
     record_margin({"fuel.reserve", "fuel", "kg",
                    fuel_left - P_.reserve.burn_gate_to_landing - P_.reserve.final_reserve, 0.1, gate_leg_},
