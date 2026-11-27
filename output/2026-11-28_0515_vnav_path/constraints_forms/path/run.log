@@ -1,0 +1,147 @@
+﻿strangetide.exe : info [compile.predicted_speed] fix transitions sized from the predicted ground speed at each fix (at 
+compile)
+At C:\Users\hoang\stwt\vnav\output\2026-11-28_0515_vnav_path\run_batch.ps1:22 char:9
++         & $run.exe @cmd *> "$out\run.log"
++         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (info [compile.p...ix (at compile):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+info [profile.vnav] level start: cruise at the initial level 35000 ft; TOD 175.008 NM before the end (at profile)
+scenario: Constraints: AT RTA with tolerance, AT altitude, CAS/Mach speed pair, persistence until cleared
+legs:
+  IF SYNA (LEG 0 SYNA)
+  TF SYNB (LEG 1 SYNB) spd AT OR BELOW 290 KT/M0.76
+  TF MIKE (LEG 2 MIKE) alt AT 11000 FT spd AT OR BELOW 250 KT
+  TF NOVA (LEG 3 NOVA)
+  TF SYNG (LEG 4 SYNG)
+baseline: FL350 M0.780, VNAV PATH descent 280 kt, T/D 175.0 NM before gate, decel 30.0 NM before gate, config F1>F2>GEAR>F3>FULL
+status reached_gate, all constraints satisfied
+  ETA 2026-11-27T07:00:13.084Z (+3613.1 s), fuel 1495.9 kg, objective 1495.9
+  RK4 (event-aligned): 1485 steps, 6104 RHS evaluations, 10 event localizations, 19.8 ms wall
+  model SYN-TWIN-1@0.1.0, weather scenario-column-weather/1
+  VNAV PATH: 2 path build(s), T/D flown 178.1 NM before the end, decel 7.6 NM, max path deviation 42 ft
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+SYNA             0.0  2026-11-27T06:00:00.000Z     FL350    264.4   0.780    424.6     64000  0.00
+SYNB          1421.8  2026-11-27T06:23:41.806Z     FL306    278.0   0.746    406.0     63252  0.00
+MIKE          2113.7  2026-11-27T06:35:13.739Z     FL110    238.6   0.440    258.2     63174  0.00
+NOVA          2768.8  2026-11-27T06:46:08.764Z      7171    245.2   0.422    253.1     62875  0.00
+SYNG          3613.1  2026-11-27T07:00:13.084Z      2999    139.8   0.230    133.6     62504  4.00
+VNAV path (update before T/D, built at 197.9 NM to go, mass 63357 kg), cruise FL350
+  markers: T/D 177.5 NM (35000 ft, 264 kt) SPD 110.2 NM (13134 ft, 277 kt, deceleration) SPD 101.2 NM (11206 ft, 248 kt, at 248 kt) DECEL 7.6 NM (3643 ft, 199 kt, approach deceleration) E/D 0.0 NM (3087 ft, 144 kt, end of descent)
+  segment        from NM    to NM   from ft    to ft    angle   geo ang      CAS kt
+  idle             177.5    110.2     35000    13134     3.06      3.11     264-277
+  decel            110.2    101.2     13134    11206     2.02      2.05     277-248
+  idle             101.2    100.2     11206    11000     1.94      1.98     248-245
+  geometric        100.2      0.6     11000     3087     0.75      0.76     245-144
+  level              0.6      0.0      3087     3087     0.00      0.00     144-144
+  pinned MIKE       100.2 NM to go: path 11000 ft (AT 11000 FT)
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             71.97  kt          1419.0  LEG 2 MIKE
+envelope.mmo                            0.0400  Mach          44.0  LEG 1 SYNB
+envelope.min_speed                       12.02  kt          3446.1  LEG 4 SYNG
+envelope.lift                            0.870  g           3597.1  LEG 4 SYNG
+envelope.buffet                          0.474  g              0.0  LEG 1 SYNB
+envelope.buffet_reserve                  0.173  g              0.0  LEG 1 SYNB
+envelope.bank                            11.99  deg         1413.0  LEG 2 MIKE
+envelope.bank_available                  12.69  deg         1413.0  LEG 2 MIKE
+envelope.load                            0.983  g           3597.1  LEG 4 SYNG
+envelope.ceiling                        4800.0  ft             0.0  LEG 1 SYNB
+route.corridor                           0.987  NM          1453.8  LEG 2 MIKE
+passage.LEG 0 SYNA                       1.000  NM             0.0  LEG 0 SYNA
+vnav.path_deviation                      158.3  ft          1313.0  LEG 1 SYNB
+passage.LEG 1 SYNB                       0.996  NM          1421.8  LEG 1 SYNB
+speed.LEG 1 SYNB                        0.0139  Mach        1421.8  LEG 1 SYNB
+rta.LEG 1 SYNB                          -18.19  s           1421.8  LEG 1 SYNB
+procedure.speed_persistence.LEG 1 SYNB      0.0139  Mach        1421.8  LEG 1 SYNB
+procedure.speed_persistence.LEG 1 SYNB [kt]       12.82  kt          1451.8  LEG 1 SYNB
+passage.LEG 2 MIKE                       1.000  NM          2113.7  LEG 2 MIKE
+alt.LEG 2 MIKE                           -13.0  ft          2113.7  LEG 2 MIKE
+speed.LEG 2 MIKE                         11.40  kt          2113.7  LEG 2 MIKE
+procedure.speed_persistence.LEG 2 MIKE        4.78  kt          2161.7  LEG 2 MIKE
+envelope.speed_limit                      4.79  kt          2271.7  LEG 3 NOVA
+passage.LEG 3 NOVA                       1.000  NM          2768.8  LEG 3 NOVA
+envelope.vfe                              4.96  kt          3503.6  LEG 4 SYNG
+envelope.vlo_extend                      54.00  kt          3460.8  LEG 4 SYNG
+envelope.vle                             84.96  kt          3462.8  LEG 4 SYNG
+passage.LEG 4 SYNG                       1.000  NM          3613.1  LEG 4 SYNG
+gate.altitude                            299.1  ft          3613.1  LEG 4 SYNG
+gate.speed                                9.83  kt          3613.1  LEG 4 SYNG
+gate.flap                                0.000  detent      3613.1  LEG 4 SYNG
+gate.gear                                0.000  fraction    3613.1  LEG 4 SYNG
+gate.speedbrake                         -0.000  fraction    3613.1  LEG 4 SYNG
+fuel.reserve                            5154.1  kg          3613.1  LEG 4 SYNG
+mass.landing                            3645.9  kg          3613.1  LEG 4 SYNG
+  wrote output\2026-11-28_0515_vnav_path\constraints_forms\path\baseline.csv and .json
+outcome: verified_feasible - verified candidate: fuel 1459.51 kg, replayed objective 1459.47 (verified baseline 1495.77)
+rollouts 81, replays 2, wall 1.79 s; prefix cache: 64 resumed, 0 repeated, 16 from the start, 23 % of simulated time skipped
+baseline: feasible (replay-verified), objective 1495.9
+accepted: FL350 M0.770, VNAV PATH descent 250 kt, T/D 185.6 NM before gate, decel 7.6 NM before gate, config F1>F2>F3>GEAR>FULL
+replay: accepted (accepted), max crossing-time error 0.191 s, fuel error 0.03 kg, replay wall 83.3 ms
+candidates:
+  M0.74 seq 0                infeasible J=1462.6 rta margin -70.4 s
+  M0.77 seq 0                feasible   J=1466.6 rta margin -14.4 s
+  M0.8 seq 0                 infeasible J=1477.9 rta margin -39.4 s
+  refine M0.755              infeasible J=1464.1 rta margin -41.9 s
+  refine M0.785              feasible   J=1471.2 rta margin -13.1 s
+  M0.77 seq 1                feasible   J=1459.5 rta margin -14.4 s
+  M0.77 seq 2                feasible   J=1469.8 rta margin -14.4 s
+  M0.77 seq 3                feasible   J=1490.6 rta margin -14.4 s
+  verified by replay         feasible   J=1459.5 rta margin -14.4 s
+status reached_gate, all constraints satisfied
+  ETA 2026-11-27T07:02:03.881Z (+3723.9 s), fuel 1459.5 kg, objective 1459.5
+  RK4 (event-aligned): 1551 steps, 6364 RHS evaluations, 10 event localizations, 23.3 ms wall
+  model SYN-TWIN-1@0.1.0, weather scenario-column-weather/1
+  VNAV PATH: 2 path build(s), T/D flown 185.6 NM before the end, decel 7.6 NM, max path deviation 37 ft
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+SYNA             0.0  2026-11-27T06:00:00.000Z     FL350    264.4   0.780    424.6     64000  0.00
+SYNB          1454.4  2026-11-27T06:24:14.418Z     FL298    249.6   0.665    359.7     63288  0.00
+MIKE          2224.1  2026-11-27T06:37:04.052Z     FL110    238.1   0.439    257.7     63204  0.00
+NOVA          2879.1  2026-11-27T06:47:59.099Z      7171    245.2   0.422    253.1     62905  0.00
+SYNG          3723.9  2026-11-27T07:02:03.881Z      2998    139.8   0.230    133.6     62540  4.00
+VNAV path (update before T/D, built at 205.4 NM to go, mass 63397 kg), cruise FL350
+  markers: T/D 185.1 NM (35000 ft, 259 kt) SPD 185.1 NM (35000 ft, 259 kt, deceleration) SPD 179.2 NM (33729 ft, 251 kt, at 251 kt) DECEL 7.6 NM (3643 ft, 199 kt, approach deceleration) E/D 0.0 NM (3087 ft, 144 kt, end of descent)
+  segment        from NM    to NM   from ft    to ft    angle   geo ang      CAS kt
+  decel            185.1    179.2     35000    33729     2.03      2.07     259-251
+  idle             179.2    100.2     33729    11000     2.71      2.76     251-245
+  geometric        100.2      0.6     11000     3087     0.75      0.76     245-144
+  level              0.6      0.0      3087     3087     0.00      0.00     144-144
+  pinned MIKE       100.2 NM to go: path 11000 ft (AT 11000 FT)
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             85.58  kt             0.0  LEG 1 SYNB
+envelope.mmo                            0.0400  Mach           0.0  LEG 1 SYNB
+envelope.min_speed                       11.98  kt          3556.5  LEG 4 SYNG
+envelope.lift                            0.856  g           3707.1  LEG 4 SYNG
+envelope.buffet                          0.474  g              0.0  LEG 1 SYNB
+envelope.buffet_reserve                  0.173  g              0.0  LEG 1 SYNB
+envelope.bank                            16.55  deg         1442.0  LEG 2 MIKE
+envelope.bank_available                  17.19  deg         1442.0  LEG 2 MIKE
+envelope.load                            0.972  g           3707.1  LEG 4 SYNG
+envelope.ceiling                        4800.0  ft             0.0  LEG 1 SYNB
+route.corridor                           0.990  NM          1488.4  LEG 2 MIKE
+passage.LEG 0 SYNA                       1.000  NM             0.0  LEG 0 SYNA
+vnav.path_deviation                      163.5  ft          1268.0  LEG 1 SYNB
+passage.LEG 1 SYNB                       0.998  NM          1454.4  LEG 1 SYNB
+speed.LEG 1 SYNB                        0.0952  Mach        1454.4  LEG 1 SYNB
+rta.LEG 1 SYNB                          -14.42  s           1454.4  LEG 1 SYNB
+procedure.speed_persistence.LEG 1 SYNB      0.0952  Mach        1454.4  LEG 1 SYNB
+procedure.speed_persistence.LEG 1 SYNB [kt]       40.70  kt          1464.4  LEG 1 SYNB
+passage.LEG 2 MIKE                       1.000  NM          2224.1  LEG 2 MIKE
+alt.LEG 2 MIKE                           -11.6  ft          2224.1  LEG 2 MIKE
+speed.LEG 2 MIKE                         11.86  kt          2224.1  LEG 2 MIKE
+procedure.speed_persistence.LEG 2 MIKE        4.78  kt          2272.1  LEG 2 MIKE
+envelope.speed_limit                      4.79  kt          2382.1  LEG 3 NOVA
+passage.LEG 3 NOVA                       1.000  NM          2879.1  LEG 3 NOVA
+envelope.vfe                              4.88  kt          3631.1  LEG 4 SYNG
+envelope.vlo_extend                      69.00  kt          3611.8  LEG 4 SYNG
+envelope.vle                            100.03  kt          3613.8  LEG 4 SYNG
+passage.LEG 4 SYNG                       1.000  NM          3723.9  LEG 4 SYNG
+gate.altitude                            298.4  ft          3723.9  LEG 4 SYNG
+gate.speed                                9.83  kt          3723.9  LEG 4 SYNG
+gate.flap                                0.000  detent      3723.9  LEG 4 SYNG
+gate.gear                                0.000  fraction    3723.9  LEG 4 SYNG
+gate.speedbrake                         -0.000  fraction    3723.9  LEG 4 SYNG
+fuel.reserve                            5190.5  kg          3723.9  LEG 4 SYNG
+mass.landing                            3609.5  kg          3723.9  LEG 4 SYNG
+  wrote output\2026-11-28_0515_vnav_path\constraints_forms\path\optimized.csv and .json
+
+process wall 1.87 s, exit 0

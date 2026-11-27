@@ -55,6 +55,7 @@ add_library(strangetide_core
     src/flight_plan.cpp
     src/route.cpp
     src/airac.cpp
+    src/vnav.cpp
     src/guidance.cpp
     src/simulator.cpp
     src/optimizer.cpp

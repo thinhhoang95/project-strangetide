@@ -12,6 +12,10 @@
   5. Half-step Mach refinement; the other admissible sequences at the best Mach.
   6. Replay acceptance in rollout-objective order, chosen by *replayed* objective. Differences within `tie_tolerance` are ties and keep the verified baseline. A candidate that cannot beat the reference after replay is skipped.
   7. Fallbacks: the baseline (only if admissible), else the closest diagnostic result.
+- Path mode (`ProfileParams::descent_mode` of the baseline): `solve_path` replaces `solve_descent` in every phase.
+  - The TOD and deceleration point are outputs of the path; the decisions are cruise Mach (grid, refinement, RTA root), the descent CAS (`descent_cas_min` 250 kt .. `descent_cas_max` 310 kt, `descent_cas_grid` 4, then golden section to `descent_cas_tolerance` 2 kt between the best sample's neighbours) with the descent Mach tied to the cruise Mach, and the configuration sequence.
+  - RTAs through speeds: the Mach root search as in speed mode, then (if still unmet) a bisection of the descent CAS between its bounds on one window's residual, from the best schedule that meets everything else.
+  - Replay acceptance, outcome classes, hard/soft passes and the deadline are unchanged. The result's `best.tod_station` / `decel_station` are the TOD and deceleration onset the verified trajectory flew (from its events).
 - Every search rollout goes through a `RolloutCache`. Trials that move only the TOD or the deceleration onset resume from a snapshot on the shared climb/cruise prefix, and exact repeats are free. `OptimizationResult::cache` reports the counts.
   - SGN-HAN: 53 s → 5.8 s for the same verified schedule.
 - Outcomes: `verified_feasible`, `verified_with_slack`, `invalid_input`, `demonstrably_unreachable`, `search_exhausted`.

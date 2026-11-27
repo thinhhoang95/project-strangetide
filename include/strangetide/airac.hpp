@@ -95,6 +95,7 @@ struct Procedure {
     std::string transition;  // APPTR transition fix
     std::vector<ProcLeg> legs;
     std::vector<std::string> problems;  // malformed or unknown records inside the block
+    double vertical_angle_deg = 0;      // FINAL: published vertical path angle (header field 10), 0 if absent
 };
 
 struct AirportProcedures {

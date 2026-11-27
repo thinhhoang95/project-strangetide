@@ -125,6 +125,7 @@ struct TrajectorySample {
     double flap = 0, speedbrake = 0, gear = 0, load_factor = 0;
     double station = 0, cross_track = 0;
     VerticalMode mode = VerticalMode::Cruise;
+    double path_altitude = kNaN;  // pressure altitude of the VNAV path here (m), NaN without a descent path
 };
 
 struct CrossingRecord {
@@ -162,9 +163,10 @@ struct MarginRecord {
     double tolerance = 0;  // a margin >= -tolerance counts as satisfied
     bool evaluated = false;
     bool soft = false;     // a miss is a penalized slack, not an infeasibility (SoftConstraintPolicy)
+    bool informational = false;  // reported only, never a violation (vnav.path_deviation)
 
     // Met in full (no slack).
-    [[nodiscard]] bool met() const { return !evaluated || margin >= -tolerance; }
+    [[nodiscard]] bool met() const { return informational || !evaluated || margin >= -tolerance; }
     // Acceptable: met, or soft.
     [[nodiscard]] bool satisfied() const { return soft || met(); }
     // Shortfall beyond the tolerance, in `unit` (0 when met).
@@ -192,6 +194,9 @@ struct Trajectory {
     // FMS-style messages for every missed soft constraint, with the shortfall:
     // "UNABLE RTA SYNB: 38.0 s late", "UNABLE ALT WPT2: 420 ft high".
     std::vector<std::string> unable;
+    // VNAV (path mode): every vertical path built, in order (at the start, the
+    // update before the TOD, a hold exit); the last one was flown to the end.
+    std::vector<VerticalPath> vertical_paths;
 
     // Work counters
     long steps = 0;
@@ -225,6 +230,10 @@ Trajectory simulate(const Problem& problem, const ProfileParams& profile, const 
 // snapshots at committed steps along such prefixes and resumes a new rollout
 // from the latest snapshot strictly before its first decision station; an
 // exact repeat returns the stored result. Results equal uncached rollouts.
+// Path mode (DescentMode::Path): the TOD and deceleration onset come from the
+// vertical path, so schedules differing in the descent CAS/Mach share the prefix
+// up to the path update before their TOD (with the same max(climb CAS, descent
+// CAS), the cruise cap below the crossover).
 class RolloutCache {
 public:
     RolloutCache(const Problem& problem, const SimSettings& settings, double spacing = 15 * units::nm,

@@ -19,7 +19,8 @@ One page per source file in [`src/`](../../src). Headers are in `include/strange
 | [flight_plan](flight_plan.md) | typed legs and restrictions in published bases | airdata, geodesy |
 | [route](route.md) | route compiler: TF/RF, fly-by, fly-over, projection | flight_plan, geodesy |
 | [airac](airac.md) | AIRAC text import and route-request builder | flight_plan |
-| [guidance](guidance.md) | lateral/vertical guidance, speed targets, config sequences | dynamics, route |
+| [vnav](vnav.md) | VNAV path builder (backward, energy-exact), path queries, required gamma | dynamics, route |
+| [guidance](guidance.md) | lateral/vertical guidance, VNAV PATH law, speed targets, config sequences | dynamics, route, vnav |
 | [simulator](simulator.md) | event-driven rollout, margins, replay, UTC | guidance |
 | [optimizer](optimizer.md) | fixed-route schedule search with replay acceptance | simulator |
 | [scenario](scenario.md) | first-build scenario, JSON scenario loader | optimizer, airac |

@@ -672,6 +672,64 @@ public:
         return e;
     }
 
+    // Path mode: the TOD and the deceleration point come from the vertical path.
+    // For fixed Mach and sequence the descent CAS is the decision: a grid over
+    // its bounds, then golden section on the objective between the neighbours of
+    // the best sample. Every flown point is a candidate.
+    std::optional<Eval> solve_path(ProfileParams p) {
+        const DecisionBounds& B = S_.bounds;
+        std::optional<Eval> best;
+        auto eval_cas = [&](double cas) {
+            ProfileParams q = p;
+            q.descent_cas = cas;
+            Trajectory t = run(q);
+            if (!descent_ok(t)) {
+                note_closest(q, t);
+                return kInf;
+            }
+            const double J = t.objective;
+            if (t.feasible()) keep_feasible(Eval{q, t});
+            if (!best || J < best->traj.objective) best = Eval{q, std::move(t)};
+            return J;
+        };
+        if (!descent_required(P_, p)) {  // no descent: the descent schedule plays no part
+            eval_cas(p.descent_cas);
+            return best;
+        }
+        const std::vector<double> grid = linspace(B.descent_cas_min, B.descent_cas_max, std::max(1, B.descent_cas_grid));
+        std::vector<double> J(grid.size(), kInf);
+        for (std::size_t i = 0; i < grid.size() && !out_of_time(); ++i) J[i] = eval_cas(grid[i]);
+        const auto it = std::min_element(J.begin(), J.end());
+        if (it == J.end() || *it >= kInf) {
+            // No grid point works: the schedule's own descent speed as a last attempt.
+            if (!out_of_time()) eval_cas(p.descent_cas);
+            return best;
+        }
+        const auto i = static_cast<std::size_t>(it - J.begin());
+        double a = grid[i > 0 ? i - 1 : i], b = grid[i + 1 < grid.size() ? i + 1 : i];
+        if (b - a > 2.0 * B.descent_cas_tolerance) {
+            const double phi = 0.5 * (std::sqrt(5.0) - 1.0);
+            double x1 = b - phi * (b - a), x2 = a + phi * (b - a);
+            double f1 = eval_cas(x1), f2 = eval_cas(x2);
+            while (b - a > 2.0 * B.descent_cas_tolerance && !out_of_time()) {
+                if (f1 <= f2) {
+                    b = x2;
+                    x2 = x1;
+                    f2 = f1;
+                    x1 = b - phi * (b - a);
+                    f1 = eval_cas(x1);
+                } else {
+                    a = x1;
+                    x1 = x2;
+                    f1 = f2;
+                    x2 = a + phi * (b - a);
+                    f2 = eval_cas(x2);
+                }
+            }
+        }
+        return best;
+    }
+
     // The end lies in climb or cruise: no top of descent; a deceleration onset
     // only when the end needs a configuration (latest feasible, scanned from the end).
     std::optional<Eval> solve_without_descent(ProfileParams p) {
@@ -821,6 +879,18 @@ OptimizationResult optimize_once(const Problem& P, const ProfileParams& baseline
     OptimizationResult R;
     auto finish = [&]() -> OptimizationResult {
         R.wall_time = seconds_since(start);
+        if (R.best.descent_mode == DescentMode::Path) {
+            // Path mode: report the TOD and deceleration onset the path produced.
+            R.best.tod_station = kInf;
+            R.best.decel_station = kInf;
+            for (const EventRecord& e : R.trajectory.events) {
+                if (e.kind != "phase") continue;
+                if (e.detail.rfind("top of descent", 0) == 0 && R.best.tod_station >= 1e100) R.best.tod_station = e.station;
+                if (e.detail.rfind("deceleration onset", 0) == 0 && R.best.decel_station >= 1e100) {
+                    R.best.decel_station = e.station;
+                }
+            }
+        }
         return std::move(R);
     };
     auto remaining = [&] { return std::max(0.0, S.time_budget - seconds_since(start)); };
@@ -919,6 +989,9 @@ OptimizationResult optimize_once(const Problem& P, const ProfileParams& baseline
         add_candidate(R, *e, note);
         evals.push_back(std::move(*e));
     };
+    // Path mode searches the descent speed instead of the TOD / deceleration stations.
+    const bool path_mode = baseline.descent_mode == DescentMode::Path;
+    auto solve = [&](const ProfileParams& q) { return path_mode ? search.solve_path(q) : search.solve_descent(q); };
 
     // Phase A: Mach grid with an admissible seed sequence.
     const int seq0 = R.baseline_admissible ? baseline.config_sequence : allowed.front();
@@ -944,7 +1017,7 @@ OptimizationResult optimize_once(const Problem& P, const ProfileParams& baseline
         if (search.out_of_time()) break;
         std::ostringstream note;
         note << "M" << m << " seq " << seq0;
-        record(search.solve_descent(params_for(m, seq0)), note.str());
+        record(solve(params_for(m, seq0)), note.str());
     }
 
     auto best_feasible = [&]() -> const Eval* {
@@ -1015,8 +1088,57 @@ OptimizationResult optimize_once(const Problem& P, const ProfileParams& baseline
                 std::ostringstream note;
                 note << "RTA root M" << m_rta << " (" << legs[li].id << ")";
                 if (hit->traj.feasible()) record(std::move(hit), note.str() + ", stations held");
-                record(search.solve_descent(params_for(m_rta, fixed.config_sequence)), note.str());
+                record(solve(params_for(m_rta, fixed.config_sequence)), note.str());
             }
+        }
+    }
+
+    // Path mode: the descent speed is the other RTA lever. From the best schedule
+    // meeting everything but the RTAs, bracket one window's residual between the
+    // descent CAS bounds (same fixes in the same order) and bisect.
+    if (path_mode && !search.out_of_time()) {
+        const Eval* bf = best_feasible();
+        const Eval* base_e = nullptr;
+        for (const Eval& e : evals) {
+            if (descent_ok(e.traj) && (!base_e || e.traj.objective < base_e->traj.objective)) base_e = &e;
+        }
+        const auto& legs = P.route.plan().legs;
+        bool done = !base_e || (bf && rta_ok(bf->traj));
+        for (std::size_t li = 0; li < legs.size() && !done && !search.out_of_time(); ++li) {
+            if (!legs[li].rta) continue;
+            const int leg = static_cast<int>(li);
+            const TimeWindow& w = *legs[li].rta;
+            ProfileParams lo = base_e->params, hi = base_e->params;
+            lo.descent_cas = B.descent_cas_min;
+            hi.descent_cas = B.descent_cas_max;
+            const Trajectory t_lo = search.run(lo), t_hi = search.run(hi);
+            const auto rl = rta_residual(t_lo, leg, w), rh = rta_residual(t_hi, leg, w);
+            if (!rl || !rh || !(*rl * *rh < 0) || !same_crossing_sequence(t_lo, t_hi)) continue;
+            double c_lo = lo.descent_cas, c_hi = hi.descent_cas, r_lo = *rl;
+            std::optional<Eval> hit;
+            for (int it = 0; it < 14 && !search.out_of_time(); ++it) {
+                ProfileParams q = lo;
+                q.descent_cas = 0.5 * (c_lo + c_hi);
+                Trajectory t = search.run(q);
+                const auto r = rta_residual(t, leg, w);
+                if (!r || !same_crossing_sequence(t, t_lo)) break;
+                if (*r == 0.0) {
+                    hit = Eval{q, std::move(t)};
+                    break;
+                }
+                if ((*r > 0) == (r_lo > 0)) {
+                    c_lo = q.descent_cas;
+                    r_lo = *r;
+                } else {
+                    c_hi = q.descent_cas;
+                }
+            }
+            if (!hit) continue;
+            done = true;
+            std::ostringstream note;
+            note << "RTA root descent " << std::lround(hit->params.descent_cas / units::kt) << " kt (" << legs[li].id << ")";
+            if (hit->traj.feasible()) search.keep_feasible(*hit);
+            record(std::move(hit), note.str());
         }
     }
 
@@ -1029,7 +1151,7 @@ OptimizationResult optimize_once(const Problem& P, const ProfileParams& baseline
             if (m < B.mach_min - 1e-9 || m > B.mach_max + 1e-9 || search.out_of_time()) continue;
             std::ostringstream note;
             note << "refine M" << m;
-            record(search.solve_descent(params_for(m, seq)), note.str());
+            record(solve(params_for(m, seq)), note.str());
         }
     }
 
@@ -1041,7 +1163,7 @@ OptimizationResult optimize_once(const Problem& P, const ProfileParams& baseline
             if (q == seq0 || search.out_of_time()) continue;
             std::ostringstream note;
             note << "M" << m_best << " seq " << q;
-            record(search.solve_descent(params_for(m_best, q)), note.str());
+            record(solve(params_for(m_best, q)), note.str());
         }
     }
 

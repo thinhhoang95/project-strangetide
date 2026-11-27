@@ -40,12 +40,14 @@ TEST_CASE("Prefix cache reproduces uncached rollouts exactly", "[performance][si
     const Problem& P = sc.problem;
     const SimSettings S = sc.optimizer.rollout;
     RolloutCache cache(P, S, 10 * units::nm);
-    const double tod0 = sc.baseline.tod_station, dec0 = sc.baseline.decel_station;
+    ProfileParams base = sc.baseline;
+    base.descent_mode = DescentMode::Speed;  // varies the scheduled TOD / deceleration stations (path mode: test_vnav)
+    const double tod0 = base.tod_station, dec0 = base.decel_station;
     int n = 0;
     for (double mach : {0.76, 0.78}) {
         for (double dt : {0.0, -20.0, 8.0, -35.0}) {
             for (double dd : {0.0, 12.0, -6.0}) {
-                ProfileParams p = sc.baseline;
+                ProfileParams p = base;
                 p.cruise_mach = p.descent_mach = mach;
                 p.tod_station = tod0 + dt * units::nm;
                 p.decel_station = dec0 + dd * units::nm;
@@ -58,8 +60,8 @@ TEST_CASE("Prefix cache reproduces uncached rollouts exactly", "[performance][si
         }
     }
     // A repeat is served from the cache.
-    const Trajectory again = cache.simulate(sc.baseline);
-    require_identical(again, simulate(P, sc.baseline, S));
+    const Trajectory again = cache.simulate(base);
+    require_identical(again, simulate(P, base, S));
     const auto& st = cache.stats();
     CHECK(st.exact_hits >= 1);
     CHECK(st.prefix_hits > n / 2);
@@ -99,6 +101,7 @@ TEST_CASE("Prefix cache keeps climb constraints that depend on the TOD apart", "
     for (double tod : {s_mid + 30 * units::nm, s_mid - 10 * units::nm, s_mid + 45 * units::nm,
                        s_mid - 25 * units::nm, s_mid + 60 * units::nm}) {
         ProfileParams p = sc->baseline;
+        p.descent_mode = DescentMode::Speed;  // the scheduled TOD is the varied decision
         p.tod_station = tod;
         INFO("tod " << (tod - s_mid) / units::nm << " NM after MIDP");
         require_identical(cache.simulate(p), simulate(P, p, S));

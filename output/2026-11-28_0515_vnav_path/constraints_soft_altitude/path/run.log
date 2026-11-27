@@ -1,0 +1,148 @@
+﻿strangetide.exe : info [compile.predicted_speed] fix transitions sized from the predicted ground speed at each fix (at 
+compile)
+At C:\Users\hoang\stwt\vnav\output\2026-11-28_0515_vnav_path\run_batch.ps1:22 char:9
++         & $run.exe @cmd *> "$out\run.log"
++         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (info [compile.p...ix (at compile):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+info [profile.vnav] level start: cruise at the initial level 35000 ft; descent from the start (at profile)
+scenario: Constraints: FL150B only 25 NM after FL350 cruise, declared soft (UNABLE ALT)
+legs:
+  IF SYNA (LEG 0 SYNA)
+  TF XRAY (LEG 1 XRAY) alt AT OR BELOW FL150
+  TF SYNB (LEG 2 SYNB)
+  TF SYNG (LEG 3 SYNG)
+baseline: FL350 M0.780, VNAV PATH descent 280 kt, T/D 332.3 NM before gate, decel 30.0 NM before gate, config F1>F2>GEAR>F3>FULL
+status reached_gate, hard constraints satisfied, 1 soft miss(es)
+  ETA 2026-11-27T07:00:00.581Z (+3600.6 s), fuel 1794.4 kg, objective 100619.4
+  RK4 (event-aligned): 1807 steps, 7420 RHS evaluations, 9 event localizations, 20.9 ms wall
+  model SYN-TWIN-1@0.1.0, weather scenario-column-weather/1
+  VNAV PATH: 1 path build(s), T/D flown 332.3 NM before the end, decel 11.6 NM, max path deviation 45 ft
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+SYNA             0.0  2026-11-27T06:00:00.000Z     FL350    264.4   0.780    449.7     64000  0.00
+XRAY           218.6  2026-11-27T06:03:38.593Z     FL181    284.8   0.598    369.7     63979  0.00
+SYNB          1694.0  2026-11-27T06:28:13.978Z     FL149    280.0   0.554    347.2     63091  0.00
+SYNG          3600.6  2026-11-27T07:00:00.581Z      2996    137.5   0.226    148.1     62206  4.00
+VNAV path (start, built at 332.3 NM to go, mass 64000 kg), cruise FL350
+  markers: T/D 332.3 NM (22474 ft, 280 kt, at or behind the build point) SPD 43.6 NM (13055 ft, 279 kt, deceleration) SPD 32.6 NM (10877 ft, 245 kt, at 245 kt) DECEL 11.6 NM (6158 ft, 212 kt, approach deceleration) E/D 0.0 NM (3087 ft, 144 kt, end of descent)
+  segment        from NM    to NM   from ft    to ft    angle   geo ang      CAS kt
+  idle             332.3    307.4     22474    14950     2.85      2.85     280-280
+  level            307.4     49.9     14950    14950     0.00      0.00     280-280
+  idle              49.9     43.6     14950    13055     2.84      2.84     280-279
+  decel             43.6     32.6     13055    10877     1.87      1.87     279-245
+  idle              32.6     10.6     10877     6011     2.08      2.09     245-208
+  decel             10.6      0.6      6011     3087     2.75      2.76     208-144
+  level              0.6      0.0      3087     3087     0.00      0.00     144-144
+  pinned XRAY       307.4 NM to go: path 14950 ft (AT OR BELOW FL150)
+constraint                              margin  unit         t [s]  leg
+alt.LEG 1 XRAY                         -3095.0  ft           218.6  LEG 1 XRAY   <-- UNABLE (soft)
+envelope.vmo                             65.02  kt           215.8  LEG 1 XRAY
+envelope.mmo                            0.0400  Mach           0.0  LEG 1 XRAY
+envelope.min_speed                        6.71  kt          3586.0  LEG 3 SYNG
+envelope.lift                            0.618  g           3584.0  LEG 3 SYNG
+envelope.buffet                          0.374  g             19.3  LEG 1 XRAY
+envelope.bank                            12.61  deg         1693.2  LEG 3 SYNG
+envelope.bank_available                  13.17  deg         1693.2  LEG 3 SYNG
+envelope.load                            0.930  g           3584.0  LEG 3 SYNG
+envelope.ceiling                        4800.0  ft             0.0  LEG 1 XRAY
+route.corridor                           0.986  NM          1722.0  LEG 3 SYNG
+passage.LEG 0 SYNA                       1.000  NM             0.0  LEG 0 SYNA
+config.speedbrake_flap                   3.000  detent         2.0  LEG 1 XRAY
+passage.LEG 1 XRAY                       1.000  NM           218.6  LEG 1 XRAY
+vnav.path_deviation                      155.4  ft           337.2  LEG 2 SYNB
+passage.LEG 2 SYNB                       0.994  NM          1694.0  LEG 2 SYNB
+envelope.speed_limit                      7.42  kt          3120.0  LEG 3 SYNG
+envelope.vfe                              4.82  kt          3438.0  LEG 3 SYNG
+envelope.vlo_extend                      54.00  kt          3403.2  LEG 3 SYNG
+envelope.vle                             85.09  kt          3405.2  LEG 3 SYNG
+passage.LEG 3 SYNG                       1.000  NM          3600.6  LEG 3 SYNG
+gate.altitude                            295.9  ft          3600.6  LEG 3 SYNG
+gate.speed                                7.55  kt          3600.6  LEG 3 SYNG
+gate.flap                                0.000  detent      3600.6  LEG 3 SYNG
+gate.gear                                0.000  fraction    3600.6  LEG 3 SYNG
+gate.speedbrake                         -0.000  fraction    3600.6  LEG 3 SYNG
+fuel.reserve                            4855.6  kg          3600.6  LEG 3 SYNG
+mass.landing                            3944.4  kg          3600.6  LEG 3 SYNG
+  wrote output\2026-11-28_0515_vnav_path\constraints_soft_altitude\path\baseline.csv and .json
+outcome: verified_with_slack - verified candidate: fuel 1885.72 kg, replayed objective 52555.3 (verified baseline 100565); UNABLE: [UNABLE ALT XRAY: 2202 ft high (AT OR BELOW FL150)]
+rollouts 102, replays 14, wall 4.22 s; prefix cache: 0 resumed, 0 repeated, 100 from the start, 0 % of simulated time skipped
+baseline: feasible (replay-verified), objective 100619.4
+accepted: FL350 M0.800, VNAV PATH descent 306 kt, T/D 332.3 NM before gate, decel 11.6 NM before gate, config F1>F2>F3>GEAR>FULL
+  UNABLE ALT XRAY: 2202 ft high (AT OR BELOW FL150)
+soft-constraint penalty 50685.3 kg
+replay: accepted (accepted), max crossing-time error 0.032 s, fuel error 0.05 kg, replay wall 81.0 ms
+candidates:
+  M0.74 seq 0                feasible   J=72171.3
+  M0.77 seq 0                feasible   J=53460.0
+  M0.8 seq 0                 feasible   J=52576.7
+  refine M0.785              feasible   J=52576.7
+  M0.8 seq 1                 feasible   J=52571.0
+  M0.8 seq 2                 feasible   J=52584.4
+  M0.8 seq 3                 feasible   J=52605.3
+  verified by replay         feasible   J=52571.0
+  verified by replay         feasible   J=52571.0
+  verified by replay         feasible   J=52573.7
+  verified by replay         feasible   J=52574.5
+  verified by replay         feasible   J=52576.7
+  verified by replay         feasible   J=52576.7
+  verified by replay         feasible   J=52576.7
+  verified by replay         feasible   J=52576.7
+  verified by replay         feasible   J=52578.0
+  verified by replay         feasible   J=52584.4
+  verified by replay         feasible   J=52605.3
+  verified by replay         feasible   J=53460.0
+  verified by replay         feasible   J=72171.3
+info [optimizer.relaxed] no verified schedule meets every constraint (search_exhausted: search exhausted without a verified solution); soft constraints relaxed (at optimizer)
+status reached_gate, hard constraints satisfied, 1 soft miss(es)
+  ETA 2026-11-27T06:56:17.915Z (+3377.9 s), fuel 1885.7 kg, objective 52571.0
+  RK4 (event-aligned): 1695 steps, 6956 RHS evaluations, 9 event localizations, 68.0 ms wall
+  model SYN-TWIN-1@0.1.0, weather scenario-column-weather/1
+  VNAV PATH: 1 path build(s), T/D flown 332.3 NM before the end, decel 11.6 NM, max path deviation 48 ft
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+SYNA             0.0  2026-11-27T06:00:00.000Z     FL350    264.4   0.780    449.7     64000  0.00
+XRAY           216.6  2026-11-27T06:03:36.569Z     FL172    299.8   0.617    381.4     63979  0.00
+SYNB          1570.7  2026-11-27T06:26:10.671Z     FL149    306.4   0.605    378.9     63020  0.00
+SYNG          3377.9  2026-11-27T06:56:17.915Z      2996    137.4   0.226    148.0     62114  4.00
+VNAV path (start, built at 332.3 NM to go, mass 64000 kg), cruise FL350
+  markers: T/D 332.3 NM (23297 ft, 306 kt, at or behind the build point) SPD 52.3 NM (14950 ft, 297 kt, deceleration) SPD 33.6 NM (10894 ft, 245 kt, at 245 kt) DECEL 11.6 NM (5900 ft, 213 kt, approach deceleration) E/D 0.0 NM (3087 ft, 144 kt, end of descent)
+  segment        from NM    to NM   from ft    to ft    angle   geo ang      CAS kt
+  idle             332.3    307.4     23297    14950     3.16      3.16     306-306
+  level            307.4     52.3     14950    14950     0.00      0.00     306-297
+  decel             52.3     33.6     14950    10894     2.05      2.05     297-245
+  idle              33.6     10.6     10894     5741     2.11      2.11     245-208
+  decel             10.6      0.6      5741     3087     2.50      2.50     208-144
+  level              0.6      0.0      3087     3087     0.00      0.00     144-144
+  pinned XRAY       307.4 NM to go: path 14950 ft (AT OR BELOW FL150)
+constraint                              margin  unit         t [s]  leg
+alt.LEG 1 XRAY                         -2202.9  ft           216.6  LEG 1 XRAY   <-- UNABLE (soft)
+envelope.vmo                             41.84  kt           244.6  LEG 2 SYNB
+envelope.mmo                            0.0400  Mach           0.0  LEG 1 XRAY
+envelope.min_speed                        6.46  kt          3363.4  LEG 3 SYNG
+envelope.lift                            0.610  g           3361.4  LEG 3 SYNG
+envelope.buffet                          0.374  g             19.3  LEG 1 XRAY
+envelope.bank                             9.14  deg         1572.7  LEG 3 SYNG
+envelope.bank_available                   9.70  deg         1572.7  LEG 3 SYNG
+envelope.load                            0.930  g           3361.4  LEG 3 SYNG
+envelope.ceiling                        4800.0  ft             0.0  LEG 1 XRAY
+route.corridor                           0.989  NM          1559.5  LEG 3 SYNG
+passage.LEG 0 SYNA                       1.000  NM             0.0  LEG 0 SYNA
+config.speedbrake_flap                   3.000  detent         2.0  LEG 1 XRAY
+passage.LEG 1 XRAY                       1.000  NM           216.6  LEG 1 XRAY
+vnav.path_deviation                      152.1  ft           281.5  LEG 2 SYNB
+passage.LEG 2 SYNB                       0.994  NM          1570.7  LEG 2 SYNB
+envelope.speed_limit                      6.09  kt          2886.7  LEG 3 SYNG
+envelope.vfe                              4.96  kt          3222.4  LEG 3 SYNG
+envelope.vlo_extend                      69.00  kt          3220.4  LEG 3 SYNG
+envelope.vle                             99.96  kt          3222.4  LEG 3 SYNG
+passage.LEG 3 SYNG                       1.000  NM          3377.9  LEG 3 SYNG
+gate.altitude                            295.6  ft          3377.9  LEG 3 SYNG
+gate.speed                                7.42  kt          3377.9  LEG 3 SYNG
+gate.flap                                0.000  detent      3377.9  LEG 3 SYNG
+gate.gear                                0.000  fraction    3377.9  LEG 3 SYNG
+gate.speedbrake                         -0.000  fraction    3377.9  LEG 3 SYNG
+fuel.reserve                            4764.3  kg          3377.9  LEG 3 SYNG
+mass.landing                            4035.7  kg          3377.9  LEG 3 SYNG
+  wrote output\2026-11-28_0515_vnav_path\constraints_soft_altitude\path\optimized.csv and .json
+
+process wall 4.31 s, exit 4

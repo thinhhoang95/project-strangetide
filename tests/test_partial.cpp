@@ -67,6 +67,13 @@ const EventRecord* event(const Trajectory& t, const std::string& kind, const std
 
 double station_of(const Scenario& sc) { return sc.problem.route.nearest(sc.problem.initial.position).station; }
 
+// The scenario planned in a descent mode (fuel and turn sizing come from that mode's baseline).
+std::string in_mode(std::string json, DescentMode mode) {
+    json.insert(json.find("\"initial\""),
+                std::string(R"("profile": {"descent_mode": ")") + std::string(to_string(mode)) + "\"},\n  ");
+    return json;
+}
+
 }  // namespace
 
 TEST_CASE("Minimal initial state mid-route, already descending: auto TOD, planned mass and fuel", "[partial]") {
@@ -111,18 +118,31 @@ TEST_CASE("Partial descent is optimized and replay-verified", "[partial][optimiz
 }
 
 TEST_CASE("Cruise start: the top of descent is computed and flown", "[partial]") {
-    const Scenario sc = load(scenario(R"({"position": "SYNA", "altitude": "FL350", "speed": "M0.78"})"));
-    CHECK_THAT(sc.baseline.cruise_pressure_altitude / units::ft, WithinAbs(35000, 1.0));
-    const double s0 = station_of(sc);
-    CHECK(sc.baseline.tod_station > s0 + 20 * units::nm);
-    const Trajectory t = fly(sc);
-    INFO(t.status_detail);
-    REQUIRE(t.reached_gate());
-    CHECK(t.feasible());
-    const EventRecord* tod = event(t, "phase", "top of descent");
-    REQUIRE(tod);
-    CHECK(tod->t > 60.0);
-    CHECK_THAT(tod->station, WithinAbs(sc.baseline.tod_station, 50.0));
+    for (DescentMode mode : {DescentMode::Speed, DescentMode::Path}) {
+        const Scenario sc = load(in_mode(scenario(R"({"position": "SYNA", "altitude": "FL350", "speed": "M0.78"})"), mode));
+        CHECK(sc.baseline.descent_mode == mode);
+        CHECK_THAT(sc.baseline.cruise_pressure_altitude / units::ft, WithinAbs(35000, 1.0));
+        const double s0 = station_of(sc);
+        CHECK(sc.baseline.tod_station > s0 + 20 * units::nm);
+        const Trajectory t = fly(sc);
+        INFO(t.status_detail << " mode " << to_string(mode));
+        REQUIRE(t.reached_gate());
+        for (const auto* v : t.violations()) FAIL_CHECK("violated " << v->id << " " << v->margin << " " << v->unit);
+        const EventRecord* tod = event(t, "phase", "top of descent");
+        REQUIRE(tod);
+        CHECK(tod->t > 60.0);
+        if (mode == DescentMode::Speed) {
+            // Speed mode flies the planned TOD.
+            CHECK_THAT(tod->station, WithinAbs(sc.baseline.tod_station, 50.0));
+        } else {
+            // Path mode flies the TOD of its own vertical path (updated 20 NM before
+            // it), the pitch-over anticipated by a few seconds.
+            REQUIRE_FALSE(t.vertical_paths.empty());
+            const double path_tod = t.vertical_paths.back().tod_station;
+            CHECK(tod->station <= path_tod + 1.0);
+            CHECK(tod->station > path_tod - 1.5 * units::nm);
+        }
+    }
 }
 
 TEST_CASE("Short route with no cruise: the start is past the top of descent", "[partial]") {
@@ -134,15 +154,20 @@ TEST_CASE("Short route with no cruise: the start is past the top of descent", "[
     pos.precision(10);
     pos << R"({"position": ")" << start.lat_deg << ", " << start.lon_deg
         << R"(", "altitude": "FL150", "speed": "280 kt"})";
-    const Scenario sc = load(scenario(pos.str()));
-    CHECK(sc.baseline.tod_station <= station_of(sc) + 1.0);
-    const Trajectory t = fly(sc);
-    INFO(t.status_detail);
-    REQUIRE(t.reached_gate());
-    const EventRecord* tod = event(t, "phase", "top of descent");
-    REQUIRE(tod);
-    CHECK(tod->t == 0.0);
-    CHECK(t.margin("gate.altitude")->satisfied());
+    for (DescentMode mode : {DescentMode::Speed, DescentMode::Path}) {
+        const Scenario sc = load(in_mode(scenario(pos.str()), mode));
+        CHECK(sc.baseline.tod_station <= station_of(sc) + 1.0);
+        const Trajectory t = fly(sc);
+        INFO(t.status_detail << " mode " << to_string(mode));
+        REQUIRE(t.reached_gate());
+        const EventRecord* tod = event(t, "phase", "top of descent");
+        REQUIRE(tod);
+        // The 3:1 estimate (less 8 NM) puts the TOD behind the start; the path built
+        // from the start's own performance finds it a little ahead (within a minute).
+        if (mode == DescentMode::Speed) CHECK(tod->t == 0.0);
+        else CHECK(tod->t < 60.0);
+        CHECK(t.margin("gate.altitude")->satisfied());
+    }
 }
 
 TEST_CASE("Climb to an end fix: climb constraint, automatic cruise level, no descent", "[partial]") {

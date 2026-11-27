@@ -4,7 +4,11 @@
 //
 // Decision variables: cruise Mach (bounded), top-of-descent station,
 // deceleration-onset station and one configuration sequence from a small
-// admissible enumeration. A backward energy/distance estimate centres the
+// admissible enumeration. In path mode (the default, DescentMode::Path) the TOD
+// and deceleration onset are outputs of the FMS vertical path, and the descent
+// CAS (with the descent Mach tied to the cruise Mach) replaces them as the
+// decision; RTAs are met through speeds (cruise Mach, then descent CAS).
+// Speed mode: a backward energy/distance estimate centres the
 // descent window; the joint TOD x deceleration domain is sampled on a grid
 // first, and bisection is used only inside a bracket the samples established
 // (a feasible point next to an infeasible one), never on the whole window.
@@ -48,6 +52,13 @@ struct DecisionBounds {
     int decel_grid = 3;
     int refine_brackets = 2;           // distinct feasible grid brackets refined locally
     std::vector<int> sequences;        // admissible sequence indices (empty = all)
+    // Path mode (DescentMode::Path): the TOD and deceleration point are outputs of
+    // the vertical path; the descent CAS is searched instead (grid, then golden
+    // section on the objective), with the descent Mach tied to the cruise Mach.
+    double descent_cas_min = 250 * units::kt;
+    double descent_cas_max = 310 * units::kt;
+    int descent_cas_grid = 4;
+    double descent_cas_tolerance = 2 * units::kt;
 };
 
 struct OptimizerSettings {

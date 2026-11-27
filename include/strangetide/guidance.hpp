@@ -13,6 +13,9 @@
 //   Cruise        altitude hold on pressure altitude, speed on thrust
 //   Descent       idle thrust, speed on pitch, never climbing
 //   AltitudeHold  hold a constraint floor in its own datum, speed on thrust
+//   Path          VNAV PATH: pitch tracks the vertical path (path-angle feed-
+//                 forward plus deviation feedback); autothrust on speed, idle
+//                 with a speed band on idle and deceleration segments
 
 #include <span>
 #include <string>
@@ -23,11 +26,17 @@
 #include "strangetide/dynamics.hpp"
 #include "strangetide/flight_plan.hpp"
 #include "strangetide/route.hpp"
+#include "strangetide/vnav.hpp"
 
 namespace strangetide {
 
-enum class VerticalMode { Climb, Cruise, Descent, AltitudeHold };
+enum class VerticalMode { Climb, Cruise, Descent, AltitudeHold, Path };
 std::string_view to_string(VerticalMode mode);
+
+// Descent guidance: an FMS geometric path (VNAV PATH / managed DES, the
+// default), or idle thrust with speed on pitch from a scheduled TOD (Speed).
+enum class DescentMode { Path, Speed };
+std::string_view to_string(DescentMode mode);
 
 struct ConfigStep {
     enum class Kind { Flap, GearDown, SpeedbrakeExtend, SpeedbrakeRetract };
@@ -64,6 +73,14 @@ struct ProfileParams {
     // to meet the next "at or below" restriction (including the energy of any
     // required deceleration) exceeds the clean idle gradient ("DRAG REQUIRED").
     bool automatic_speedbrake = true;
+    // Path (default): the descent follows the FMS vertical path; its TOD and
+    // deceleration point come from the path, and tod_station / decel_station are
+    // not used. Speed: idle descent with speed on pitch from tod_station.
+    DescentMode descent_mode = DescentMode::Path;
+    // VNAV PATH: on idle and deceleration segments the speed floats up to this far
+    // either side of its target (inside the limits in force) before the speedbrake
+    // (too fast) or thrust (too slow) intervenes.
+    double path_speed_band = 10 * units::kt;
 };
 
 struct GuidanceGains {
@@ -78,6 +95,8 @@ struct GuidanceGains {
     double gamma_min = -7.0 * units::deg;
     double gamma_max = 12.0 * units::deg;
     double speed_constraint_decel = 0.2;   // m/s^2 used to plan decelerations to speed restrictions
+    double k_path = 1.0 / 15.0;            // 1/s: vertical path deviation -> vertical speed correction
+    double max_path_correction = 1500 * units::fpm;  // largest vertical speed correction toward the path
 };
 
 // A speed restriction ahead on the route, in its published basis.
@@ -112,6 +131,9 @@ struct GuidanceState {
         }
     };
     std::vector<SpeedCap> persistent_caps;
+    // Speedbrake out by drag management: on the VNAV path thrust stays at idle
+    // (above the speed band's floor) instead of fighting it.
+    bool drag_out = false;
 };
 
 struct GuidanceInputs {
@@ -122,6 +144,7 @@ struct GuidanceInputs {
     std::span<const SpeedConstraintAhead> speed_constraints;  // ahead of the aircraft
     double qnh = 101325.0;
     GuidanceGains gains;
+    const VerticalPath* path = nullptr;  // VNAV path in force (path mode), changed only by events
 };
 
 struct GuidanceOutput {
@@ -149,6 +172,25 @@ double min_operating_cas(const StageContext& ctx, const AircraftModel& ac);
 double min_clean_cas(const StageContext& ctx, const AircraftModel& ac);
 // The regulatory speed limit in force (CAS): max(limit IAS, Vmin clean + 10 kt).
 double effective_speed_limit_cas(const StageContext& ctx, const AircraftModel& ac, const ProfileParams& profile);
+
+// VNAV PATH speed band around `target` (CAS, m/s): how far the speed may float
+// above it (before the speedbrake) and below it (before thrust) on idle and
+// deceleration segments. Each side is ProfileParams::path_speed_band, cut so the
+// float stays inside the maxima in force (placards, the regulatory limit,
+// persisting caps, restrictions ahead as an unbuffered deceleration ramp) and
+// above the minima (configuration minimum, a minimum speed at the next fix).
+struct SpeedBand {
+    double low = 0;
+    double high = 0;
+    double ceiling = kInf;  // tightest maximum in force (CAS)
+};
+// VNAV PATH anticipation (s): a change of path angle is commanded this early -
+// half the flight-path lag plus half the time a 3 deg pitch change takes at the
+// commanded minimum load factor - so the transition (the TOD pitch-over too)
+// straddles the path break instead of trailing it.
+double path_anticipation_time(const StageContext& ctx, const AircraftModel& ac);
+SpeedBand path_speed_band(const StageContext& ctx, double station, const GuidanceState& gs, const GuidanceInputs& in,
+                          double target);
 
 void compute_guidance(const StageContext& ctx, const PathProjection& proj, const GuidanceState& gs,
                       const GuidanceInputs& in, GuidanceOutput& out);

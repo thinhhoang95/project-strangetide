@@ -12,3 +12,4 @@
   - IAS is the most restrictive persisting speed limit, else 250 kt (300 kt above 10,000 ft).
   - TAS is estimated at the restriction altitude, plus `terminal_wind_margin_kt`.
 - Marker-beacon `M` records are recognized and skipped.
+- Final-approach angle: `Procedure::vertical_angle_deg` is the FINAL header's field 10 (e.g. `3.0`, 0 when none). The builder puts it on the FINAL leg that ends at the runway threshold (`RW...`, the MAPt) as `PlanLeg::vertical_angle`, falling back to the runway's `glidepath_deg` (Airports.txt `R` record).

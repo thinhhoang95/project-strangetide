@@ -1,13 +1,13 @@
 // strangetide command-line driver.
 //
-//   strangetide demo [--out DIR]
+//   strangetide demo [--out DIR] [--descent-mode path|speed]
 //       The plan's first build target: baseline, optimize, then change only the
 //       headwind so the original schedule misses the gate, and re-optimize.
-//   strangetide fly SCENARIO.json [--optimize] [--out DIR]
+//   strangetide fly SCENARIO.json [--optimize] [--descent-mode path|speed] [--out DIR]
 //   strangetide route --airac DIR --route "FIX AWY FIX ..." [--arrival ICAO] [--star NAME]
 //                     [--star-transition T] [--runway RWY] [--approach NAME]
 //                     [--approach-transition T] [--gate FIX]
-//   strangetide bench [--runs N]
+//   strangetide bench [--runs N] [--descent-mode path|speed]
 //   strangetide aircraft-dump OUT.json [--model synthetic|b737-800-prior]
 //   strangetide grib FILE.grib2... [--point "LAT,LON" [--time ISO8601] [--vertical-wind]]
 //       Inventory of GRIB2 messages; with --point, the gridded weather's
@@ -21,6 +21,8 @@
 #include <iostream>
 #include <iterator>
 #include <map>
+#include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -74,12 +76,28 @@ void write_outputs(const std::string& dir, const std::string& stem, const Trajec
 
 void heading(const std::string& title) { std::cout << "\n=== " << title << " ===\n"; }
 
+// --descent-mode path|speed (default: the scenario's own, which defaults to path).
+bool apply_descent_mode(const Args& args, ProfileParams& p) {
+    if (!args.has("descent-mode")) return true;
+    const std::string m = args.get("descent-mode");
+    if (m == "path") {
+        p.descent_mode = DescentMode::Path;
+    } else if (m == "speed") {
+        p.descent_mode = DescentMode::Speed;
+    } else {
+        std::cerr << "error: --descent-mode is path or speed\n";
+        return false;
+    }
+    return true;
+}
+
 int cmd_demo(const Args& args) {
     const std::string out = args.get("out");
     const double headwind = 40.0;
 
     heading("1. Baseline schedule, 40 kt westerly at altitude");
     Scenario a = make_first_build_scenario(headwind);
+    if (!apply_descent_mode(args, a.baseline)) return 2;
     std::cout << "route: SYNA -TF-> SYNB (fly-by, RTA 1380-1440 s) -TF-> SYNG (gate 3000 ft QNH, 130-155 kt IAS, "
                  "FULL, gear down)\n";
     std::cout << "fly-by radius " << a.problem.route.transition_radius() / units::nm << " NM, route length "
@@ -88,7 +106,7 @@ int cmd_demo(const Args& args) {
     SimSettings fine = a.optimizer.rollout;
     fine.record_samples = true;
     const Trajectory base = simulate(a.problem, a.baseline, fine);
-    std::cout << trajectory_summary(base) << crossing_report(base) << margin_report(base);
+    std::cout << trajectory_summary(base) << crossing_report(base) << vertical_path_report(base) << margin_report(base);
     const ReplayReport base_replay = replay(a.problem, a.baseline, base);
     std::cout << "full replay (Dormand-Prince 5(4) + extremum search): " << base_replay.reason << ", "
               << base_replay.replay.wall_time * 1000.0 << " ms, max crossing-time error "
@@ -105,7 +123,8 @@ int cmd_demo(const Args& args) {
 
     heading("3. Same schedule, headwind removed (only the wind changes)");
     Scenario b = make_first_build_scenario(0.0);
-    const ProfileParams original = ra.outcome == OptimizationOutcome::VerifiedFeasible ? ra.best : a.baseline;
+    ProfileParams original = ra.outcome == OptimizationOutcome::VerifiedFeasible ? ra.best : a.baseline;
+    if (!apply_descent_mode(args, original)) return 2;
     std::cout << "schedule: " << describe_profile(original, b.problem) << "\n";
     const Trajectory missed = simulate(b.problem, original, fine);
     std::cout << trajectory_summary(missed) << crossing_report(missed) << "violations:\n"
@@ -125,11 +144,31 @@ int cmd_demo(const Args& args) {
 
 int cmd_fly(const Args& args) {
     if (args.positional.empty()) {
-        std::cerr << "usage: strangetide fly SCENARIO.json [--optimize] [--out DIR]\n";
+        std::cerr << "usage: strangetide fly SCENARIO.json [--optimize] [--descent-mode path|speed] [--out DIR]\n";
         return 2;
     }
     Diagnostics d;
-    auto sc = load_scenario_file(args.positional[0], d);
+    std::optional<Scenario> sc;
+    if (args.has("descent-mode")) {
+        // The mode goes into the scenario before it is planned (fuel and turn sizing
+        // come from a baseline rollout in that mode).
+        const std::string m = args.get("descent-mode");
+        if (m != "path" && m != "speed") {
+            std::cerr << "error: --descent-mode is path or speed\n";
+            return 2;
+        }
+        std::ifstream in(args.positional[0], std::ios::binary);
+        nlohmann::json j = nlohmann::json::parse(in, nullptr, false);
+        if (j.is_discarded() || !j.is_object()) {
+            std::cerr << "error: cannot read " << args.positional[0] << " as JSON\n";
+            return 1;
+        }
+        j["profile"]["descent_mode"] = m;
+        const std::string base = std::filesystem::path(args.positional[0]).parent_path().string();
+        sc = parse_scenario_json(j.dump(), base.empty() ? "." : base, d);
+    } else {
+        sc = load_scenario_file(args.positional[0], d);
+    }
     if (!d.empty()) std::cerr << d.to_string();
     if (!sc) return 1;
     std::cout << "scenario: " << sc->name << "\nlegs:\n";
@@ -143,7 +182,7 @@ int cmd_fly(const Args& args) {
     SimSettings s = sc->optimizer.rollout;
     s.record_samples = true;
     const Trajectory t = simulate(sc->problem, sc->baseline, s);
-    std::cout << trajectory_summary(t) << crossing_report(t) << margin_report(t);
+    std::cout << trajectory_summary(t) << crossing_report(t) << vertical_path_report(t) << margin_report(t);
     write_outputs(args.get("out"), "baseline", t, sc->baseline, sc->problem);
     if (args.has("optimize")) {
         const OptimizationResult r = optimize(sc->problem, sc->baseline, sc->optimizer);
@@ -152,7 +191,7 @@ int cmd_fly(const Args& args) {
                               r.outcome == OptimizationOutcome::VerifiedWithSlack;
         if (verified) {
             std::cout << trajectory_summary(r.trajectory) << crossing_report(r.trajectory)
-                      << margin_report(r.trajectory);
+                      << vertical_path_report(r.trajectory) << margin_report(r.trajectory);
             write_outputs(args.get("out"), "optimized", r.trajectory, r.best, sc->problem);
         }
         return r.outcome == OptimizationOutcome::VerifiedFeasible ? 0 : verified ? 4 : 3;
@@ -207,6 +246,7 @@ int cmd_route(const Args& args) {
 int cmd_bench(const Args& args) {
     const int runs = std::max(1, std::stoi(args.get("runs", "20")));
     Scenario sc = make_first_build_scenario(40.0);
+    if (!apply_descent_mode(args, sc.baseline)) return 2;
     const Problem& P = sc.problem;
     Diagnostics d;
     const auto x0 = make_initial_state(P, d);
@@ -329,11 +369,11 @@ int cmd_grib(const Args& args) {
 void usage() {
     std::cout << "strangetide - 4D airliner trajectory prediction and fixed-route optimization\n"
                  "commands:\n"
-                 "  demo [--out DIR]                       first build target (baseline, optimize, wind change)\n"
-                 "  fly SCENARIO.json [--optimize] [--out DIR]\n"
+                 "  demo [--out DIR] [--descent-mode M]    first build target (baseline, optimize, wind change)\n"
+                 "  fly SCENARIO.json [--optimize] [--descent-mode path|speed] [--out DIR]\n"
                  "  route --airac DIR --route \"...\" [--arrival ICAO --star S --runway R --approach A\n"
                  "        --approach-transition T --gate FIX]\n"
-                 "  bench [--runs N]                       single-prediction latency\n"
+                 "  bench [--runs N] [--descent-mode M]    single-prediction latency\n"
                  "  aircraft-dump OUT.json                 write the synthetic aircraft package\n"
                  "  grib FILE.grib2... [--point \"LAT,LON\" [--time T] [--vertical-wind]]\n"
                  "                                         GRIB2 inventory and a gridded-weather profile\n";

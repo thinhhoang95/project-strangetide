@@ -1,0 +1,87 @@
+﻿strangetide.exe : info [initial.default_mass] zero-fuel mass not given: OEW + 60 % of the maximum payload = 54540 kg 
+(at initial.zero_fuel_mass)
+At C:\Users\hoang\stwt\vnav\output\2026-11-28_0515_vnav_path\run_batch.ps1:22 char:9
++         & $run.exe @cmd *> "$out\run.log"
++         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (info [initial.d...zero_fuel_mass):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+info [compile.predicted_speed] fix transitions sized from the predicted ground speed at each fix (at compile)
+info [profile.vnav] cruise level FL350; no descent before the end (at profile)
+info [initial.planned_fuel] fuel not given: planned 3236 kg (burn to the end + 5 %, final reserve, gate-to-landing 
+burn) (at initial.fuel)
+scenario: Partial: between two arbitrary points, climbing at FL120 into an automatic cruise level
+legs:
+  IF P1 (LEG 0 P1)
+  TF P2 (LEG 1 P2)
+baseline: FL350 M0.780, VNAV PATH descent 280 kt, config F1>F2>GEAR>F3>FULL
+status reached_gate, all constraints satisfied
+  ETA 2026-11-27T06:44:26.882Z (+2666.9 s), fuel 1795.9 kg, objective 1795.9
+  RK4 (event-aligned): 667 steps, 2688 RHS evaluations, 2 event localizations, 5.3 ms wall
+  model SYN-TWIN-1@0.1.0, weather scenario-column-weather/1
+  VNAV PATH: 1 path build(s)
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+P1               0.0  2026-11-27T06:00:00.000Z     FL120    280.0   0.525    332.0     57776  0.00
+P2            2666.9  2026-11-27T06:44:26.882Z     FL350    264.4   0.780    449.6     55980  0.00
+VNAV path (start, built at 326.4 NM to go, mass 57776 kg), cruise FL350
+  markers:
+  segment        from NM    to NM   from ft    to ft    angle   geo ang      CAS kt
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             60.92  kt           524.0  LEG 1 P2
+envelope.mmo                            0.0392  Mach         568.0  LEG 1 P2
+envelope.min_speed                       77.96  kt           763.8  LEG 1 P2
+envelope.lift                            2.242  g            767.8  LEG 1 P2
+envelope.buffet                          0.655  g            771.8  LEG 1 P2
+envelope.bank                            33.00  deg         2663.8  LEG 1 P2
+envelope.bank_available                  33.56  deg         2663.8  LEG 1 P2
+envelope.load                            1.425  g              4.0  LEG 1 P2
+envelope.ceiling                        4800.0  ft          1039.8  LEG 1 P2
+route.corridor                           1.000  NM           747.8  LEG 1 P2
+passage.LEG 0 P1                         1.000  NM             0.0  LEG 0 P1
+envelope.buffet_reserve                  0.354  g            755.8  LEG 1 P2
+passage.LEG 1 P2                         1.000  NM          2666.9  LEG 1 P2
+fuel.reserve                              89.8  kg          2666.9  LEG 1 P2
+  wrote output\2026-11-28_0515_vnav_path\partial_two_points\path\baseline.csv and .json
+outcome: verified_feasible - verified candidate: fuel 1758.81 kg, replayed objective 1758.81 (verified baseline 1795.87)
+rollouts 8, replays 2, wall 0.12 s; prefix cache: 0 resumed, 0 repeated, 7 from the start, 0 % of simulated time skipped
+baseline: feasible (replay-verified), objective 1795.9
+accepted: FL350 M0.740, VNAV PATH descent 280 kt, config F1>F2>GEAR>F3>FULL
+replay: accepted (accepted), max crossing-time error 0.000 s, fuel error 0.00 kg, replay wall 34.9 ms
+candidates:
+  M0.74 seq 0                feasible   J=1758.8
+  M0.77 seq 0                feasible   J=1785.7
+  M0.8 seq 0                 feasible   J=1816.2
+  refine M0.755              feasible   J=1771.6
+  M0.74 seq 1                feasible   J=1758.8
+  M0.74 seq 2                feasible   J=1758.8
+  M0.74 seq 3                feasible   J=1758.8
+  verified by replay         feasible   J=1758.8
+status reached_gate, all constraints satisfied
+  ETA 2026-11-27T06:46:26.973Z (+2787.0 s), fuel 1758.8 kg, objective 1758.8
+  RK4 (event-aligned): 698 steps, 2816 RHS evaluations, 2 event localizations, 5.6 ms wall
+  model SYN-TWIN-1@0.1.0, weather scenario-column-weather/1
+  VNAV PATH: 1 path build(s)
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+P1               0.0  2026-11-27T06:00:00.000Z     FL120    280.0   0.525    332.0     57776  0.00
+P2            2787.0  2026-11-27T06:46:26.973Z     FL350    249.6   0.740    426.6     56017  0.00
+VNAV path (start, built at 326.4 NM to go, mass 57776 kg), cruise FL350
+  markers:
+  segment        from NM    to NM   from ft    to ft    angle   geo ang      CAS kt
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             61.20  kt           400.0  LEG 1 P2
+envelope.mmo                            0.0790  Mach         440.0  LEG 1 P2
+envelope.min_speed                       63.00  kt           708.2  LEG 1 P2
+envelope.lift                            1.915  g            712.2  LEG 1 P2
+envelope.buffet                          0.641  g            712.2  LEG 1 P2
+envelope.bank                            33.00  deg         2784.2  LEG 1 P2
+envelope.bank_available                  33.56  deg         2784.2  LEG 1 P2
+envelope.load                            1.425  g              4.0  LEG 1 P2
+envelope.ceiling                        4800.0  ft           980.2  LEG 1 P2
+route.corridor                           1.000  NM           688.2  LEG 1 P2
+passage.LEG 0 P1                         1.000  NM             0.0  LEG 0 P1
+envelope.buffet_reserve                  0.340  g            700.2  LEG 1 P2
+passage.LEG 1 P2                         1.000  NM          2787.0  LEG 1 P2
+fuel.reserve                             126.9  kg          2787.0  LEG 1 P2
+  wrote output\2026-11-28_0515_vnav_path\partial_two_points\path\optimized.csv and .json
+
+process wall 0.19 s, exit 0

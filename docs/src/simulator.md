@@ -15,6 +15,15 @@
   - descent, if the start is past the TOD (logged "top of descent (at or before the start)");
   - climb, if below the cruise level;
   - otherwise cruise.
+- VNAV PATH (path mode, `ProfileParams::descent_mode`, the default):
+  - The [vertical path](vnav.md) is built at the start, again 20 NM before its TOD (`PathUpdate`: actual mass, time and weather), and at a hold exit in descent (from the present altitude at most). Every build is kept in `Trajectory::vertical_paths` and logged (`path` event); the TOD and deceleration onset are the path's (`tod_station` / `decel_station` of the profile are not used).
+  - The TOD fires `path_anticipation_time` early, so the pitch-over straddles it.
+  - Engaging the descent (TOD, a start past it, a hold exit, a passed floor): within 200 ft of the path, `Path`; above it, `Descent` (idle, speed on pitch); below it, `AltitudeHold` at the present altitude.
+  - `PathCapture`: from above when the deviation closes to the capture band (closure rate / `k_path`, 50 ft to 375 ft); from below when the path comes down to within that band.
+  - `PathDeviation`: beyond 500 ft (e.g. after the overspeed protection) the path hands over to the same engage logic.
+  - Drag management on the path: speedbrake when the CAS exceeds target + max(band high, 2 kt), retracted at target - half the band low; above the path, when rejoining by the next pinned restriction (or within 30 NM) needs 1.10x the clean idle gradient (off at 0.95x). Mode changes between `Descent` and `Path` keep it.
+  - `vnav.path_deviation` (ft): 200 ft less |deviation| while the path is tracked, once a capture has converged to 50 ft. Informational (`MarginRecord::informational`): reported, never a violation, not a worst margin. Rationale: the restrictions are the hard constraints, checked at their fixes in their datums; deviation between fixes is guidance quality, as in an FMS.
+  - `TrajectorySample::path_altitude`: the path under each sample.
 - Climb constraints: before the TOD, the most restrictive "at or below" window ahead caps the climb (`ClimbCapture` levels there). The climb resumes once its fix is passed; "at or below" windows after the TOD are descent constraints.
 - Holds (`enter_hold`, at the hold fix or for a start inside the pattern, `initial.in_hold`):
   - HM/HF and timed holds are flown level at the entry altitude. A TOD inside the hold waits for the exit.
@@ -63,6 +72,7 @@
   - requires each soft constraint's shortfall to agree (1 s, 50 ft, 2 kt) when the candidate carries slack;
   - reports `resolution` and a `verification_note` (a sampled check, not an interval bound).
 - `RolloutCache(problem, settings)`: prefix reuse for the optimizer's search.
+  - Path mode: a family is every schedule field except the TOD/deceleration stations and the descent CAS/Mach, plus max(climb CAS, descent CAS) (the cruise cap below the crossover) and the climb constraints before its path's TOD. A fresh engine is started first (it builds the start path); a snapshot strictly before its decision station (`Engine::decision_station`: the path update 20 NM before the TOD, or 5 NM before the TOD once updated, and the deceleration onset) is resumed with that path, its update flag, its trajectory record and its start event. Exact repeats compare the descent CAS and Mach.
   - Rollouts that differ only in `tod_station` / `decel_station` (with the same set of climb constraints before the TOD) fly the identical trajectory up to their first decision station.
   - The cache snapshots the whole engine at committed steps along that prefix (every 15 NM) and resumes a new rollout from the latest snapshot strictly before its decision station. Exact repeats return the stored result.
   - Results equal uncached rollouts exactly (`tests/test_performance.cpp`); `stats()` reports the reuse.

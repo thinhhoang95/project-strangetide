@@ -28,6 +28,7 @@ DecelSetup decel_setup(ConfigSequence sequence) {
     p.initial.fuel = 6000;
     p.gate = GateSpec{};
     p.config_sequences = {std::move(sequence)};
+    s.profile.descent_mode = DescentMode::Speed;  // the fixture schedules the deceleration onset explicitly
     s.profile.tod_station = -1e9;
     s.profile.decel_station = -1e9;
     s.profile.descent_cas = 180 * units::kt;

@@ -197,6 +197,7 @@ bool merge_restrictions(PlanLeg& into, const PlanLeg& from, Diagnostics& diags) 
     into.corridor_half_width = std::min(into.corridor_half_width, from.corridor_half_width);
     into.clears_speed_limits = into.clears_speed_limits || from.clears_speed_limits;
     into.speed_persists = into.speed_persists || from.speed_persists;
+    if (!into.vertical_angle) into.vertical_angle = from.vertical_angle;
     return ok;
 }
 

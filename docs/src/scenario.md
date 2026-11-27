@@ -11,7 +11,7 @@
     - `geoid_undulation` applies to both models;
     - `STRANGETIDE_AIRAC_DIR` (environment) overrides a scenario's `airac` path, so several checkouts can share one licensed cycle.
   - route:
-    - inline `legs` with `fix`, `position`, `type`, `fly_over`, `corridor`, `altitude`, `speed`, `rta`, `hold`;
+    - inline `legs` with `fix`, `position`, `type`, `fly_over`, `corridor`, `altitude`, `speed`, `rta`, `hold`, `vertical_angle` (final-approach angle, 0.5 to 10 deg, e.g. `"3 deg"`);
     - or an AIRAC request (`allow_airway_reversal` optional);
     - root `holds: [{fix, ...}]` and `rta: [{fix, earliest|latest|time}]` attach by fix identifier.
   - holds:
@@ -25,7 +25,7 @@
     - `flap`: `auto_flap_detent` when absent or `"auto"`;
     - `altitude_datum`: inferred from the transition altitude;
     - `vertical_speed` and `heading` are optional.
-  - profile: anything absent comes from `plan_vertical_profile` (optimizer).
+  - profile: anything absent comes from `plan_vertical_profile` (optimizer). `descent_mode`: `"path"` (default) or `"speed"`; in path mode `tod_distance_to_gate` / `decel_distance_to_gate` are not used (info `profile.path_mode`).
   - constraints:
     - `rta` on a leg or by fix: `"at 06:30Z"`, `"at 06:30Z ±15 s"`, `"at or after ..."`, `"between ... and ..."`, or `{at [, tolerance]}`, `{at_or_after}`, `{at_or_before}`, `{earliest, latest}`;
     - `rta_tolerance` (default 30 s) and `altitude_tolerance` (default 100 ft) for AT forms;
