@@ -62,6 +62,7 @@ add_library(strangetide_core
     src/scenario.cpp
     src/friendly.cpp
     src/report.cpp
+    src/platform.cpp
 )
 target_include_directories(strangetide_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(strangetide_core

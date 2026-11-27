@@ -38,6 +38,7 @@
 #include "strangetide/airac.hpp"
 #include "strangetide/friendly.hpp"
 #include "strangetide/gridded_weather.hpp"
+#include "strangetide/platform.hpp"
 #include "strangetide/report.hpp"
 #include "strangetide/scenario.hpp"
 
@@ -540,6 +541,9 @@ int main(int argc, char** argv) {
         usage();
         return 0;
     }
+    // A long solve in a window-less process would otherwise be throttled by
+    // Windows (EcoQoS) after a few seconds.
+    request_full_cpu_performance();
     const std::string cmd = argv[1];
     const Args args = parse_args(argc, argv);
     try {

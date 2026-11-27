@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <string_view>
 #include <map>
 #include <memory>
 #include <limits>
@@ -348,13 +349,22 @@ struct FullEval {
     StageOutputs so;
 };
 
+// One sampled margin. The strings are views: literals, ids owned by the engine
+// (shared by its snapshot copies), or a temporary that outlives the
+// record_margin call it is passed to. No allocation per step.
 struct MarginSample {
-    std::string id;
-    std::string kind;
-    std::string unit;
+    std::string_view id;
+    std::string_view kind;
+    std::string_view unit;
     double value = 0;
     double tolerance = 0;
     int leg_index = -1;
+};
+
+// Heterogeneous (string_view) lookup in the margin index.
+struct StringViewHash {
+    using is_transparent = void;
+    std::size_t operator()(std::string_view s) const noexcept { return std::hash<std::string_view>{}(s); }
 };
 
 enum class EventKind { Crossing, Tod, Decel, ClimbCapture, DescentCapture, ConfigGate, DragRequired, DragReleased, Fuel, Guard,
@@ -374,7 +384,23 @@ struct EventDef {
 const char* kGuardNames[] = {"VMO", "MMO", "VFE", "VLE", "VLO_extend", "VLO_retract", "min_speed"};
 constexpr int kGuardCount = 7;
 
-double tolerance_for(const std::string& unit) {
+// The active events of a step, without heap allocation (at most kMaxEvents:
+// crossing, TOD, deceleration, captures, configuration gate, drag, fuel, the
+// guards and the path events).
+constexpr std::size_t kMaxEvents = 32;
+struct EventList {
+    std::array<EventDef, kMaxEvents> v{};
+    std::size_t n = 0;
+    void push_back(const EventDef& e) {
+        if (n < kMaxEvents) v[n++] = e;
+    }
+    [[nodiscard]] const EventDef* begin() const { return v.data(); }
+    [[nodiscard]] const EventDef* end() const { return v.data() + n; }
+    [[nodiscard]] std::size_t size() const { return n; }
+    const EventDef& operator[](std::size_t i) const { return v[i]; }
+};
+
+double tolerance_for(std::string_view unit) {
     if (unit == "kt") return 0.05;
     if (unit == "Mach") return 1e-4;
     if (unit == "g") return 1e-3;
@@ -405,6 +431,12 @@ public:
             seq_ = &P_.config_sequences[static_cast<std::size_t>(prof_.config_sequence)];
         }
         const auto& legs = route_.plan().legs;
+        {
+            auto ids = std::make_shared<std::vector<std::string>>();
+            ids->reserve(legs.size());
+            for (const PlanLeg& l : legs) ids->push_back("procedure.speed_persistence." + l.id);
+            persistence_ids_ = std::move(ids);
+        }
         gate_leg_ = P_.gate.leg_index >= 0 ? P_.gate.leg_index : static_cast<int>(legs.size()) - 1;
         const RouteCrossing* gc = route_.crossing_for_leg(gate_leg_);
         gate_station_ = gc ? gc->station : route_.length();
@@ -530,7 +562,8 @@ private:
     double gate_station_ = 0;
     Discrete d_;
     Trajectory tr_;
-    std::unordered_map<std::string, std::size_t> margin_index_;
+    std::unordered_map<std::string, std::size_t, StringViewHash, std::equal_to<>> margin_index_;
+    std::shared_ptr<const std::vector<std::string>> persistence_ids_;  // "procedure.speed_persistence.<leg id>"
     std::unordered_map<std::string, std::string> alert_text_;  // margin id -> FMS alert with the shortfall
     double last_sample_t_ = -kInf;
     double progress_t_ = 0, progress_s_ = -kInf;
@@ -800,28 +833,36 @@ private:
     // A margin's unit (and with it its tolerance) is fixed when first recorded; a
     // constraint that changes unit (a CAS/Mach bound across the crossover) is
     // kept as a separate record "<id> [<unit>]", never mixed into the first.
-    std::string margin_key(const MarginSample& s) const {
-        const auto it = margin_index_.find(s.id);
-        if (it == margin_index_.end() || tr_.margins[it->second].unit == s.unit) return s.id;
-        return s.id + " [" + s.unit + "]";
+    static std::string unit_key(const MarginSample& s) {
+        return std::string(s.id) + " [" + std::string(s.unit) + "]";
     }
 
-    void record_margin(const MarginSample& s_in, double t) {
-        MarginSample s = s_in;
-        s.id = margin_key(s_in);
-        auto it = margin_index_.find(s.id);
-        if (it == margin_index_.end()) {
+    // Index of the record a sample goes to (npos: none yet). Allocates only for
+    // a constraint whose unit changed.
+    std::size_t margin_slot(const MarginSample& s) const {
+        const auto it = margin_index_.find(s.id);
+        if (it == margin_index_.end()) return std::string::npos;
+        if (tr_.margins[it->second].unit == s.unit) return it->second;
+        const auto it2 = margin_index_.find(unit_key(s));
+        return it2 == margin_index_.end() ? std::string::npos : it2->second;
+    }
+
+    void record_margin(const MarginSample& s, double t) {
+        std::size_t slot = margin_slot(s);
+        if (slot == std::string::npos) {
+            const bool other_unit = margin_index_.find(s.id) != margin_index_.end();
             MarginRecord r;
-            r.id = s.id;
-            r.kind = s.kind;
-            r.unit = s.unit;
+            r.id = other_unit ? unit_key(s) : std::string(s.id);
+            r.kind = std::string(s.kind);
+            r.unit = std::string(s.unit);
             r.tolerance = s.tolerance;
-            r.soft = is_soft(s.id);
-            r.informational = s.id.rfind("vnav.", 0) == 0;
-            it = margin_index_.emplace(s.id, tr_.margins.size()).first;
+            r.soft = is_soft(r.id);
+            r.informational = r.id.rfind("vnav.", 0) == 0;
+            slot = tr_.margins.size();
+            margin_index_.emplace(r.id, slot);
             tr_.margins.push_back(std::move(r));
         }
-        MarginRecord& r = tr_.margins[it->second];
+        MarginRecord& r = tr_.margins[slot];
         if (!r.evaluated || s.value < r.margin) {
             r.margin = s.value;
             r.t = t;
@@ -834,7 +875,7 @@ private:
         }
     }
 
-    void add(std::vector<MarginSample>& out, const char* id, const char* kind, const char* unit, double v,
+    void add(std::vector<MarginSample>& out, std::string_view id, std::string_view kind, std::string_view unit, double v,
              int leg) const {
         out.push_back({id, kind, unit, v, tolerance_for(unit), leg});
     }
@@ -894,8 +935,11 @@ private:
             const SpeedBound b = cap.at(air.p);  // CAS below the crossover, Mach above
             const bool mach = b.basis == airdata::SpeedBasis::Mach;
             const double v = airdata::speed_in_basis(air, b.basis);
-            out.push_back({"procedure.speed_persistence." + leg_id(cap.leg_index), "speed", mach ? "Mach" : "kt",
-                           (b.value - v) / (mach ? 1.0 : kKt), tolerance_for(mach ? "Mach" : "kt"), cap.leg_index});
+            const std::size_t li = static_cast<std::size_t>(cap.leg_index);
+            static const std::string kNoLeg = "procedure.speed_persistence.";
+            const std::string& pid = cap.leg_index >= 0 && li < persistence_ids_->size() ? (*persistence_ids_)[li] : kNoLeg;
+            out.push_back({pid, "speed", mach ? "Mach" : "kt", (b.value - v) / (mach ? 1.0 : kKt),
+                           tolerance_for(mach ? "Mach" : "kt"), cap.leg_index});
         }
         add(out, "route.corridor", "route", "NM",
             (seg.corridor_half_width - std::abs(f.pt.proj.cross_track)) / units::nm, leg);
@@ -1518,8 +1562,8 @@ private:
     }
 
     // --- events ---
-    std::vector<EventDef> active_events() const {
-        std::vector<EventDef> ev;
+    EventList active_events() const {
+        EventList ev;
         if (d_.next_crossing < route_.crossings().size()) ev.push_back({EventKind::Crossing, static_cast<int>(d_.next_crossing)});
         if (!d_.g.descent_started && tod_station() < 1e100) ev.push_back({EventKind::Tod, 0});
         if (!d_.g.decel_started && decel_station() < 1e100) ev.push_back({EventKind::Decel, 0});
@@ -2058,7 +2102,7 @@ private:
         }
         continuous_margins(full(b), ms[kParts]);
         ts[kParts] = b.t;
-        auto find = [](const std::vector<MarginSample>& v, const std::string& id) -> const MarginSample* {
+        auto find = [](const std::vector<MarginSample>& v, std::string_view id) -> const MarginSample* {
             for (const auto& s : v) {
                 if (s.id == id) return &s;
             }
@@ -2096,8 +2140,8 @@ private:
             const double offset = 0.5 * d * (ya - yc) / curv;  // from the middle sample
             if (std::abs(offset) >= d) continue;
             const double predicted = yb - 0.25 * (ya - yc) * offset / d;
-            const auto it = margin_index_.find(margin_key(s0));
-            const double running = it == margin_index_.end() ? kInf : tr_.margins[it->second].margin;
+            const std::size_t slot = margin_slot(s0);
+            const double running = slot == std::string::npos ? kInf : tr_.margins[slot].margin;
             if (predicted < yb - 0.1 * s0.tolerance && predicted < running + s0.tolerance) {
                 const FullEval fx = at(h * kmin / kParts + offset);
                 std::vector<MarginSample> mx;
@@ -2325,16 +2369,18 @@ void Engine::loop(Point& cur, const CommitHook* hook) {
         evaluate(nxt);
 
         // State events.
-        const std::vector<EventDef> events = active_events();
-        std::vector<double> v0(events.size());
+        const EventList events = active_events();
+        std::array<double, kMaxEvents> v0{};
         for (std::size_t i = 0; i < events.size(); ++i) v0[i] = event_value(events[i], cur);
-        std::vector<std::size_t> crossed;
+        std::array<std::size_t, kMaxEvents> crossed{};
+        std::size_t n_crossed = 0;
         for (std::size_t i = 0; i < events.size(); ++i) {
-            if (v0[i] < 0 && event_value(events[i], nxt) >= 0) crossed.push_back(i);
+            if (v0[i] < 0 && event_value(events[i], nxt) >= 0) crossed[n_crossed++] = i;
         }
-        if (!crossed.empty()) {
+        if (n_crossed > 0) {
             Point best = nxt;
-            for (std::size_t i : crossed) {
+            for (std::size_t q = 0; q < n_crossed; ++q) {
+                const std::size_t i = crossed[q];
                 const Point p = localize(events[i], cur, v0[i], nxt, event_value(events[i], nxt));
                 if (p.t < best.t) best = p;
             }
@@ -2354,11 +2400,12 @@ void Engine::loop(Point& cur, const CommitHook* hook) {
     d_.station_rate = cur.ctx.air.ground_speed;
 
         // Events that happened at this time.
-        std::vector<std::pair<int, EventDef>> fired;
+        std::array<std::pair<int, EventDef>, kMaxEvents> fired{};
+        std::size_t n_fired = 0;
         for (std::size_t i = 0; i < events.size(); ++i) {
-            if (v0[i] < 0 && event_value(events[i], cur) >= 0) fired.push_back({event_priority(events[i].kind), events[i]});
+            if (v0[i] < 0 && event_value(events[i], cur) >= 0) fired[n_fired++] = {event_priority(events[i].kind), events[i]};
         }
-        const bool any_event = scheduled || !fired.empty();
+        const bool any_event = scheduled || n_fired > 0;
         // Commit the pre-event side of the boundary: margins under the discrete
         // state that governed the step (e.g. VLO while the gear was still moving).
         if (any_event) record_continuous(full(cur));
@@ -2368,8 +2415,10 @@ void Engine::loop(Point& cur, const CommitHook* hook) {
         }
         // Fire in priority order; each is re-validated against the state left by
         // the ones before it (eligibility and sign), then the stage is refreshed.
-        std::stable_sort(fired.begin(), fired.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-        for (const auto& fe : fired) {
+        std::stable_sort(fired.begin(), fired.begin() + static_cast<std::ptrdiff_t>(n_fired),
+                         [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (std::size_t q = 0; q < n_fired; ++q) {
+            const auto& fe = fired[q];
             if (d_.terminated) break;
             if (!is_active(fe.second) || event_value(fe.second, cur) < 0) continue;
             fire(fe.second, cur);
