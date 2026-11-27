@@ -1,6 +1,7 @@
 #include "strangetide/scenario.hpp"
 
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -11,6 +12,23 @@
 #include "strangetide/quantity.hpp"
 
 namespace strangetide {
+
+namespace {
+// Value of an environment variable ("" when unset).
+std::string environment_value(const char* name) {
+#ifdef _WIN32
+    char* buf = nullptr;
+    std::size_t len = 0;
+    if (_dupenv_s(&buf, &len, name) != 0 || buf == nullptr) return {};
+    std::string v(buf);
+    std::free(buf);
+    return v;
+#else
+    const char* v = std::getenv(name);
+    return v ? std::string(v) : std::string();
+#endif
+}
+}  // namespace
 
 std::vector<ConfigSequence> default_config_sequences(const AircraftModel& ac) {
     using K = ConfigStep::Kind;
@@ -713,7 +731,11 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         req.allow_airway_reversal = r.value("allow_airway_reversal", false);
         req.qnh = p.qnh;
         req.transition_altitude_ft = rd.dc.transition_altitude / units::ft;
-        const auto db = airac::Database::load(resolve(r["airac"].get<std::string>()), d);
+        // STRANGETIDE_AIRAC_DIR (environment) overrides the scenario's path: one
+        // licensed cycle shared by several checkouts.
+        const std::string airac_env = environment_value("STRANGETIDE_AIRAC_DIR");
+        const std::string airac_dir = !airac_env.empty() ? airac_env : resolve(r["airac"].get<std::string>());
+        const auto db = airac::Database::load(airac_dir, d);
         if (!db) return std::nullopt;
         auto built = airac::build_flight_plan(*db, req, d);
         if (!built) return std::nullopt;
