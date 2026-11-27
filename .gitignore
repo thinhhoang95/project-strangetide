@@ -1,0 +1,11 @@
+build/
+out/
+.cache/
+compile_commands.json
+.vs/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+*.exe
+*.o
+*.obj

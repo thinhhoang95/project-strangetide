@@ -1,0 +1,3 @@
+add_executable(strangetide_tests test_greeter.cpp)
+target_link_libraries(strangetide_tests PRIVATE strangetide_core strangetide_warnings)
+add_test(NAME strangetide_tests COMMAND strangetide_tests)
