@@ -757,6 +757,15 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
             leg.fly_over = lj.value("fly_over", false);
             leg.source = "user";
             if (auto c = rd.distance(lj, "corridor", ctx)) leg.corridor_half_width = *c;
+            // Final-approach vertical path angle flown down to this fix ("3 deg", 3.0, -3.0).
+            if (auto va = rd.angle_deg(lj, "vertical_angle", ctx)) {
+                if (std::abs(*va) > 0.5 && std::abs(*va) < 10.0) {
+                    leg.vertical_angle = std::abs(*va) * units::deg;
+                } else {
+                    d.error("schema.vertical_angle", "vertical_angle must be between 0.5 and 10 degrees",
+                            ctx + ".vertical_angle");
+                }
+            }
             rd.restrictions(lj, leg, ctx);
             plan.legs.push_back(leg);
             if (lj.contains("hold")) {
@@ -1001,6 +1010,22 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         tod_dist = rd.distance(pr, "tod_distance_to_gate", "profile");
         decel_dist = rd.distance(pr, "decel_distance_to_gate", "profile");
         base.config_sequence = pr.value("config_sequence", 0);
+        if (pr.contains("descent_mode")) {
+            const std::string mode = pr["descent_mode"].is_string() ? pr["descent_mode"].get<std::string>() : "";
+            if (mode == "path") {
+                base.descent_mode = DescentMode::Path;
+            } else if (mode == "speed") {
+                base.descent_mode = DescentMode::Speed;
+            } else {
+                d.error("schema.descent_mode", "descent_mode is \"path\" or \"speed\"", "profile.descent_mode");
+            }
+        }
+        if (base.descent_mode == DescentMode::Path && (tod_dist || decel_dist)) {
+            d.info("profile.path_mode",
+                   "tod_distance_to_gate / decel_distance_to_gate apply to the speed descent mode; the VNAV path "
+                   "computes its own top of descent and deceleration point",
+                   "profile");
+        }
     } else {
         base.descent_mach = base.cruise_mach;
         base.climb_mach = base.cruise_mach;

@@ -32,6 +32,12 @@ Field 16 of TF/CF is a fix role: 1 = IF/IAF, 2 = FAF, 3 = MAPt. Some airports
 append a trailing RNP value (`0.1`). Other path terminators keep their type and
 fix (where they have one). The route compiler then reports them as unsupported.
 
+A `FINAL` header is `FINAL,name,runway,type,?,frequency,navaid,course,?,?,angle`:
+field 10 is the vertical path (or glidepath) angle in degrees, e.g. `3.0`, and
+0 when none (inferred: 2.5-5.5 on ILS, LOC, RNAV and VOR finals of a sample of
+4000 airports, 3.0 most often). The builder puts it on the leg ending at the
+runway threshold, else the runway's `R` record glidepath.
+
 ## Restriction codes (inferred)
 
 | Code | Meaning | Evidence |

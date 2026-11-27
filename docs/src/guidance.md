@@ -5,9 +5,14 @@
 - Vertical modes:
   - Climb: max climb thrust, energy law.
   - Cruise and AltitudeHold: hold the altitude in its own datum, autothrust on speed.
-  - Descent: idle, speed on pitch, never climbs.
+  - Descent: idle, speed on pitch, never climbs (speed mode; in path mode, above the path while capturing it).
+  - Path (VNAV PATH, the default `DescentMode::Path`): pitch tracks the [vertical path](vnav.md).
+    - Feed-forward: the path gradient as a geometric vertical speed at the along-track ground speed, `dz/dt = (dH/ds) ds/dt / (dH/dz)`, converted to air-relative gamma through the vertical wind; the gradient is read `path_anticipation_time` ahead (half the flight-path lag plus half a 3 deg pitch change at the commanded minimum load factor), so a break, the TOD pitch-over included, is straddled rather than trailed.
+    - Deviation feedback `k_path` (1/15 s), at most `max_path_correction` (1500 fpm).
+    - Autothrust: on idle and deceleration segments, geometric segments steeper than idle, and whenever drag management has the speedbrake out, idle unless the speed falls below the band's floor (any deceleration above it is accepted); elsewhere (geometric needing thrust, level, final) it holds the target.
+    - Overspeed protection: above `target + band + 5 kt` (never past the tightest limit) the speed is held on pitch and the aircraft leaves the path upward.
   - Climb and descent share energy using the thrust the engines will reach within the flight-path lag (first-order spool anticipation), so a spool-up is not absorbed as speed first.
-- `speed_target_cas` combines:
+- `speed_target_cas` combines (path mode on the path: the path's planned CAS is the descent schedule term, the 10,000 ft limit applies 1000 ft above instead of 3000 ft, and after the deceleration onset the planned ramp replaces the configuration-step targets; each step still waits for its permission):
   - Mach/CAS schedules; the climb schedule also applies while levelled at a climb constraint;
   - configuration-step targets below placards;
   - the segment's procedure limit (holding speed);
@@ -20,5 +25,7 @@
   - cruise below the crossover capped by max(climb CAS, descent CAS);
   - a minimum speed at the next restriction (within 20 NM), aimed 1 kt inside, capped by the maxima in force without tracking buffers.
 - `to_cas` converts each basis, ground speed through the current wind triangle.
-- `ProfileParams` options: `persist_procedure_speed_limits`, `automatic_speedbrake` (descent drag management, implemented in the simulator).
-- `ProfileParams` holds the decision variables: cruise Mach, TOD and deceleration stations (`kInf` = none), and the configuration sequence.
+- `ProfileParams` options: `persist_procedure_speed_limits`, `automatic_speedbrake` (descent drag management, implemented in the simulator), `descent_mode` (`Path` default, `Speed`), `path_speed_band` (10 kt).
+- `path_speed_band`: how far the speed may float above (speedbrake) and below (thrust) its target on the path, cut to stay inside the maxima in force (VMO/MMO, deployed VFE/VLE, hold limit, persisting caps, the regulatory limit, restrictions ahead as an unbuffered ramp) and above the configuration minimum and a minimum speed at the next fix; `ceiling` is that tightest maximum.
+- `GuidanceState::drag_out`: drag management has the speedbrake out (no thrust against it on the path).
+- `ProfileParams` holds the decision variables: cruise Mach, TOD and deceleration stations (`kInf` = none; speed mode only), the descent CAS/Mach (the path depends on them), and the configuration sequence.

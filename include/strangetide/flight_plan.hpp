@@ -157,6 +157,10 @@ struct PlanLeg {
     bool clears_speed_limits = false;  // persisting speed limits end at this fix ("until cleared")
     bool speed_persists = false;       // this leg's maximum speed persists even outside a procedure
     std::string source;                   // "airway W1", "STAR BAOM1S", "user", ...
+    // Published vertical path angle (rad, positive = descending, e.g. 3 deg) of a
+    // final-approach leg: the VNAV path descends at this angle along the leg down
+    // to its fix (ARINC 424 VPA, or the runway glidepath).
+    std::optional<double> vertical_angle;
 };
 
 struct FlightPlan {

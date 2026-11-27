@@ -14,9 +14,12 @@ std::string_view to_string(VerticalMode mode) {
         case VerticalMode::Cruise: return "CRUISE";
         case VerticalMode::Descent: return "DESCENT";
         case VerticalMode::AltitudeHold: return "ALT_HOLD";
+        case VerticalMode::Path: return "PATH";
     }
     return "?";
 }
+
+std::string_view to_string(DescentMode mode) { return mode == DescentMode::Path ? "path" : "speed"; }
 
 std::string describe(const ConfigSequence& sequence, const AircraftModel& ac) {
     std::string s;
@@ -113,11 +116,18 @@ double speed_target_cas(const StageContext& ctx, double station, const GuidanceS
                                      std::max(prof.climb_cas, prof.descent_cas));
     } else {
         target = std::min(prof.descent_cas, airdata::cas_from_mach(prof.descent_mach, p));
+        // On the VNAV path its planned speed is the schedule: the descent schedule with
+        // the path's deceleration segments (and the deceleration from a faster cruise
+        // speed planned into the TOD).
+        if (gs.mode == VerticalMode::Path && in.path && in.path->valid()) target = in.path->cas_at(station);
     }
 
     if (gs.decel_started && in.sequence) {
         const ConfigSequence& seq = *in.sequence;
         std::size_t k = gs.next_config_step;
+        // On the VNAV path the planned deceleration (the path's speed) is the target;
+        // each step still waits for its permission speed.
+        if (gs.mode == VerticalMode::Path && in.path && in.path->valid()) k = seq.size();
         for (; k < seq.size(); ++k) {
             const ConfigStep& step = seq[k];
             if (step.kind == ConfigStep::Kind::Flap) {
@@ -185,7 +195,8 @@ double speed_target_cas(const StageContext& ctx, double station, const GuidanceS
         // Descending: decelerate before reaching the limit altitude. Climbing or
         // level: hold the limit until above it.
         const double h_qnh = atmosphere::baro_altitude(p, in.qnh);
-        const double band = gs.descent_started ? 3000.0 * units::ft : 0.0;
+        // On the VNAV path the deceleration is a path segment ending 1000 ft above the limit altitude.
+        const double band = gs.descent_started ? (gs.mode == VerticalMode::Path ? 1000.0 : 3000.0) * units::ft : 0.0;
         if (h_qnh < prof.speed_limit_altitude + band) {
             // max(250 kt, Vmin clean + 10 kt); the target stays 5 kt inside it and
             // never below the configuration's minimum speed floor.
@@ -223,6 +234,60 @@ double speed_target_cas(const StageContext& ctx, double station, const GuidanceS
         break;
     }
     return target;
+}
+
+double path_anticipation_time(const StageContext& ctx, const AircraftModel& ac) {
+    const double gamma_rate = std::max(0.05, 1.0 - ac.n_cmd_min) * ctx.g / std::max(ctx.V, 30.0);
+    return 0.5 * ac.tau_gamma + 0.5 * (3.0 * units::deg) / gamma_rate;
+}
+
+SpeedBand path_speed_band(const StageContext& ctx, double station, const GuidanceState& gs, const GuidanceInputs& in,
+                          double target) {
+    const AircraftModel& ac = *in.aircraft;
+    const ProfileParams& prof = *in.profile;
+    const double p = ctx.air.p;
+    const double kt = units::kt;
+    // Tightest maximum in force, without the target's tracking buffers.
+    double cap = std::min(to_cas(ctx, ac, ac.vmo.value, ac.vmo.basis) - 1.0 * kt,
+                          airdata::cas_from_mach(ac.mmo.value - 0.005, p));
+    if (ctx.flap > 1e-9) {
+        const SpeedPlacard& vfe = ac.vfe_for_position(ctx.flap);
+        if (vfe.active()) cap = std::min(cap, to_cas(ctx, ac, vfe.value, vfe.basis) - 1.0 * kt);
+    }
+    if (ctx.gear > 1e-9 && ac.vle.active()) cap = std::min(cap, to_cas(ctx, ac, ac.vle.value, ac.vle.basis) - 1.0 * kt);
+    if (in.route) {
+        const RouteSegment& seg = in.route->segments()[static_cast<std::size_t>(in.route->segment_at(station))];
+        if (seg.speed_limit_ias < 1e100) cap = std::min(cap, to_cas(ctx, ac, seg.speed_limit_ias, airdata::SpeedBasis::IAS) - 1.0 * kt);
+    }
+    for (const GuidanceState::SpeedCap& c : gs.persistent_caps) {
+        const SpeedBound b = c.at(p);
+        cap = std::min(cap, to_cas(ctx, ac, b.value, b.basis) - 1.0 * kt);
+    }
+    if (prof.speed_limit_ias > 0 && atmosphere::baro_altitude(p, in.qnh) < prof.speed_limit_altitude) {
+        cap = std::min(cap, effective_speed_limit_cas(ctx, ac, prof) - 1.0 * kt);
+    }
+    // Restrictions ahead: their bound plus the deceleration still possible to it.
+    const double gspeed = std::max(ctx.air.ground_speed, 30.0);
+    const double cas_rate = in.gains.speed_constraint_decel * ctx.air.cas / std::max(ctx.V, 30.0);
+    double floor = min_operating_cas(ctx, ac) + 3.0 * kt;
+    for (const SpeedConstraintAhead& c : in.speed_constraints) {
+        if (c.station < station - 1.0) continue;
+        if (const auto up = c.window.upper_at(p)) {
+            const double dist = std::max(0.0, c.station - station);
+            cap = std::min(cap, to_cas(ctx, ac, up->value, up->basis) - 0.5 * kt + cas_rate * dist / gspeed);
+        }
+    }
+    for (const SpeedConstraintAhead& c : in.speed_constraints) {
+        if (c.station < station - 1.0) continue;
+        if (c.station - station > 20 * units::nm) break;
+        if (const auto lo = c.window.lower_at(p)) floor = std::max(floor, to_cas(ctx, ac, lo->value, lo->basis) + 0.5 * kt);
+        break;
+    }
+    SpeedBand b;
+    b.ceiling = cap;
+    b.high = std::clamp(cap - target, 0.0, prof.path_speed_band);
+    b.low = std::clamp(target - floor, 0.0, prof.path_speed_band);
+    return b;
 }
 
 void compute_guidance(const StageContext& ctx, const PathProjection& proj, const GuidanceState& gs,
@@ -270,6 +335,55 @@ void compute_guidance(const StageContext& ctx, const PathProjection& proj, const
             gamma_target = std::asin(std::clamp((hdot_geo - ctx.wx.wind[2]) / ctx.V, -0.25, 0.25));
             thrust_cmd = drag + ctx.mass * ctx.g * std::sin(gamma_target) +
                          ctx.mass * (dv_des + ctx.a_wind_v - ctx.frame_v);
+            break;
+        }
+        case VerticalMode::Path: {
+            const VerticalPath* vp = in.path;
+            if (!vp || !vp->valid()) {  // no path: idle with speed on pitch
+                thrust_cmd = ctx.thrust_idle;
+                gamma_target =
+                    std::clamp(energy_gamma(anticipated(thrust_cmd, ac.engines.spool_tau_down)), g.gamma_min, 0.0);
+                break;
+            }
+            // Pitch: the path's angle as a geometric vertical speed at the along-track
+            // ground speed (feed-forward), plus deviation feedback, converted to the
+            // air-relative flight-path angle through the vertical wind.
+            const double s = proj.station;
+            const double dh_dz = datum_rate_factor(ctx, AltitudeDatum::PressureAltitude);
+            const double dev = ctx.air.pressure_altitude - vp->altitude_at(s);
+            const double vg_along = std::max(30.0, ctx.air.ground_speed * std::cos(ctx.track - proj.azimuth));
+            const double corr = std::clamp(g.k_path * dev, -g.max_path_correction, g.max_path_correction);
+            // A change of path angle is anticipated by the flight-path response, so
+            // it is not first absorbed as deviation.
+            const double ahead = s + vg_along * path_anticipation_time(ctx, ac);
+            const double hdot = (vp->gradient_at(ahead) * vg_along - corr) / dh_dz;
+            gamma_target = std::asin(std::clamp((hdot - ctx.wx.wind[2]) / ctx.V, -0.25, 0.25));
+            const double sg = std::sin(gamma_target);
+            auto hold = [&](double dv) {
+                return drag + ctx.mass * ctx.g * sg + ctx.mass * (dv + ctx.a_wind_v - ctx.frame_v);
+            };
+            const SpeedBand band = path_speed_band(ctx, s, gs, in, out.target_cas);
+            if (vp->idle_at(s) || gs.drag_out) {
+                // Idle segments, geometric ones steeper than idle, and never against
+                // the speedbrake: the speed floats; thrust only below the band.
+                // Any deceleration is accepted above the floor (no thrust against drag).
+                const double v_floor = airdata::tas_from_cas(out.target_cas - band.low, ctx.air.p, ctx.air.T);
+                const double dv_floor = std::min(g.k_speed * (v_floor - ctx.V), g.max_accel);
+                thrust_cmd = std::max(ctx.thrust_idle, hold(dv_floor));
+            } else {
+                thrust_cmd = hold(dv_des);  // geometric (thrust needed), level, final: autothrust on speed
+            }
+            // Overspeed protection: above the band (and never past a limit) the speed
+            // is held on pitch, so the aircraft leaves the path upward instead.
+            const double v_prot_cas = std::min(out.target_cas + band.high + 5.0 * units::kt,
+                                               std::max(band.ceiling, out.target_cas + 2.0 * units::kt));
+            const double v_prot = airdata::tas_from_cas(v_prot_cas, ctx.air.p, ctx.air.T);
+            const double dv_prot = std::clamp(g.k_speed * (v_prot - ctx.V), -g.max_decel, g.max_accel);
+            const double t_eff = std::clamp(thrust_cmd, ctx.thrust_idle, ctx.thrust_max);
+            const double t_ant = anticipated(t_eff, t_eff > ctx.thrust ? ac.engines.spool_tau_up : ac.engines.spool_tau_down);
+            const double s_prot = ((t_ant - drag) / ctx.mass - ctx.a_wind_v + ctx.frame_v - dv_prot) / ctx.g;
+            gamma_target = std::max(gamma_target, std::asin(std::clamp(s_prot, -1.0, 1.0)));
+            gamma_target = std::clamp(gamma_target, g.gamma_min, g.gamma_max);
             break;
         }
     }

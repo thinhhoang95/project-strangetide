@@ -37,9 +37,17 @@ std::string describe_profile(const ProfileParams& p, const Problem& problem) {
     auto before_gate = [&](double station) {
         return station >= 1e100 ? std::string("none") : fixed((s_gate - station) / units::nm, 1) + " NM before gate";
     };
-    os << "FL" << std::lround(p.cruise_pressure_altitude / units::ft / 100.0) << " M" << fixed(p.cruise_mach, 3)
-       << ", descent " << fixed(p.descent_cas / units::kt, 0) << " kt, TOD " << before_gate(p.tod_station) << ", decel "
-       << before_gate(p.decel_station) << ", config ";
+    os << "FL" << std::lround(p.cruise_pressure_altitude / units::ft / 100.0) << " M" << fixed(p.cruise_mach, 3);
+    if (p.descent_mode == DescentMode::Path) {
+        // The TOD and deceleration onset are outputs of the path (set on an optimizer result).
+        os << ", VNAV PATH descent " << fixed(p.descent_cas / units::kt, 0) << " kt";
+        if (p.tod_station < 1e100) os << ", T/D " << before_gate(p.tod_station);
+        if (p.decel_station < 1e100) os << ", decel " << before_gate(p.decel_station);
+        os << ", config ";
+    } else {
+        os << ", descent " << fixed(p.descent_cas / units::kt, 0) << " kt, TOD " << before_gate(p.tod_station)
+           << ", decel " << before_gate(p.decel_station) << ", config ";
+    }
     if (p.config_sequence >= 0 && p.config_sequence < static_cast<int>(problem.config_sequences.size())) {
         os << describe(problem.config_sequences[static_cast<std::size_t>(p.config_sequence)], problem.aircraft);
     } else {
@@ -61,6 +69,53 @@ std::string trajectory_summary(const Trajectory& t) {
        << t.steps << " steps, " << t.rhs_evaluations << " RHS evaluations, " << t.event_localizations
        << " event localizations, " << fixed(t.wall_time * 1000.0, 1) << " ms wall\n  model " << t.model_version
        << ", weather " << t.weather_version << "\n";
+    if (!t.vertical_paths.empty()) {
+        double tod = kInf, decel = kInf;
+        for (const auto& e : t.events) {
+            if (e.kind == "phase" && e.detail.rfind("top of descent", 0) == 0 && tod >= 1e100) tod = e.station;
+            if (e.kind == "phase" && e.detail.rfind("deceleration onset", 0) == 0 && decel >= 1e100) decel = e.station;
+        }
+        const double end = t.vertical_paths.back().end_station;
+        os << "  VNAV PATH: " << t.vertical_paths.size() << " path build(s)";
+        if (tod < 1e100) os << ", T/D flown " << fixed((end - tod) / units::nm, 1) << " NM before the end";
+        if (decel < 1e100) os << ", decel " << fixed((end - decel) / units::nm, 1) << " NM";
+        if (const MarginRecord* m = t.margin("vnav.path_deviation")) {
+            os << ", max path deviation " << fixed(kPathDeviationReference / units::ft - m->margin, 0) << " ft";
+        }
+        os << "\n";
+    }
+    return os.str();
+}
+
+std::string vertical_path_report(const Trajectory& t) {
+    std::ostringstream os;
+    if (t.vertical_paths.empty()) return os.str();
+    const VerticalPath& vp = t.vertical_paths.back();
+    const double end = vp.end_station;
+    auto to_end = [&](double s) { return fixed((end - s) / units::nm, 1); };
+    os << "VNAV path (" << vp.reason << ", built at " << to_end(vp.built_station) << " NM to go, mass "
+       << fixed(vp.built_mass, 0) << " kg), cruise FL" << std::lround(vp.cruise_altitude / units::ft / 100.0) << "\n";
+    os << "  markers:";
+    for (const auto& m : vp.markers) {
+        os << " " << m.kind << " " << to_end(m.station) << " NM (" << std::lround(m.altitude / units::ft) << " ft, "
+           << std::lround(m.cas / units::kt) << " kt" << (m.detail.empty() ? "" : ", " + m.detail) << ")";
+    }
+    os << "\n  " << std::left << std::setw(12) << "segment" << std::right << std::setw(10) << "from NM" << std::setw(9)
+       << "to NM" << std::setw(10) << "from ft" << std::setw(9) << "to ft" << std::setw(9) << "angle" << std::setw(10)
+       << "geo ang" << std::setw(12) << "CAS kt" << "\n";
+    for (const auto& sg : vp.segments) {
+        os << "  " << std::left << std::setw(12) << to_string(sg.kind) << std::right << std::setw(10) << to_end(sg.s_start)
+           << std::setw(9) << to_end(sg.s_end) << std::setw(10) << std::lround(sg.h_start / units::ft) << std::setw(9)
+           << std::lround(sg.h_end / units::ft) << std::setw(9) << fixed(sg.angle / units::deg, 2) << std::setw(10)
+           << fixed(sg.geometric_angle / units::deg, 2) << std::setw(12)
+           << (fixed(sg.cas_start / units::kt, 0) + "-" + fixed(sg.cas_end / units::kt, 0)) << "\n";
+    }
+    for (const auto& c : vp.constraints) {
+        os << "  " << (c.pinned ? "pinned " : "       ") << std::left << std::setw(10) << c.fix << std::right << " "
+           << to_end(c.station) << " NM to go: path " << std::lround(c.path_altitude / units::ft) << " ft ("
+           << c.published << ")\n";
+    }
+    for (const auto& n : vp.notes) os << "  note: " << n << "\n";
     return os.str();
 }
 
@@ -142,7 +197,7 @@ bool write_samples_csv(const Trajectory& t, const std::string& path) {
     if (!out) return false;
     out << "t_s,utc,lat_deg,lon_deg,h_ell_m,h_msl_m,pressure_alt_ft,qnh_alt_ft,tas_kt,cas_kt,ias_kt,mach,gs_kt,"
            "track_deg,heading_deg,gamma_deg,bank_deg,mass_kg,fuel_used_kg,thrust_N,fuel_flow_kgps,flap,speedbrake,"
-           "gear,load_factor,station_nm,cross_track_m,mode\n";
+           "gear,load_factor,station_nm,cross_track_m,mode,path_alt_ft\n";
     out.setf(std::ios::fixed);
     for (const auto& s : t.samples) {
         out << std::setprecision(3) << s.t << ',' << format_utc(t.epoch_unix + s.t) << ',' << std::setprecision(7)
@@ -153,7 +208,9 @@ bool write_samples_csv(const Trajectory& t, const std::string& path) {
             << std::setprecision(3) << s.gamma_deg << ',' << s.bank_deg << ',' << std::setprecision(1) << s.mass << ','
             << s.fuel_used << ',' << s.thrust << ',' << std::setprecision(4) << s.fuel_flow << ','
             << std::setprecision(3) << s.flap << ',' << s.speedbrake << ',' << s.gear << ',' << s.load_factor << ','
-            << s.station / units::nm << ',' << std::setprecision(1) << s.cross_track << ',' << to_string(s.mode) << '\n';
+            << s.station / units::nm << ',' << std::setprecision(1) << s.cross_track << ',' << to_string(s.mode) << ',';
+        if (!std::isnan(s.path_altitude)) out << s.path_altitude / units::ft;
+        out << '\n';
     }
     return true;
 }
@@ -214,6 +271,7 @@ std::string trajectory_json(const Trajectory& t, const ProfileParams& profile, c
                            {"leg_id", m.leg_id},
                            {"tolerance", m.tolerance},
                            {"soft", m.soft},
+                           {"informational", m.informational},
                            {"slack", m.slack()},
                            {"satisfied", m.satisfied()}});
     }
@@ -223,6 +281,55 @@ std::string trajectory_json(const Trajectory& t, const ProfileParams& profile, c
         events.push_back({{"t_s", e.t}, {"station_nm", e.station / units::nm}, {"kind", e.kind}, {"detail", e.detail}});
     }
     j["events"] = events;
+    if (!t.vertical_paths.empty()) {
+        // The path flown to the end (the last one built), and how many were built.
+        const VerticalPath& vp = t.vertical_paths.back();
+        const double end = vp.end_station;
+        auto nm_to_go = [&](double s) { return s < 1e100 ? json((end - s) / units::nm) : json(nullptr); };
+        json segs = json::array();
+        for (const auto& sg : vp.segments) {
+            segs.push_back({{"kind", std::string(to_string(sg.kind))},
+                            {"from_nm_to_go", nm_to_go(sg.s_start)},
+                            {"to_nm_to_go", nm_to_go(sg.s_end)},
+                            {"from_pressure_altitude_ft", sg.h_start / units::ft},
+                            {"to_pressure_altitude_ft", sg.h_end / units::ft},
+                            {"angle_deg", sg.angle / units::deg},
+                            {"geometric_angle_deg", sg.geometric_angle / units::deg},
+                            {"cas_from_kt", sg.cas_start / units::kt},
+                            {"cas_to_kt", sg.cas_end / units::kt}});
+        }
+        json cons = json::array();
+        for (const auto& c : vp.constraints) {
+            cons.push_back({{"fix", c.fix},
+                            {"nm_to_go", nm_to_go(c.station)},
+                            {"path_pressure_altitude_ft", c.path_altitude / units::ft},
+                            {"pinned", c.pinned},
+                            {"published", c.published}});
+        }
+        json marks = json::array();
+        for (const auto& m : vp.markers) {
+            marks.push_back({{"kind", m.kind},
+                             {"nm_to_go", nm_to_go(m.station)},
+                             {"pressure_altitude_ft", m.altitude / units::ft},
+                             {"cas_kt", m.cas / units::kt},
+                             {"detail", m.detail}});
+        }
+        json pts = json::array();
+        for (const auto& p : vp.points) {
+            pts.push_back({p.station / units::nm, p.altitude / units::ft, p.cas / units::kt, std::string(to_string(p.kind))});
+        }
+        j["vertical_path"] = {{"reason", vp.reason},
+                              {"builds", t.vertical_paths.size()},
+                              {"built_nm_to_go", nm_to_go(vp.built_station)},
+                              {"cruise_pressure_altitude_ft", vp.cruise_altitude / units::ft},
+                              {"tod_nm_to_go", nm_to_go(vp.tod_station)},
+                              {"decel_nm_to_go", nm_to_go(vp.decel_station)},
+                              {"segments", segs},
+                              {"constraints", cons},
+                              {"markers", marks},
+                              {"notes", vp.notes},
+                              {"points_station_nm_alt_ft_cas_kt_kind", pts}};
+    }
     json diags = json::array();
     for (const auto& d : t.diagnostics.items()) {
         diags.push_back({{"code", d.code}, {"message", d.message}, {"source", d.source_id}});

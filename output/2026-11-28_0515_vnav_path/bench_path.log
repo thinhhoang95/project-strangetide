@@ -1,0 +1,3 @@
+﻿bare dynamics RHS (no guidance/projection): 362.83 ns  []
+full rollout (332.154 NM, RK4 4 s/2 s, 1156 steps, 4720 RHS): p50 13.4148 ms, p95 14.0672 ms, p99 14.2555 ms over 40 runs
+full replay (DP45 + extremum search): 82.4345 ms (1215 steps), end-to-end 96.3505 ms

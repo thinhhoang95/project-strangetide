@@ -358,6 +358,8 @@ AirportProcedures parse_procedures(std::string_view icao, std::string_view text,
             p.name = str(f, 1);
             p.qualifier = str(f, 2);
             if (p.kind == ProcKind::ApproachTransition) p.transition = str(f, 3);
+            // FINAL header field 10: the vertical path / glidepath angle (3.0), 0 when none.
+            if (p.kind == ProcKind::Final) p.vertical_angle_deg = std::abs(num(f, 10));
             ap.procedures.push_back(std::move(p));
             current = &ap.procedures.back();
             return;
@@ -765,8 +767,33 @@ struct Builder {
                 return false;
             }
             if (!append_procedure(*ap, *fin, "FINAL " + req.approach, req.rnp_approach_nm)) return false;
+            tag_vertical_angle(*fin, "FINAL " + req.approach);
         }
         return true;
+    }
+
+    // The final approach's vertical path angle goes on the leg that ends at the
+    // runway threshold (the MAPt of the FINAL block): the published VPA of the
+    // FINAL record, else the runway's glidepath (Airports.txt R record).
+    void tag_vertical_angle(const Procedure& fin, const std::string& label) {
+        double deg = fin.vertical_angle_deg;
+        if (!(deg > 0)) {
+            if (const Airport* a = db.airport(req.arrival_airport)) {
+                for (const Runway& r : a->runways) {
+                    if (runway_matches(fin.qualifier, r.ident) || r.ident == req.runway) {
+                        deg = r.glidepath_deg;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!(deg > 0) || deg > 10.0) return;
+        for (PlanLeg& leg : plan.legs) {
+            if (leg.source == label && leg.fix_ident.rfind("RW", 0) == 0) {
+                leg.vertical_angle = deg * units::deg;
+                break;
+            }
+        }
     }
 
     bool truncate_at_gate() {

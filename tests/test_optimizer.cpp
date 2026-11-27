@@ -11,18 +11,23 @@ namespace {
 
 // The first-build problem flown without reactive drag management, so a schedule
 // is a fixed open-loop plan and a wind change is the only perturbation.
-Scenario first_build(double headwind_kt) {
+Scenario first_build(double headwind_kt, DescentMode mode = DescentMode::Path) {
     Scenario sc = make_first_build_scenario(headwind_kt);
     sc.baseline.automatic_speedbrake = false;
+    sc.baseline.descent_mode = mode;
     return sc;
 }
 
-const OptimizationResult& headwind_solution() {
-    static const OptimizationResult r = [] {
+const OptimizationResult& headwind_solution(DescentMode mode = DescentMode::Path) {
+    static const OptimizationResult path = [] {
         const Scenario sc = first_build(40.0);
         return optimize(sc.problem, sc.baseline, test::quick_optimizer(sc.optimizer));
     }();
-    return r;
+    static const OptimizationResult speed = [] {
+        const Scenario sc = first_build(40.0, DescentMode::Speed);
+        return optimize(sc.problem, sc.baseline, test::quick_optimizer(sc.optimizer));
+    }();
+    return mode == DescentMode::Path ? path : speed;
 }
 
 }  // namespace
@@ -55,10 +60,11 @@ TEST_CASE("First build target: verified candidate no worse than the feasible bas
 }
 
 TEST_CASE("First build target: headwind change makes the old schedule miss, re-plan recovers", "[optimizer]") {
-    const OptimizationResult& before = headwind_solution();
+    // Speed mode: the open-loop TOD schedule is what the wind change breaks (a VNAV path re-plans its own TOD).
+    const OptimizationResult& before = headwind_solution(DescentMode::Speed);
     REQUIRE(before.outcome == OptimizationOutcome::VerifiedFeasible);
-    const Scenario windy = first_build(40.0);
-    const Scenario calm = first_build(0.0);  // only the wind differs
+    const Scenario windy = first_build(40.0, DescentMode::Speed);
+    const Scenario calm = first_build(0.0, DescentMode::Speed);  // only the wind differs
     // The verified schedule is feasible in the wind it was planned for ...
     const Trajectory planned = simulate(windy.problem, before.best, windy.optimizer.rollout);
     REQUIRE(planned.feasible());
