@@ -1,16 +1,35 @@
 #include "strangetide/scenario.hpp"
 
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <nlohmann/json.hpp>
 #include <sstream>
 
 #include "strangetide/friendly.hpp"
+#include "strangetide/gridded_weather.hpp"
 #include "strangetide/guidance.hpp"
 #include "strangetide/quantity.hpp"
 
 namespace strangetide {
+
+namespace {
+// Value of an environment variable ("" when unset).
+std::string environment_value(const char* name) {
+#ifdef _WIN32
+    char* buf = nullptr;
+    std::size_t len = 0;
+    if (_dupenv_s(&buf, &len, name) != 0 || buf == nullptr) return {};
+    std::string v(buf);
+    std::free(buf);
+    return v;
+#else
+    const char* v = std::getenv(name);
+    return v ? std::string(v) : std::string();
+#endif
+}
+}  // namespace
 
 std::vector<ConfigSequence> default_config_sequences(const AircraftModel& ac) {
     using K = ConfigStep::Kind;
@@ -523,6 +542,103 @@ bool insert_hold(FlightPlan& plan, const json& h, const std::string& ident, Read
     return false;
 }
 
+// "weather": {"grib": "file" | [files], "region": "auto" | "all" | {"lat": [s, n],
+// "lon": [w, e]}, "margin_deg": 3, "vertical_wind": false, "outside": "error" |
+// "clamp"}: gridded forecast weather replacing the column model. "auto" crops the
+// grid to the compiled route's box plus the margin; the route must lie inside the
+// grid (unless "outside" is "clamp") and the epoch inside the forecast times.
+bool attach_gridded_weather(const json& w, const std::string& base_dir, Problem& p, Diagnostics& d) {
+    const std::string ctx = "weather.grib";
+    std::vector<std::string> files;
+    auto add = [&](const std::string& f) {
+        const std::filesystem::path path(f);
+        files.push_back(path.is_absolute() ? f : (std::filesystem::path(base_dir) / path).string());
+    };
+    if (w["grib"].is_string()) {
+        add(w["grib"].get<std::string>());
+    } else if (w["grib"].is_array()) {
+        for (const auto& f : w["grib"]) {
+            if (f.is_string()) add(f.get<std::string>());
+        }
+    }
+    if (files.empty()) {
+        d.error("schema.weather", "weather.grib must be a file name or a list of file names", ctx);
+        return false;
+    }
+
+    GriddedWeatherOptions opt;
+    opt.vertical_wind = w.value("vertical_wind", false);
+    if (const auto* col = dynamic_cast<const ColumnWeather*>(p.weather.get())) opt.geoid_undulation = col->geoid_undulation();
+    const double margin = w.value("margin_deg", 3.0);
+
+    // The route's box (longitudes unwrapped along the path, so it can cross 180).
+    double lat_s = 90, lat_n = -90, lon_w = 1e9, lon_e = -1e9, prev = kNaN;
+    const double len = p.route.length();
+    const int n = std::max(2, static_cast<int>(len / 10000.0) + 1);
+    for (int i = 0; i <= n; ++i) {
+        const geo::LatLon q = p.route.point_at(len * i / n).position;
+        double lon = q.lon_deg;
+        if (!std::isnan(prev)) lon = prev + geo::wrap180(lon - prev);
+        prev = lon;
+        lat_s = std::min(lat_s, q.lat_deg);
+        lat_n = std::max(lat_n, q.lat_deg);
+        lon_w = std::min(lon_w, lon);
+        lon_e = std::max(lon_e, lon);
+    }
+    // (A mid-route start lies within the margin of the route.)
+    const std::string region = w.contains("region") && w["region"].is_string() ? w["region"].get<std::string>() : "auto";
+    if (w.contains("region") && w["region"].is_object()) {
+        const json& r = w["region"];
+        if (!r.contains("lat") || !r.contains("lon") || r["lat"].size() != 2 || r["lon"].size() != 2) {
+            d.error("schema.weather", "weather.region needs \"lat\": [south, north] and \"lon\": [west, east] in degrees", ctx);
+            return false;
+        }
+        opt.region = grib2::Box{r["lat"][0].get<double>(), r["lat"][1].get<double>(), r["lon"][0].get<double>(),
+                                r["lon"][1].get<double>()};
+    } else if (region == "auto") {
+        opt.region = grib2::Box{std::max(-90.0, lat_s - margin), std::min(90.0, lat_n + margin), lon_w - margin,
+                                lon_e + margin};
+    } else if (region != "all") {
+        d.error("schema.weather", "weather.region is \"auto\", \"all\" or {\"lat\": [s, n], \"lon\": [w, e]}", ctx);
+        return false;
+    }
+
+    auto gw = GriddedWeather::load(files, opt, d);
+    if (!gw) return false;
+
+    // Coverage of the route and the epoch.
+    const std::string outside = w.value("outside", std::string("error"));
+    if (outside != "error" && outside != "clamp") {
+        d.error("schema.weather", "weather.outside is \"error\" or \"clamp\"", ctx);
+        return false;
+    }
+    int out_points = 0;
+    for (int i = 0; i <= n; ++i) {
+        const geo::LatLon q = p.route.point_at(len * i / n).position;
+        if (!gw->covers(q.lat_deg, q.lon_deg)) ++out_points;
+    }
+    if (out_points > 0) {
+        const std::string msg = std::to_string(out_points) + " of " + std::to_string(n + 1) +
+                                " route sample points lie outside the weather grid";
+        if (outside == "error") {
+            d.error("weather.coverage", msg + " (set \"outside\": \"clamp\" to hold the edge values)", ctx);
+            return false;
+        }
+        d.warning("weather.coverage", msg + "; edge values are held there", ctx);
+    }
+    if (!gw->covers_time(p.epoch_unix)) {
+        const std::string msg = "the epoch lies outside the forecast valid times (" + format_utc(gw->coverage().t_first) +
+                                " .. " + format_utc(gw->coverage().t_last) + ")";
+        if (outside == "error") {
+            d.error("weather.coverage", msg, ctx);
+            return false;
+        }
+        d.warning("weather.coverage", msg + "; the nearest time is held", ctx);
+    }
+    p.weather = std::move(gw);
+    return true;
+}
+
 }  // namespace
 
 int auto_flap_detent(const Problem& problem) {
@@ -713,7 +829,11 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         req.allow_airway_reversal = r.value("allow_airway_reversal", false);
         req.qnh = p.qnh;
         req.transition_altitude_ft = rd.dc.transition_altitude / units::ft;
-        const auto db = airac::Database::load(resolve(r["airac"].get<std::string>()), d);
+        // STRANGETIDE_AIRAC_DIR (environment) overrides the scenario's path: one
+        // licensed cycle shared by several checkouts.
+        const std::string airac_env = environment_value("STRANGETIDE_AIRAC_DIR");
+        const std::string airac_dir = !airac_env.empty() ? airac_env : resolve(r["airac"].get<std::string>());
+        const auto db = airac::Database::load(airac_dir, d);
         if (!db) return std::nullopt;
         auto built = airac::build_flight_plan(*db, req, d);
         if (!built) return std::nullopt;
@@ -855,6 +975,9 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         }
     }
     p.route = std::move(*route);
+    if (root.contains("weather") && root["weather"].contains("grib")) {
+        if (!attach_gridded_weather(root["weather"], base_dir, p, d)) return std::nullopt;
+    }
 
     // Initial state: position, altitude and airspeed are enough.
     if (!root.contains("initial")) {

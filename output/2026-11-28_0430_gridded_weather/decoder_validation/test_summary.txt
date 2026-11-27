@@ -1,0 +1,7 @@
+﻿largest difference 3.05176e-05 K
+T bias 0.293642 K, T rms 0.494598 K, u rms 2.29525 m/s
+Filters: [grib2],[gridded]
+Randomness seeded to: 2580429705
+===============================================================================
+All tests passed (33459 assertions in 13 test cases)
+

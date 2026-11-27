@@ -7,3 +7,4 @@
   - an optional analytic linear shear field (gradient plus time rate)
   - a declared geoid undulation
 - `wind_from(h, from_deg, speed)` converts the meteorological convention.
+- [`GriddedWeather`](gridded_weather.md) implements the same interface from GRIB2 forecast grids. Consumers use only `WeatherModel`; the optimizer's certified ground-speed bound recognizes both models.

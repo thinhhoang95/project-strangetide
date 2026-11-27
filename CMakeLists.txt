@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.20)
 project(strangetide
     VERSION 0.1.0
     DESCRIPTION "Strangetide 4D airliner trajectory library"
-    LANGUAGES CXX)
+    LANGUAGES C CXX)
 
 if(POLICY CMP0135)
     cmake_policy(SET CMP0135 NEW)  # FetchContent: use extraction time for archive timestamps
@@ -49,6 +49,8 @@ add_library(strangetide_core
     src/aircraft.cpp
     src/aircraft_io.cpp
     src/weather.cpp
+    src/grib2.cpp
+    src/gridded_weather.cpp
     src/dynamics.cpp
     src/flight_plan.cpp
     src/route.cpp
@@ -63,7 +65,7 @@ add_library(strangetide_core
 target_include_directories(strangetide_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(strangetide_core
     PUBLIC nlohmann_json::nlohmann_json
-    PRIVATE strangetide::geographiclib strangetide_warnings)
+    PRIVATE strangetide::geographiclib strangetide::aec strangetide_warnings)
 target_compile_definitions(strangetide_core PUBLIC _USE_MATH_DEFINES)
 
 # Command-line driver

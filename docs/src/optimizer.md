@@ -25,7 +25,7 @@
   - `baseline_admissible`, `replays`;
   - `replay_objective` on each candidate.
 - Helpers:
-  - `ground_speed_bound`: certified for a plain `ColumnWeather` (per-band VMO/MMO with lowest p and highest T, plus the largest knot wind); `nullopt` for a linear field or other weather.
+  - `ground_speed_bound`: certified for a plain `ColumnWeather` (per-band VMO/MMO with lowest p and highest T, plus the largest knot wind) and for `GriddedWeather` (VMO/MMO TAS at the ceiling pressure and the warmest node temperature + 15 K, plus the largest node wind); `nullopt` for a linear field or other weather.
   - `distance_lower_bound`: centreline minus corridor × swept angle on curves.
   - `earliest_arrival_bound`, `prove_rta_unreachable` (crossings up to the gate).
 - `estimate_tod_station`: backward estimate from the gate and every "at or below" restriction ahead (3 NM per 1000 ft, wind-corrected); the most restrictive wins.

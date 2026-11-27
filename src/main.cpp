@@ -9,16 +9,24 @@
 //                     [--approach-transition T] [--gate FIX]
 //   strangetide bench [--runs N]
 //   strangetide aircraft-dump OUT.json [--model synthetic|b737-800-prior]
+//   strangetide grib FILE.grib2... [--point "LAT,LON" [--time ISO8601] [--vertical-wind]]
+//       Inventory of GRIB2 messages; with --point, the gridded weather's
+//       vertical profile there (every 1000 ft of geometric height).
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <string>
 #include <vector>
 
 #include "strangetide/airac.hpp"
+#include "strangetide/friendly.hpp"
+#include "strangetide/gridded_weather.hpp"
 #include "strangetide/report.hpp"
 #include "strangetide/scenario.hpp"
 
@@ -255,6 +263,69 @@ int cmd_aircraft_dump(const Args& args) {
     return write_text(args.positional[0], aircraft_to_json(ac)) ? 0 : 1;
 }
 
+int cmd_grib(const Args& args) {
+    if (args.positional.empty()) {
+        std::cerr << "usage: strangetide grib FILE.grib2... [--point \"LAT,LON\" [--time ISO8601] [--vertical-wind]]\n";
+        return 2;
+    }
+    Diagnostics d;
+    for (const std::string& file : args.positional) {
+        std::ifstream in(file, std::ios::binary);
+        if (!in) {
+            std::cerr << "cannot open " << file << "\n";
+            return 1;
+        }
+        std::vector<std::uint8_t> buf((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        const auto inv = grib2::inventory(buf.data(), buf.size(), d);
+        std::cout << file << ": " << inv.size() << " messages\n";
+        for (const auto& m : inv) {
+            char line[200];
+            std::snprintf(line, sizeof line, "  %10zu  %-6s level %3d %10.1f  run %s +%5.1f h  grid 3.%d %dx%d  pack 5.%d\n",
+                          m.offset, m.name.c_str(), m.level_type, m.level_type == 100 ? m.level / 100.0 : m.level,
+                          format_utc(static_cast<double>(m.reference_time)).c_str(),
+                          static_cast<double>(m.forecast_seconds) / 3600.0, m.grid_template, m.ni, m.nj,
+                          m.packing_template);
+            std::cout << line;
+        }
+    }
+    if (args.has("point")) {
+        const auto pos = friendly::parse_position(args.get("point"), d, "--point");
+        if (!pos) {
+            std::cerr << d.to_string();
+            return 2;
+        }
+        GriddedWeatherOptions o;
+        o.vertical_wind = args.has("vertical-wind");
+        o.region = grib2::Box{pos->lat_deg - 1, pos->lat_deg + 1, pos->lon_deg - 1, pos->lon_deg + 1};
+        const auto w = GriddedWeather::load(args.positional, o, d);
+        if (!w) {
+            std::cerr << d.to_string();
+            return 1;
+        }
+        const double t = args.has("time") ? parse_utc(args.get("time")) : w->coverage().t_first;
+        if (std::isnan(t)) {
+            std::cerr << "--time must be YYYY-MM-DDTHH:MM:SSZ\n";
+            return 2;
+        }
+        std::cout << w->version() << "\nprofile at " << pos->lat_deg << ", " << pos->lon_deg << ", " << format_utc(t)
+                  << "\n    h (ft)   p (hPa)   Hp (ft)   T (K)  ISA dev   wind from/kt    w (m/s)\n";
+        for (int ft = 0; ft <= 45000; ft += 1000) {
+            WeatherSample s;
+            w->sample(t, pos->lat_deg * units::deg, pos->lon_deg * units::deg, ft * units::ft, s);
+            const double spd = std::hypot(s.wind[0], s.wind[1]);
+            const double from = std::fmod(std::atan2(-s.wind[0], -s.wind[1]) / units::deg + 360.0, 360.0);
+            char line[160];
+            std::snprintf(line, sizeof line, "  %7d  %8.1f  %8.0f  %6.1f  %+6.1f   %03.0f/%5.1f   %+7.3f\n", ft,
+                          s.ambient.p / 100.0, atmosphere::pressure_altitude(s.ambient.p) / units::ft, s.ambient.T,
+                          s.isa_deviation, from, spd / units::kt, s.wind[2]);
+            std::cout << line;
+        }
+        if (w->clamped_samples() > 0) std::cout << "(outside the grid or the forecast times: edge values held)\n";
+    }
+    if (d.has_errors()) std::cerr << d.to_string();
+    return d.has_errors() ? 1 : 0;
+}
+
 void usage() {
     std::cout << "strangetide - 4D airliner trajectory prediction and fixed-route optimization\n"
                  "commands:\n"
@@ -263,7 +334,9 @@ void usage() {
                  "  route --airac DIR --route \"...\" [--arrival ICAO --star S --runway R --approach A\n"
                  "        --approach-transition T --gate FIX]\n"
                  "  bench [--runs N]                       single-prediction latency\n"
-                 "  aircraft-dump OUT.json                 write the synthetic aircraft package\n";
+                 "  aircraft-dump OUT.json                 write the synthetic aircraft package\n"
+                 "  grib FILE.grib2... [--point \"LAT,LON\" [--time T] [--vertical-wind]]\n"
+                 "                                         GRIB2 inventory and a gridded-weather profile\n";
 }
 
 }  // namespace
@@ -281,6 +354,7 @@ int main(int argc, char** argv) {
         if (cmd == "route") return cmd_route(args);
         if (cmd == "bench") return cmd_bench(args);
         if (cmd == "aircraft-dump") return cmd_aircraft_dump(args);
+        if (cmd == "grib") return cmd_grib(args);
     } catch (const std::exception& e) {
         std::cerr << "error: " << e.what() << "\n";
         return 1;

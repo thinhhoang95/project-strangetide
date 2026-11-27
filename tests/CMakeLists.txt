@@ -5,6 +5,9 @@ FetchContent_MakeAvailable(Catch2)
 list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
 include(Catch)
 
+# The licensed AIRAC cycle used by the real-data tests (they skip without it).
+set(STRANGETIDE_AIRAC_DIR "${PROJECT_SOURCE_DIR}/airac/airac" CACHE PATH "AIRAC cycle directory for the real-data tests")
+
 add_executable(strangetide_tests
     test_airdata.cpp
     test_dynamics.cpp
@@ -21,12 +24,14 @@ add_executable(strangetide_tests
     test_constraints.cpp
     test_performance.cpp
     test_review2.cpp
+    test_grib2.cpp
+    test_gridded_weather.cpp
 )
 target_link_libraries(strangetide_tests PRIVATE
     strangetide_core strangetide_warnings Catch2::Catch2WithMain)
 target_compile_definitions(strangetide_tests PRIVATE
     STRANGETIDE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
     STRANGETIDE_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
-    STRANGETIDE_AIRAC_DIR="${PROJECT_SOURCE_DIR}/airac/airac")
+    STRANGETIDE_AIRAC_DIR="${STRANGETIDE_AIRAC_DIR}")
 
 catch_discover_tests(strangetide_tests DISCOVERY_MODE PRE_TEST)

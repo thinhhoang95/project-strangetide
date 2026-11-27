@@ -1,0 +1,274 @@
+﻿.\build\windows-release\strangetide.exe : info [weather.gridded] gridded-weather/1 NCEP run 2026-11-27T12:00Z valid 
+2026-11-27T12:00Z..2026-11-27T18:00Z (3 times) 17 levels 1000-100 hPa grid 39x67 @0.25deg +w (at weather.grib)
+At line:1 char:441
++ ... e-Command { .\build\windows-release\strangetide.exe fly "$out\$r\scen ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (info [weather.g...t weather.grib):String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+info [profile.vnav] TOD 162.33 NM before the end (at profile)
+scenario: SGN-HAN in GFS forecast winds (run 2026-11-27 12Z, +0/+3/+6 h): VVTS TSH Q2 BIVIM BISO1A(BIV1A) -> VVNB ILS 11R IF NB361, B737-800 [vertical wind from omega]
+legs:
+  IF TSH (ROUTE TSH)
+  TF KADUM (AWY Q2 TSH-KADUM)
+  TF PATMA (AWY Q2 KADUM-PATMA)
+  TF SADAS (AWY Q2 PATMA-SADAS)
+  TF DADEN (AWY Q2 SADAS-DADEN)
+  TF LATOM (AWY Q2 DADEN-LATOM)
+  TF PATNO (AWY Q2 LATOM-PATNO)
+  TF BIGBO (AWY Q2 PATNO-BIGBO)
+  TF TRABE (AWY Q2 BIGBO-TRABE)
+  TF VIDEN (AWY Q2 TRABE-VIDEN)
+  TF NIVEN (AWY Q2 VIDEN-NIVEN)
+  TF BUVAN (AWY Q2 NIVEN-BUVAN)
+  TF MIBAM (AWY Q2 BUVAN-MIBAM)
+  TF BIVIM (AWY Q2 MIBAM-BIVIM) alt at or above FL230
+  TF TOSCA (STAR BISO1A[BIV1A] #2 TOSCA) spd at or below 265 kt IAS
+  TF NB501 (STAR BISO1A[BIV1A] #3 NB501)
+  TF NB502 (STAR BISO1A[BIV1A] #4 NB502) spd at or below 250 kt IAS
+  TF NB503 (STAR BISO1A[BIV1A] #5 NB503)
+  TF BISON (STAR BISO1A[BIV1A] #6 BISON) alt at or below FL150
+  TF HOBIN (STAR BISO1A[11R] #2 HOBIN) alt at or above FL130
+  TF MIMON (STAR BISO1A[11R] #3 MIMON)
+  TF SONTA (STAR BISO1A[11R] #4 SONTA) alt at or above 6000 ft spd at or below 220 kt IAS
+  TF DONMO (STAR BISO1A[11R] #5 DONMO) alt between 4000 ft and 5000 ft
+  TF NB369 (STAR BISO1A[11R] #6 NB369)
+  TF NB368 (STAR BISO1A[11R] #7 NB368)
+  TF NB367 (STAR BISO1A[11R] #8 NB367)
+  TF NB366 (STAR BISO1A[11R] #9 NB366)
+  TF NB365 (STAR BISO1A[11R] #10 NB365)
+  TF NB364 (STAR BISO1A[11R] #11 NB364)
+  TF NB363 (STAR BISO1A[11R] #12 NB363)
+  TF NB362 (STAR BISO1A[11R] #13 NB362) spd at or below 200 kt IAS
+  TF NB361 (STAR BISO1A[11R] #14 NB361) alt at or above 2000 ft
+baseline: FL350 M0.780, descent 280 kt, TOD 162.3 NM before gate, decel 25.0 NM before gate, config F1>F5>GEAR>F15
+status reached_gate, 1 violation(s)
+  ETA 2026-11-27T14:52:30.740Z (+6750.7 s), fuel 4414.7 kg, objective 4414.7
+  RK4 (event-aligned): 2239 steps, 9668 RHS evaluations, 44 event localizations, 28.4 ms wall
+  model B738-PRIOR@0.1.0, weather gridded-weather/1 NCEP run 2026-11-27T12:00Z valid 2026-11-27T12:00Z..2026-11-27T18:00Z (3 times) 17 levels 1000-100 hPa grid 39x67 @0.25deg +w
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+TSH              0.0  2026-11-27T13:00:00.000Z      5000    245.0   0.404    260.0     65000  0.00
+KADUM          420.5  2026-11-27T13:07:00.471Z     FL249    278.6   0.668    408.7     64233  0.00
+PATMA         1006.4  2026-11-27T13:16:46.395Z     FL350    264.4   0.780    469.1     63612  0.00
+SADAS         1451.3  2026-11-27T13:24:11.273Z     FL350    264.4   0.780    477.7     63312  0.00
+DADEN         1758.5  2026-11-27T13:29:18.511Z     FL350    264.4   0.780    476.0     63109  0.00
+LATOM         2156.7  2026-11-27T13:35:56.711Z     FL350    264.4   0.780    476.5     62844  0.00
+PATNO         2643.1  2026-11-27T13:44:03.146Z     FL350    264.4   0.780    478.8     62518  0.00
+BIGBO         2907.9  2026-11-27T13:48:27.858Z     FL350    264.4   0.780    469.6     62345  0.00
+TRABE         3114.6  2026-11-27T13:51:54.574Z     FL350    264.4   0.780    469.7     62208  0.00
+VIDEN         3177.9  2026-11-27T13:52:57.903Z     FL350    264.4   0.780    469.5     62166  0.00
+NIVEN         3622.3  2026-11-27T14:00:22.317Z     FL350    264.4   0.780    462.5     61878  0.00
+BUVAN         3971.1  2026-11-27T14:06:11.058Z     FL350    264.4   0.780    460.0     61652  0.00
+MIBAM         4153.7  2026-11-27T14:09:13.737Z     FL350    264.4   0.780    459.2     61533  0.00
+BIVIM         4468.2  2026-11-27T14:14:28.228Z     FL350    264.4   0.780    454.5     61332  0.00
+TOSCA         4620.5  2026-11-27T14:17:00.488Z     FL350    262.4   0.775    416.0     61235  0.00
+NB501         4740.5  2026-11-27T14:19:00.463Z     FL326    264.4   0.742    388.7     61196  0.00
+NB502         4886.3  2026-11-27T14:21:26.274Z     FL290    248.5   0.651    346.4     61181  0.00
+NB503         5034.9  2026-11-27T14:23:54.851Z     FL249    249.1   0.600    370.4     61163  0.00
+BISON         5429.1  2026-11-27T14:30:29.064Z     FL149    249.1   0.494    320.8     61102  0.00
+HOBIN         5603.8  2026-11-27T14:33:23.844Z     FL130    248.0   0.475    303.2     61040  0.00
+MIMON         5724.1  2026-11-27T14:35:24.064Z      9375    245.7   0.439    274.5     61014  0.00
+SONTA         5873.4  2026-11-27T14:37:53.389Z      7442    218.2   0.377    235.7     60981  0.00
+DONMO         6020.8  2026-11-27T14:40:20.849Z      4965    218.5   0.361    234.3     60947  0.00
+NB369         6087.0  2026-11-27T14:41:27.040Z      3992    218.5   0.354    239.1     60930  0.00
+NB368         6155.2  2026-11-27T14:42:35.223Z      3046    218.4   0.348    236.2     60913  0.00
+NB367         6224.2  2026-11-27T14:43:44.191Z      2125    218.3   0.342    233.3     60895  0.00
+NB366         6288.2  2026-11-27T14:44:48.218Z      2000    198.7   0.311    210.3     60865  3.00
+NB365         6385.1  2026-11-27T14:46:25.064Z      2000    170.0   0.266    173.7     60812  5.00
+NB364         6468.7  2026-11-27T14:47:48.699Z      2000    170.0   0.266    172.9     60760  5.00
+NB363         6562.5  2026-11-27T14:49:22.471Z      2000    170.0   0.266    172.7     60702  5.00
+NB362         6656.4  2026-11-27T14:50:56.434Z      2000    170.0   0.266    172.1     60644  5.00
+NB361         6750.7  2026-11-27T14:52:30.740Z      2000    170.0   0.266    171.5     60585  5.00
+constraint                              margin  unit         t [s]  leg
+procedure.speed_persistence.STAR BISO1A[BIV1A] #4 NB502       -1.11  kt          5225.2  STAR BISO1A[BIV1A] #4 NB502   <-- VIOLATED
+envelope.vmo                             60.76  kt           764.5  AWY Q2 KADUM-PATMA
+envelope.mmo                            0.0390  Mach         812.5  AWY Q2 KADUM-PATMA
+envelope.min_speed                       20.59  kt          5934.4  STAR BISO1A[11R] #5 DONMO
+envelope.lift                            0.839  g           5940.4  STAR BISO1A[11R] #5 DONMO
+envelope.buffet                          0.349  g           1022.4  AWY Q2 PATMA-SADAS
+envelope.bank                            10.00  deg         5070.9  STAR BISO1A[BIV1A] #6 BISON
+envelope.bank_available                   8.64  deg         5070.9  STAR BISO1A[BIV1A] #6 BISON
+envelope.load                            0.952  g           6271.7  STAR BISO1A[11R] #10 NB365
+envelope.ceiling                        5998.2  ft          4504.2  STAR BISO1A[BIV1A] #2 TOSCA
+envelope.speed_limit                      4.13  kt          5690.9  STAR BISO1A[11R] #3 MIMON
+route.corridor                           0.866  NM          4648.5  STAR BISO1A[BIV1A] #3 NB501
+passage.ROUTE TSH                        2.000  NM             0.0  ROUTE TSH
+passage.AWY Q2 TSH-KADUM                 2.000  NM           420.5  AWY Q2 TSH-KADUM
+envelope.buffet_reserve                  0.124  g            925.2  AWY Q2 KADUM-PATMA
+passage.AWY Q2 KADUM-PATMA               1.992  NM          1006.4  AWY Q2 KADUM-PATMA
+passage.AWY Q2 PATMA-SADAS               2.000  NM          1451.3  AWY Q2 PATMA-SADAS
+passage.AWY Q2 SADAS-DADEN               1.998  NM          1758.5  AWY Q2 SADAS-DADEN
+passage.AWY Q2 DADEN-LATOM               2.000  NM          2156.7  AWY Q2 DADEN-LATOM
+passage.AWY Q2 LATOM-PATNO               1.998  NM          2643.1  AWY Q2 LATOM-PATNO
+passage.AWY Q2 PATNO-BIGBO               2.000  NM          2907.9  AWY Q2 PATNO-BIGBO
+passage.AWY Q2 BIGBO-TRABE               2.000  NM          3114.6  AWY Q2 BIGBO-TRABE
+passage.AWY Q2 TRABE-VIDEN               2.000  NM          3177.9  AWY Q2 TRABE-VIDEN
+passage.AWY Q2 VIDEN-NIVEN               2.000  NM          3622.3  AWY Q2 VIDEN-NIVEN
+passage.AWY Q2 NIVEN-BUVAN               2.000  NM          3971.1  AWY Q2 NIVEN-BUVAN
+passage.AWY Q2 BUVAN-MIBAM               2.000  NM          4153.7  AWY Q2 BUVAN-MIBAM
+passage.AWY Q2 MIBAM-BIVIM               1.000  NM          4468.2  AWY Q2 MIBAM-BIVIM
+alt.AWY Q2 MIBAM-BIVIM                 12001.7  ft          4468.2  AWY Q2 MIBAM-BIVIM
+passage.STAR BISO1A[BIV1A] #2 TOSCA       0.938  NM          4620.5  STAR BISO1A[BIV1A] #2 TOSCA
+speed.STAR BISO1A[BIV1A] #2 TOSCA         2.59  kt          4620.5  STAR BISO1A[BIV1A] #2 TOSCA
+procedure.speed_persistence.STAR BISO1A[BIV1A] #2 TOSCA        0.54  kt          4750.5  STAR BISO1A[BIV1A] #2 TOSCA
+passage.STAR BISO1A[BIV1A] #3 NB501       0.991  NM          4740.5  STAR BISO1A[BIV1A] #3 NB501
+passage.STAR BISO1A[BIV1A] #4 NB502       0.995  NM          4886.3  STAR BISO1A[BIV1A] #4 NB502
+speed.STAR BISO1A[BIV1A] #4 NB502         1.47  kt          4886.3  STAR BISO1A[BIV1A] #4 NB502
+passage.STAR BISO1A[BIV1A] #5 NB503       1.000  NM          5034.9  STAR BISO1A[BIV1A] #5 NB503
+config.speedbrake_flap                   4.000  detent      5185.6  STAR BISO1A[BIV1A] #6 BISON
+passage.STAR BISO1A[BIV1A] #6 BISON       0.992  NM          5429.1  STAR BISO1A[BIV1A] #6 BISON
+alt.STAR BISO1A[BIV1A] #6 BISON           87.5  ft          5429.1  STAR BISO1A[BIV1A] #6 BISON
+passage.STAR BISO1A[11R] #2 HOBIN        1.000  NM          5603.8  STAR BISO1A[11R] #2 HOBIN
+alt.STAR BISO1A[11R] #2 HOBIN              0.4  ft          5603.8  STAR BISO1A[11R] #2 HOBIN
+passage.STAR BISO1A[11R] #3 MIMON        1.000  NM          5724.1  STAR BISO1A[11R] #3 MIMON
+passage.STAR BISO1A[11R] #4 SONTA        0.994  NM          5873.4  STAR BISO1A[11R] #4 SONTA
+alt.STAR BISO1A[11R] #4 SONTA           1441.6  ft          5873.4  STAR BISO1A[11R] #4 SONTA
+speed.STAR BISO1A[11R] #4 SONTA           1.77  kt          5873.4  STAR BISO1A[11R] #4 SONTA
+procedure.speed_persistence.STAR BISO1A[11R] #4 SONTA       -0.02  kt          5948.6  STAR BISO1A[11R] #4 SONTA
+passage.STAR BISO1A[11R] #5 DONMO        0.997  NM          6020.8  STAR BISO1A[11R] #5 DONMO
+alt.STAR BISO1A[11R] #5 DONMO             35.3  ft          6020.8  STAR BISO1A[11R] #5 DONMO
+passage.STAR BISO1A[11R] #6 NB369        0.999  NM          6087.0  STAR BISO1A[11R] #6 NB369
+passage.STAR BISO1A[11R] #7 NB368        1.000  NM          6155.2  STAR BISO1A[11R] #7 NB368
+passage.STAR BISO1A[11R] #8 NB367        1.000  NM          6224.2  STAR BISO1A[11R] #8 NB367
+envelope.vlo_extend                      52.07  kt          6248.7  STAR BISO1A[11R] #9 NB366
+envelope.vfe                              6.33  kt          6302.9  STAR BISO1A[11R] #10 NB365
+envelope.vle                            102.45  kt          6250.7  STAR BISO1A[11R] #9 NB366
+passage.STAR BISO1A[11R] #9 NB366        0.997  NM          6288.2  STAR BISO1A[11R] #9 NB366
+passage.STAR BISO1A[11R] #10 NB365       0.999  NM          6385.1  STAR BISO1A[11R] #10 NB365
+passage.STAR BISO1A[11R] #11 NB364       1.000  NM          6468.7  STAR BISO1A[11R] #11 NB364
+passage.STAR BISO1A[11R] #12 NB363       1.000  NM          6562.5  STAR BISO1A[11R] #12 NB363
+passage.STAR BISO1A[11R] #13 NB362       1.000  NM          6656.4  STAR BISO1A[11R] #13 NB362
+speed.STAR BISO1A[11R] #13 NB362         30.00  kt          6656.4  STAR BISO1A[11R] #13 NB362
+procedure.speed_persistence.STAR BISO1A[11R] #13 NB362       30.00  kt          6750.7  STAR BISO1A[11R] #13 NB362
+passage.STAR BISO1A[11R] #14 NB361       1.000  NM          6750.7  STAR BISO1A[11R] #14 NB361
+alt.STAR BISO1A[11R] #14 NB361             0.0  ft          6750.7  STAR BISO1A[11R] #14 NB361
+gate.altitude                              0.0  ft          6750.7  STAR BISO1A[11R] #14 NB361
+gate.speed                               15.00  kt          6750.7  STAR BISO1A[11R] #14 NB361
+gate.flap                                0.000  detent      6750.7  STAR BISO1A[11R] #14 NB361
+gate.gear                                0.000  fraction    6750.7  STAR BISO1A[11R] #14 NB361
+gate.speedbrake                         -0.000  fraction    6750.7  STAR BISO1A[11R] #14 NB361
+fuel.reserve                            1135.3  kg          6750.7  STAR BISO1A[11R] #14 NB361
+mass.landing                            5864.7  kg          6750.7  STAR BISO1A[11R] #14 NB361
+  wrote output\2026-11-28_0430_gridded_weather\sgn_han_gfs_vertical_wind\baseline.csv and .json
+outcome: verified_feasible - verified candidate: fuel 4288.26 kg, replayed objective 4287.89
+rollouts 428, replays 1, wall 4.37 s; prefix cache: 252 resumed, 168 repeated, 7 from the start, 79 % of simulated time skipped
+baseline: infeasible, objective 4414.7
+accepted: FL350 M0.740, descent 280 kt, TOD 164.5 NM before gate, decel 3.0 NM before gate, config F1>F5>F15>GEAR
+replay: accepted (accepted), max crossing-time error 0.126 s, fuel error 0.37 kg, replay wall 232.3 ms
+candidates:
+  M0.74 seq 0                feasible   J=4290.1
+  M0.77 seq 0                feasible   J=4299.9
+  M0.8 seq 0                 feasible   J=4326.3
+  refine M0.755              feasible   J=4292.6
+  M0.74 seq 1                feasible   J=4288.3
+  M0.74 seq 2                feasible   J=4288.3
+  M0.74 seq 3                feasible   J=4291.9
+  verified by replay         feasible   J=4288.3
+status reached_gate, all constraints satisfied
+  ETA 2026-11-27T14:54:49.018Z (+6889.0 s), fuel 4288.3 kg, objective 4288.3
+  RK4 (event-aligned): 2252 steps, 9680 RHS evaluations, 40 event localizations, 29.0 ms wall
+  model B738-PRIOR@0.1.0, weather gridded-weather/1 NCEP run 2026-11-27T12:00Z valid 2026-11-27T12:00Z..2026-11-27T18:00Z (3 times) 17 levels 1000-100 hPa grid 39x67 @0.25deg +w
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+TSH              0.0  2026-11-27T13:00:00.000Z      5000    245.0   0.404    260.0     65000  0.00
+KADUM          420.5  2026-11-27T13:07:00.471Z     FL249    278.6   0.668    408.7     64233  0.00
+PATMA         1023.6  2026-11-27T13:17:03.587Z     FL350    249.5   0.740    445.5     63630  0.00
+SADAS         1491.8  2026-11-27T13:24:51.826Z     FL350    249.6   0.740    454.0     63331  0.00
+DADEN         1815.1  2026-11-27T13:30:15.146Z     FL350    249.5   0.740    452.3     63128  0.00
+LATOM         2234.2  2026-11-27T13:37:14.239Z     FL350    249.5   0.740    452.7     62864  0.00
+PATNO         2745.9  2026-11-27T13:45:45.945Z     FL350    249.5   0.740    455.0     62540  0.00
+BIGBO         3024.7  2026-11-27T13:50:24.704Z     FL350    249.5   0.740    445.8     62368  0.00
+TRABE         3242.4  2026-11-27T13:54:02.437Z     FL350    249.6   0.740    446.0     62232  0.00
+VIDEN         3309.1  2026-11-27T13:55:09.140Z     FL350    249.6   0.740    445.8     62190  0.00
+NIVEN         3777.6  2026-11-27T14:02:57.552Z     FL350    249.6   0.740    438.7     61903  0.00
+BUVAN         4145.3  2026-11-27T14:09:05.309Z     FL350    249.6   0.740    436.1     61678  0.00
+MIBAM         4338.0  2026-11-27T14:12:17.982Z     FL350    249.6   0.740    435.4     61560  0.00
+BIVIM         4669.7  2026-11-27T14:17:49.707Z     FL350    249.5   0.740    430.7     61359  0.00
+TOSCA         4830.4  2026-11-27T14:20:30.421Z     FL350    249.6   0.740    394.2     61261  0.00
+NB501         4954.5  2026-11-27T14:22:34.539Z     FL313    264.3   0.723    379.9     61235  0.00
+NB502         5103.1  2026-11-27T14:25:03.121Z     FL276    248.5   0.632    341.4     61218  0.00
+NB503         5254.2  2026-11-27T14:27:34.230Z     FL235    249.1   0.584    361.9     61199  0.00
+BISON         5654.9  2026-11-27T14:34:14.862Z     FL150    248.8   0.494    320.9     61135  0.00
+HOBIN         5829.5  2026-11-27T14:37:09.490Z     FL130    248.0   0.475    303.3     61075  0.00
+MIMON         5949.7  2026-11-27T14:39:09.721Z      9376    245.7   0.439    274.5     61049  0.00
+SONTA         6099.1  2026-11-27T14:41:39.061Z      7441    218.2   0.377    235.7     61016  0.00
+DONMO         6246.5  2026-11-27T14:44:06.499Z      4966    218.5   0.361    234.2     60982  0.00
+NB369         6312.7  2026-11-27T14:45:12.677Z      3994    218.5   0.354    239.1     60965  0.00
+NB368         6380.9  2026-11-27T14:46:20.863Z      3048    218.4   0.348    236.2     60948  0.00
+NB367         6449.8  2026-11-27T14:47:29.827Z      2126    218.3   0.342    233.3     60930  0.00
+NB366         6512.2  2026-11-27T14:48:32.157Z      2000    218.0   0.341    230.4     60899  0.00
+NB365         6592.1  2026-11-27T14:49:52.110Z      2000    218.0   0.341    223.6     60856  0.00
+NB364         6657.0  2026-11-27T14:50:57.010Z      2000    218.0   0.341    222.8     60821  0.00
+NB363         6729.8  2026-11-27T14:52:09.769Z      2000    218.0   0.341    222.6     60783  0.00
+NB362         6805.5  2026-11-27T14:53:25.533Z      2000    199.2   0.312    202.6     60751  0.00
+NB361         6889.0  2026-11-27T14:54:49.018Z      2000    174.3   0.273    175.9     60712  5.00
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             60.89  kt           624.5  AWY Q2 KADUM-PATMA
+envelope.mmo                            0.0789  Mach         668.5  AWY Q2 KADUM-PATMA
+envelope.min_speed                        2.97  kt          6817.5  STAR BISO1A[11R] #14 NB361
+envelope.lift                            0.742  g           6817.5  STAR BISO1A[11R] #14 NB361
+envelope.buffet                          0.338  g           1039.6  AWY Q2 PATMA-SADAS
+envelope.bank                            10.67  deg         4821.7  STAR BISO1A[BIV1A] #3 NB501
+envelope.bank_available                   9.23  deg         4821.7  STAR BISO1A[BIV1A] #3 NB501
+envelope.load                            1.000  g           6889.0  STAR BISO1A[11R] #14 NB361
+envelope.ceiling                        5998.3  ft          4705.7  STAR BISO1A[BIV1A] #2 TOSCA
+envelope.speed_limit                      4.13  kt          5916.6  STAR BISO1A[11R] #3 MIMON
+route.corridor                           0.981  NM          4871.6  STAR BISO1A[BIV1A] #3 NB501
+passage.ROUTE TSH                        2.000  NM             0.0  ROUTE TSH
+passage.AWY Q2 TSH-KADUM                 2.000  NM           420.5  AWY Q2 TSH-KADUM
+envelope.buffet_reserve                  0.098  g            888.2  AWY Q2 KADUM-PATMA
+passage.AWY Q2 KADUM-PATMA               1.999  NM          1023.6  AWY Q2 KADUM-PATMA
+passage.AWY Q2 PATMA-SADAS               2.000  NM          1491.8  AWY Q2 PATMA-SADAS
+passage.AWY Q2 SADAS-DADEN               1.998  NM          1815.1  AWY Q2 SADAS-DADEN
+passage.AWY Q2 DADEN-LATOM               1.999  NM          2234.2  AWY Q2 DADEN-LATOM
+passage.AWY Q2 LATOM-PATNO               1.995  NM          2745.9  AWY Q2 LATOM-PATNO
+passage.AWY Q2 PATNO-BIGBO               2.000  NM          3024.7  AWY Q2 PATNO-BIGBO
+passage.AWY Q2 BIGBO-TRABE               2.000  NM          3242.4  AWY Q2 BIGBO-TRABE
+passage.AWY Q2 TRABE-VIDEN               2.000  NM          3309.1  AWY Q2 TRABE-VIDEN
+passage.AWY Q2 VIDEN-NIVEN               2.000  NM          3777.6  AWY Q2 VIDEN-NIVEN
+passage.AWY Q2 NIVEN-BUVAN               2.000  NM          4145.3  AWY Q2 NIVEN-BUVAN
+passage.AWY Q2 BUVAN-MIBAM               2.000  NM          4338.0  AWY Q2 BUVAN-MIBAM
+passage.AWY Q2 MIBAM-BIVIM               1.000  NM          4669.7  AWY Q2 MIBAM-BIVIM
+alt.AWY Q2 MIBAM-BIVIM                 12001.6  ft          4669.7  AWY Q2 MIBAM-BIVIM
+passage.STAR BISO1A[BIV1A] #2 TOSCA       0.996  NM          4830.4  STAR BISO1A[BIV1A] #2 TOSCA
+speed.STAR BISO1A[BIV1A] #2 TOSCA        15.42  kt          4830.4  STAR BISO1A[BIV1A] #2 TOSCA
+procedure.speed_persistence.STAR BISO1A[BIV1A] #2 TOSCA        0.60  kt          4966.5  STAR BISO1A[BIV1A] #2 TOSCA
+passage.STAR BISO1A[BIV1A] #3 NB501       0.986  NM          4954.5  STAR BISO1A[BIV1A] #3 NB501
+passage.STAR BISO1A[BIV1A] #4 NB502       0.990  NM          5103.1  STAR BISO1A[BIV1A] #4 NB502
+speed.STAR BISO1A[BIV1A] #4 NB502         1.49  kt          5103.1  STAR BISO1A[BIV1A] #4 NB502
+procedure.speed_persistence.STAR BISO1A[BIV1A] #4 NB502        0.84  kt          5141.1  STAR BISO1A[BIV1A] #4 NB502
+passage.STAR BISO1A[BIV1A] #5 NB503       1.000  NM          5254.2  STAR BISO1A[BIV1A] #5 NB503
+passage.STAR BISO1A[BIV1A] #6 BISON       0.995  NM          5654.9  STAR BISO1A[BIV1A] #6 BISON
+alt.STAR BISO1A[BIV1A] #6 BISON            5.8  ft          5654.9  STAR BISO1A[BIV1A] #6 BISON
+passage.STAR BISO1A[11R] #2 HOBIN        1.000  NM          5829.5  STAR BISO1A[11R] #2 HOBIN
+alt.STAR BISO1A[11R] #2 HOBIN              0.4  ft          5829.5  STAR BISO1A[11R] #2 HOBIN
+config.speedbrake_flap                   4.000  detent      5831.5  STAR BISO1A[11R] #3 MIMON
+passage.STAR BISO1A[11R] #3 MIMON        1.000  NM          5949.7  STAR BISO1A[11R] #3 MIMON
+passage.STAR BISO1A[11R] #4 SONTA        0.994  NM          6099.1  STAR BISO1A[11R] #4 SONTA
+alt.STAR BISO1A[11R] #4 SONTA           1441.3  ft          6099.1  STAR BISO1A[11R] #4 SONTA
+speed.STAR BISO1A[11R] #4 SONTA           1.77  kt          6099.1  STAR BISO1A[11R] #4 SONTA
+procedure.speed_persistence.STAR BISO1A[11R] #4 SONTA       -0.01  kt          6174.7  STAR BISO1A[11R] #4 SONTA
+passage.STAR BISO1A[11R] #5 DONMO        0.995  NM          6246.5  STAR BISO1A[11R] #5 DONMO
+alt.STAR BISO1A[11R] #5 DONMO             33.8  ft          6246.5  STAR BISO1A[11R] #5 DONMO
+passage.STAR BISO1A[11R] #6 NB369        0.999  NM          6312.7  STAR BISO1A[11R] #6 NB369
+passage.STAR BISO1A[11R] #7 NB368        1.000  NM          6380.9  STAR BISO1A[11R] #7 NB368
+passage.STAR BISO1A[11R] #8 NB367        1.000  NM          6449.8  STAR BISO1A[11R] #8 NB367
+passage.STAR BISO1A[11R] #9 NB366        0.998  NM          6512.2  STAR BISO1A[11R] #9 NB366
+passage.STAR BISO1A[11R] #10 NB365       0.997  NM          6592.1  STAR BISO1A[11R] #10 NB365
+passage.STAR BISO1A[11R] #11 NB364       0.999  NM          6657.0  STAR BISO1A[11R] #11 NB364
+passage.STAR BISO1A[11R] #12 NB363       1.000  NM          6729.8  STAR BISO1A[11R] #12 NB363
+passage.STAR BISO1A[11R] #13 NB362       1.000  NM          6805.5  STAR BISO1A[11R] #13 NB362
+speed.STAR BISO1A[11R] #13 NB362          0.78  kt          6805.5  STAR BISO1A[11R] #13 NB362
+procedure.speed_persistence.STAR BISO1A[11R] #13 NB362        0.78  kt          6805.5  STAR BISO1A[11R] #13 NB362
+envelope.vfe                              8.10  kt          6853.4  STAR BISO1A[11R] #14 NB361
+envelope.vlo_extend                      74.00  kt          6845.4  STAR BISO1A[11R] #14 NB361
+envelope.vle                            124.71  kt          6847.4  STAR BISO1A[11R] #14 NB361
+passage.STAR BISO1A[11R] #14 NB361       0.999  NM          6889.0  STAR BISO1A[11R] #14 NB361
+alt.STAR BISO1A[11R] #14 NB361             0.0  ft          6889.0  STAR BISO1A[11R] #14 NB361
+gate.altitude                              0.0  ft          6889.0  STAR BISO1A[11R] #14 NB361
+gate.speed                               10.70  kt          6889.0  STAR BISO1A[11R] #14 NB361
+gate.flap                                0.000  detent      6889.0  STAR BISO1A[11R] #14 NB361
+gate.gear                                0.000  fraction    6889.0  STAR BISO1A[11R] #14 NB361
+gate.speedbrake                         -0.000  fraction    6889.0  STAR BISO1A[11R] #14 NB361
+fuel.reserve                            1261.7  kg          6889.0  STAR BISO1A[11R] #14 NB361
+mass.landing                            5738.3  kg          6889.0  STAR BISO1A[11R] #14 NB361
+  wrote output\2026-11-28_0430_gridded_weather\sgn_han_gfs_vertical_wind\optimized.csv and .json

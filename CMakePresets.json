@@ -16,6 +16,7 @@
       "architecture": { "value": "x64", "strategy": "external" },
       "toolset": { "value": "host=x64", "strategy": "external" },
       "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang-cl",
         "CMAKE_CXX_COMPILER": "clang-cl"
       }
     },
@@ -26,6 +27,7 @@
       "description": "Apple Clang from the Xcode Command Line Tools.",
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Darwin" },
       "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++"
       }
     },
@@ -61,6 +63,7 @@
       "description": "MinGW-w64 g++ (the ABI of the CasADi wheel on Windows) with the optional sparse-NLP backend. Put MinGW first on PATH. See docs/milestone5_setup.md.",
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
       "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc",
         "CMAKE_CXX_COMPILER": "g++",
         "CMAKE_BUILD_TYPE": "Release",
         "STRANGETIDE_WITH_CASADI": "ON",

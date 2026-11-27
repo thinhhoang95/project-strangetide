@@ -13,6 +13,8 @@ One page per source file in [`src/`](../../src). Headers are in `include/strange
 | [aircraft](aircraft.md) | aircraft model, validation, synthetic twinjet | table, airdata, atmosphere |
 | [aircraft_io](aircraft_io.md) | aircraft package JSON (`strangetide.aircraft/1`) | aircraft, quantity |
 | [weather](weather.md) | weather interface; column weather with wind gradient | atmosphere, geodesy |
+| [grib2](grib2.md) | GRIB2 decoder: regular lat/lon, simple/complex/CCSDS packing, bit-maps, crop | libaec |
+| [gridded_weather](gridded_weather.md) | forecast weather on isobaric lat/lon grids at several times | grib2, weather, atmosphere |
 | [dynamics](dynamics.md) | 12-state point-mass right-hand side | aircraft, weather |
 | [flight_plan](flight_plan.md) | typed legs and restrictions in published bases | airdata, geodesy |
 | [route](route.md) | route compiler: TF/RF, fly-by, fly-over, projection | flight_plan, geodesy |

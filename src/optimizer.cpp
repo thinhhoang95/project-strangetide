@@ -7,6 +7,7 @@
 #include <sstream>
 
 #include "strangetide/atmosphere.hpp"
+#include "strangetide/gridded_weather.hpp"
 
 namespace strangetide {
 
@@ -29,8 +30,11 @@ std::optional<double> ground_speed_bound(const Problem& P, std::string* reason) 
         return std::nullopt;
     };
     const auto* col = dynamic_cast<const ColumnWeather*>(P.weather.get());
-    if (!col) return skip("the weather model admits no certified wind bound; set OptimizerSettings::ground_speed_bound");
-    if (col->has_linear_field()) {
+    const auto* gridded = dynamic_cast<const GriddedWeather*>(P.weather.get());
+    if (!col && !gridded) {
+        return skip("the weather model admits no certified wind bound; set OptimizerSettings::ground_speed_bound");
+    }
+    if (col && col->has_linear_field()) {
         return skip("the column has an unbounded linear wind field; set OptimizerSettings::ground_speed_bound");
     }
     const AircraftModel& ac = P.aircraft;
@@ -49,11 +53,22 @@ std::optional<double> ground_speed_bound(const Problem& P, std::string* reason) 
     const double mmo = ac.mmo.basis == airdata::SpeedBasis::Mach ? ac.mmo.value + 1e-3 : kInf;
     if (!(vmo_cas < kInf) && !(mmo < kInf)) return skip("no VMO/MMO placard in a supported basis");
 
+    const double p_ceiling = atmosphere::isa_pressure(ac.max_operating_pressure_altitude + 500.0 * units::ft);
+    if (gridded) {
+        // Every sample interpolates its nodes convexly: no wind exceeds the largest
+        // node wind. TAS at fixed CAS or Mach grows as p falls and T rises, so the
+        // ceiling pressure with the warmest node temperature (+15 K for the
+        // standard-lapse extrapolation below the lowest level) bounds it.
+        const double T = gridded->max_temperature() + 15.0;
+        const double a = atmosphere::ambient_from_pT(p_ceiling, T).a;
+        const double tas_vmo = vmo_cas < kInf ? airdata::tas_from_cas(vmo_cas, p_ceiling, T) : kInf;
+        const double tas_mmo = mmo < kInf ? mmo * a : kInf;
+        return std::min(tas_vmo, tas_mmo) + gridded->max_wind_speed();
+    }
     // TAS bound per 100 m band from the band's lowest pressure (top) and highest
     // temperature (an end: temperature is piecewise linear with no interior
     // maximum below 20 km). TAS at fixed CAS or Mach grows as p falls and T rises.
     const atmosphere::AtmosphereColumn& column = col->column();
-    const double p_ceiling = atmosphere::isa_pressure(ac.max_operating_pressure_altitude + 500.0 * units::ft);
     double tas_max = 0;
     const double dz = 100.0;
     for (double z = -1000.0;; z += dz) {

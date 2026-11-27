@@ -4,6 +4,12 @@
 - `default_config_sequences` returns the package's `approach_sequences`, or four default flap/gear/speedbrake orders.
 - `parse_scenario_json` / `load_scenario_file` (`strangetide.scenario/1`). Every quantity is `{"value","unit"}` or a compact string (`"20 NM"`); altitudes, speeds, vertical speeds, positions, restrictions and times also take the [friendly](friendly.md) forms.
   - aircraft: `"synthetic"`, `"b737-800-prior"` or a package path; column weather; `qnh`, `transition_altitude`.
+  - weather: a column (`msl_pressure`, `isa_deviation`, `geoid_undulation`, `wind` layers), or gridded forecast weather from GRIB2 files ([gridded_weather](gridded_weather.md)):
+    - `"weather": {"grib": [files...], "region": "auto" | "all" | {"lat": [s, n], "lon": [w, e]}, "margin_deg": 3, "vertical_wind": false, "outside": "error" | "clamp"}`; file paths are relative to the scenario;
+    - attached once the route is compiled: `"auto"` crops the grid to the route's box plus the margin;
+    - every route sample point must lie inside the grid and the epoch inside the forecast times (`weather.coverage`), unless `"outside": "clamp"` (warning, edge values held);
+    - `geoid_undulation` applies to both models;
+    - `STRANGETIDE_AIRAC_DIR` (environment) overrides a scenario's `airac` path, so several checkouts can share one licensed cycle.
   - route:
     - inline `legs` with `fix`, `position`, `type`, `fly_over`, `corridor`, `altitude`, `speed`, `rta`, `hold`;
     - or an AIRAC request (`allow_airway_reversal` optional);
@@ -36,5 +42,6 @@
 - Examples:
   - [vvts_n500_baom1s.json](../../data/scenarios/vvts_n500_baom1s.json);
   - [sgn_han_b738.json](../../data/scenarios/sgn_han_b738.json) (`tests/test_sgn_han.cpp`);
+  - [sgn_han_b738_gfs.json](../../data/scenarios/sgn_han_b738_gfs.json): the same flight in GFS forecast winds (`data/weather/`);
   - partial runs in friendly form: [partial_descent.json](../../data/scenarios/partial_descent.json), [partial_climb.json](../../data/scenarios/partial_climb.json), [partial_hold.json](../../data/scenarios/partial_hold.json), [partial_two_points.json](../../data/scenarios/partial_two_points.json);
   - constraint forms and hard vs soft: [constraints_forms.json](../../data/scenarios/constraints_forms.json), [constraints_soft_rta.json](../../data/scenarios/constraints_soft_rta.json), [constraints_soft_altitude.json](../../data/scenarios/constraints_soft_altitude.json).

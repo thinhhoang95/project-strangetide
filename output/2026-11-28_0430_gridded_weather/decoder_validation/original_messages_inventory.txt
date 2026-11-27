@@ -1,0 +1,5 @@
+﻿D:\project-strangetide\tests\data\weather\ecmwf_20261127_12z_0h_t250_u250.grib2: 2 messages
+           0  t      level 100      250.0  run 2026-11-27T12:00:00.000Z +  0.0 h  grid 3.0 1440x721  pack 5.42
+      270846  u      level 100      250.0  run 2026-11-27T12:00:00.000Z +  0.0 h  grid 3.0 1440x721  pack 5.42
+D:\project-strangetide\tests\data\weather\gfs_20261127_12z_f000_tmp250_global.grib2: 1 messages
+           0  t      level 100      250.0  run 2026-11-27T12:00:00.000Z +  0.0 h  grid 3.0 1440x721  pack 5.3
