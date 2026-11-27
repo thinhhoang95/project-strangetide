@@ -76,3 +76,6 @@ if(STRANGETIDE_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()
+
+# Optional CasADi/Ipopt sparse-NLP backend (milestone 5); off by default
+include(cmake/OptionalCasadi.cmake)

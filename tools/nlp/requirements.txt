@@ -1,0 +1,5 @@
+# Python environment for prototyping the milestone-5 sparse NLP (CasADi Opti + Ipopt).
+# The casadi wheel also provides the C++ headers, libcasadi, solver plugins and the
+# CMake package used by -DSTRANGETIDE_WITH_CASADI=ON (see docs/milestone5_setup.md).
+casadi==3.8.2
+numpy==2.5.5

@@ -53,18 +53,42 @@
       "displayName": "macOS Clang Release",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     }
+,
+    {
+      "name": "windows-mingw-nlp",
+      "inherits": "base",
+      "displayName": "Windows MinGW g++ Release + CasADi/Ipopt",
+      "description": "MinGW-w64 g++ (the ABI of the CasADi wheel on Windows) with the optional sparse-NLP backend. Put MinGW first on PATH. See docs/milestone5_setup.md.",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "g++",
+        "CMAKE_BUILD_TYPE": "Release",
+        "STRANGETIDE_WITH_CASADI": "ON",
+        "STRANGETIDE_PYTHON": "D:/opt/strangetide-nlp/Scripts/python.exe"
+      }
+    },
+    {
+      "name": "macos-nlp",
+      "inherits": "macos-clang",
+      "displayName": "macOS Clang Release + CasADi/Ipopt",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "STRANGETIDE_WITH_CASADI": "ON" }
+    }
   ],
   "buildPresets": [
     { "name": "windows-debug", "configurePreset": "windows-debug" },
     { "name": "windows-release", "configurePreset": "windows-release" },
     { "name": "macos-debug", "configurePreset": "macos-debug" },
-    { "name": "macos-release", "configurePreset": "macos-release" }
+    { "name": "macos-release", "configurePreset": "macos-release" },
+    { "name": "windows-mingw-nlp", "configurePreset": "windows-mingw-nlp" },
+    { "name": "macos-nlp", "configurePreset": "macos-nlp" }
   ],
   "testPresets": [
     { "name": "base", "hidden": true, "output": { "outputOnFailure": true } },
     { "name": "windows-debug", "inherits": "base", "configurePreset": "windows-debug" },
     { "name": "windows-release", "inherits": "base", "configurePreset": "windows-release" },
     { "name": "macos-debug", "inherits": "base", "configurePreset": "macos-debug" },
-    { "name": "macos-release", "inherits": "base", "configurePreset": "macos-release" }
+    { "name": "macos-release", "inherits": "base", "configurePreset": "macos-release" },
+    { "name": "windows-mingw-nlp", "inherits": "base", "configurePreset": "windows-mingw-nlp" },
+    { "name": "macos-nlp", "inherits": "base", "configurePreset": "macos-nlp" }
   ]
 }

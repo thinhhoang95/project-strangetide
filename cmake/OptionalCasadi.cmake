@@ -1,0 +1,62 @@
+# Optional sparse-NLP backend (plan milestone 5): CasADi with Ipopt/MUMPS.
+#
+# Off by default: the core library and the rollout optimizer never depend on it.
+# When on, `strangetide::casadi` is available to optimization targets, and a
+# smoke test checks that the Ipopt plugin loads and solves at run time.
+#
+# CasADi is found as a CMake package (casadi-config.cmake). Pass -Dcasadi_DIR,
+# or let this module ask Python where the `casadi` wheel lives
+# (STRANGETIDE_PYTHON, default: `python`). The PyPI wheel ships the C++ headers,
+# libcasadi, the Ipopt/MUMPS plugins and the CMake package.
+#
+# ABI: on Windows the wheel's C++ libraries are built with MinGW-w64 GCC. They
+# link only from a MinGW GCC build (see docs/milestone5_setup.md); clang-cl and
+# MSVC use the Microsoft C++ ABI and cannot use them.
+
+option(STRANGETIDE_WITH_CASADI "Build the optional CasADi/Ipopt sparse-NLP backend" OFF)
+
+if(NOT STRANGETIDE_WITH_CASADI)
+    return()
+endif()
+
+if(WIN32 AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    message(FATAL_ERROR
+        "STRANGETIDE_WITH_CASADI: the available CasADi C++ binaries for Windows are MinGW-built and "
+        "cannot link with clang-cl/MSVC. Configure with MinGW g++ (preset windows-mingw-nlp), or provide "
+        "an MSVC build of CasADi with its Ipopt plugin via -Dcasadi_DIR.")
+endif()
+
+if(NOT casadi_DIR)
+    set(STRANGETIDE_PYTHON "python" CACHE STRING "Python interpreter with the casadi wheel installed")
+    execute_process(
+        COMMAND "${STRANGETIDE_PYTHON}" -c "import casadi, os; print(os.path.dirname(casadi.__file__))"
+        OUTPUT_VARIABLE _strangetide_casadi_root
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE _strangetide_casadi_rc
+        ERROR_QUIET)
+    if(_strangetide_casadi_rc EQUAL 0 AND EXISTS "${_strangetide_casadi_root}/cmake/casadi-config.cmake")
+        set(casadi_DIR "${_strangetide_casadi_root}/cmake" CACHE PATH "CasADi CMake package directory" FORCE)
+    endif()
+endif()
+
+find_package(casadi CONFIG REQUIRED)
+get_target_property(_strangetide_casadi_dll casadi::casadi IMPORTED_LOCATION_RELEASE)
+get_filename_component(STRANGETIDE_CASADI_RUNTIME_DIR "${_strangetide_casadi_dll}" DIRECTORY)
+message(STATUS "CasADi ${casadi_VERSION} from ${casadi_DIR}; runtime plugins in ${STRANGETIDE_CASADI_RUNTIME_DIR}")
+
+add_library(strangetide_casadi INTERFACE)
+target_link_libraries(strangetide_casadi INTERFACE casadi::casadi)
+add_library(strangetide::casadi ALIAS strangetide_casadi)
+
+# Smoke test: build a tiny Opti problem and solve it with Ipopt (plugin loaded at run time).
+add_executable(strangetide_nlp_smoke tools/nlp/casadi_smoke.cpp)
+target_link_libraries(strangetide_nlp_smoke PRIVATE strangetide::casadi)
+if(STRANGETIDE_BUILD_TESTS)
+    enable_testing()
+    add_test(NAME nlp_casadi_ipopt_smoke COMMAND strangetide_nlp_smoke)
+    if(WIN32)
+        # libcasadi and its solver plugins are found through PATH at run time.
+        set_tests_properties(nlp_casadi_ipopt_smoke PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${STRANGETIDE_CASADI_RUNTIME_DIR}")
+    endif()
+endif()
