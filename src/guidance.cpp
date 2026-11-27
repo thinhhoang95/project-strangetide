@@ -1,0 +1,218 @@
+#include "strangetide/guidance.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include "strangetide/atmosphere.hpp"
+#include "strangetide/geodesy.hpp"
+
+namespace strangetide {
+
+std::string_view to_string(VerticalMode mode) {
+    switch (mode) {
+        case VerticalMode::Climb: return "CLIMB";
+        case VerticalMode::Cruise: return "CRUISE";
+        case VerticalMode::Descent: return "DESCENT";
+        case VerticalMode::AltitudeHold: return "ALT_HOLD";
+    }
+    return "?";
+}
+
+std::string describe(const ConfigSequence& sequence, const AircraftModel& ac) {
+    std::string s;
+    for (const ConfigStep& step : sequence) {
+        if (!s.empty()) s += '>';
+        switch (step.kind) {
+            case ConfigStep::Kind::Flap: {
+                const std::string name = step.detent >= 0 && step.detent < ac.detent_count()
+                                             ? ac.flaps[static_cast<std::size_t>(step.detent)].name
+                                             : std::to_string(step.detent);
+                const bool numeric = !name.empty() && name.find_first_not_of("0123456789") == std::string::npos;
+                s += numeric ? "F" + name : name;
+                break;
+            }
+            case ConfigStep::Kind::GearDown: s += "GEAR"; break;
+            case ConfigStep::Kind::SpeedbrakeExtend: s += "SB+"; break;
+            case ConfigStep::Kind::SpeedbrakeRetract: s += "SB-"; break;
+        }
+    }
+    return s;
+}
+
+double altitude_in_datum(const StageContext& ctx, AltitudeDatum datum, double altimeter_setting) {
+    switch (datum) {
+        case AltitudeDatum::PressureAltitude: return ctx.air.pressure_altitude;
+        case AltitudeDatum::Qnh: return atmosphere::baro_altitude(ctx.air.p, altimeter_setting);
+        case AltitudeDatum::Msl: return ctx.air.h_msl;
+        case AltitudeDatum::Ellipsoidal: return ctx.h;
+    }
+    return ctx.air.h_msl;
+}
+
+double datum_rate_factor(const StageContext& ctx, AltitudeDatum datum) {
+    if (datum == AltitudeDatum::PressureAltitude || datum == AltitudeDatum::Qnh) {
+        // dHp/dz = (rho g) / (rho_isa(Hp) g0) = (T_isa(Hp) / T) (g / g0) at the same pressure.
+        return atmosphere::isa_temperature(ctx.air.pressure_altitude) / ctx.air.T * (ctx.g / phys::g0);
+    }
+    return 1.0;
+}
+
+double to_cas(const StageContext& ctx, const AircraftModel& ac, double value, airdata::SpeedBasis basis) {
+    using airdata::SpeedBasis;
+    switch (basis) {
+        case SpeedBasis::IAS: return ac.cas_from_ias(value, ctx.flap);
+        case SpeedBasis::CAS: return value;
+        case SpeedBasis::EAS:
+            return airdata::cas_from_tas(airdata::tas_from_eas(value, ctx.air.rho), ctx.air.p, ctx.air.T);
+        case SpeedBasis::Mach: return airdata::cas_from_mach(value, ctx.air.p);
+        case SpeedBasis::TAS:
+        case SpeedBasis::GroundSpeed:  // planning approximation: treated as TAS
+            return airdata::cas_from_tas(value, ctx.air.p, ctx.air.T);
+    }
+    return value;
+}
+
+double min_operating_cas(const StageContext& ctx, const AircraftModel& ac) {
+    const double vs_eas = ac.stall_eas(ctx.mass, ctx.flap, 1.0);
+    const double vmin_eas = ctx.aero.min_speed_ratio * vs_eas;
+    return airdata::cas_from_tas(airdata::tas_from_eas(vmin_eas, ctx.air.rho), ctx.air.p, ctx.air.T);
+}
+
+double speed_target_cas(const StageContext& ctx, double station, const GuidanceState& gs, const GuidanceInputs& in) {
+    const AircraftModel& ac = *in.aircraft;
+    const ProfileParams& prof = *in.profile;
+    const double p = ctx.air.p;
+    double target = 0;
+    if (!gs.descent_started) {
+        target = gs.mode == VerticalMode::Climb
+                     ? std::min(prof.climb_cas, airdata::cas_from_mach(prof.climb_mach, p))
+                     : airdata::cas_from_mach(prof.cruise_mach, p);
+    } else {
+        target = std::min(prof.descent_cas, airdata::cas_from_mach(prof.descent_mach, p));
+    }
+
+    if (gs.decel_started && in.sequence) {
+        const ConfigSequence& seq = *in.sequence;
+        std::size_t k = gs.next_config_step;
+        for (; k < seq.size(); ++k) {
+            const ConfigStep& step = seq[k];
+            if (step.kind == ConfigStep::Kind::Flap) {
+                const SpeedPlacard& vfe = ac.flaps[static_cast<std::size_t>(step.detent)].vfe;
+                target = std::min(target, to_cas(ctx, ac, vfe.value, vfe.basis) - prof.placard_margin);
+                break;
+            }
+            if (step.kind == ConfigStep::Kind::GearDown) {
+                target = std::min(target, to_cas(ctx, ac, ac.vlo_extend.value, ac.vlo_extend.basis) -
+                                              prof.placard_margin);
+                break;
+            }
+        }
+        if (gs.next_config_step >= seq.size()) {
+            target = std::min(target, to_cas(ctx, ac, prof.approach_ias, airdata::SpeedBasis::IAS));
+        }
+    }
+
+    if (gs.persistent_speed_limit < 1e100) {
+        target = std::min(target, to_cas(ctx, ac, gs.persistent_speed_limit, gs.persistent_speed_basis) -
+                                      2.0 * units::kt);
+    }
+
+    // Plan decelerations so speed restrictions ahead are met at their crossings.
+    // The planned rate `a` is a TAS deceleration in time (kept below the law's
+    // limit); in CAS it is a * CAS/TAS, and along the ground dV/ds = rate / GS.
+    // The profile ends one tracking time-constant early so the lag is absorbed.
+    const double gspeed = std::max(ctx.air.ground_speed, 30.0);
+    const double cas_rate = in.gains.speed_constraint_decel * ctx.air.cas / std::max(ctx.V, 30.0);
+    const double lead = gspeed / in.gains.k_speed;
+    for (const SpeedConstraintAhead& c : in.speed_constraints) {
+        if (!c.window.has_upper() || c.station < station - 1.0) continue;
+        const double vlim = to_cas(ctx, ac, c.window.upper, c.window.basis) - 3.0 * units::kt;
+        const double dist = std::max(0.0, c.station - station - lead);
+        target = std::min(target, vlim + cas_rate * dist / gspeed);
+    }
+
+    // Never target below the minimum operating speed of the actual configuration:
+    // slower speeds are reachable only by extending (the deceleration schedule).
+    target = std::max(target, min_operating_cas(ctx, ac) + 3.0 * units::kt);
+
+    if (prof.speed_limit_ias > 0) {
+        // Descending: decelerate before reaching the limit altitude. Climbing or
+        // level: hold the limit until above it.
+        const double h_qnh = atmosphere::baro_altitude(p, in.qnh);
+        const double band = gs.descent_started ? 3000.0 * units::ft : 0.0;
+        if (h_qnh < prof.speed_limit_altitude + band) {
+            target = std::min(target, to_cas(ctx, ac, prof.speed_limit_ias - 5.0 * units::kt, airdata::SpeedBasis::IAS));
+        }
+    }
+
+    target = std::min(target, to_cas(ctx, ac, ac.vmo.value, ac.vmo.basis) - 5.0 * units::kt);
+    target = std::min(target, airdata::cas_from_mach(ac.mmo.value - 0.01, p));
+    return target;
+}
+
+void compute_guidance(const StageContext& ctx, const PathProjection& proj, const GuidanceState& gs,
+                      const GuidanceInputs& in, GuidanceOutput& out) {
+    const AircraftModel& ac = *in.aircraft;
+    const GuidanceGains& g = in.gains;
+
+    // ---- vertical ----
+    out.target_cas = speed_target_cas(ctx, proj.station, gs, in);
+    const double v_target = airdata::tas_from_cas(out.target_cas, ctx.air.p, ctx.air.T);
+    const double dv_des = std::clamp(g.k_speed * (v_target - ctx.V), -g.max_decel, g.max_accel);
+
+    const double n_steady = std::cos(ctx.gamma) / std::max(std::cos(ctx.bank), 0.3);
+    const double drag = aero_forces(ctx, ac, n_steady).drag;
+
+    double thrust_cmd = 0;
+    double gamma_target = 0;
+    auto energy_gamma = [&](double thrust) {
+        const double s = ((thrust - drag) / ctx.mass - ctx.a_wind_v + ctx.frame_v - dv_des) / ctx.g;
+        return std::asin(std::clamp(s, -1.0, 1.0));
+    };
+    switch (gs.mode) {
+        case VerticalMode::Climb:
+            thrust_cmd = ctx.thrust_max;
+            gamma_target = std::clamp(energy_gamma(ctx.thrust), 0.0, g.gamma_max);
+            break;
+        case VerticalMode::Descent:
+            thrust_cmd = ctx.thrust_idle;
+            gamma_target = std::clamp(energy_gamma(ctx.thrust), g.gamma_min, 0.0);
+            break;
+        case VerticalMode::Cruise:
+        case VerticalMode::AltitudeHold: {
+            const double h = altitude_in_datum(ctx, gs.hold_datum, gs.hold_setting);
+            const double hdot_datum = std::clamp(g.k_alt * (gs.hold_altitude - h), -g.max_vs_hold, g.max_vs_hold);
+            const double hdot_geo = hdot_datum / datum_rate_factor(ctx, gs.hold_datum);
+            gamma_target = std::asin(std::clamp((hdot_geo - ctx.wx.wind[2]) / ctx.V, -0.25, 0.25));
+            thrust_cmd = drag + ctx.mass * ctx.g * std::sin(gamma_target) +
+                         ctx.mass * (dv_des + ctx.a_wind_v - ctx.frame_v);
+            break;
+        }
+    }
+    out.gamma_target = gamma_target;
+    out.controls.thrust_cmd = thrust_cmd;
+    out.controls.gamma_dot_cmd = (gamma_target - ctx.gamma) / ac.tau_gamma;
+
+    // ---- lateral ----
+    const double vg = std::max(ctx.air.ground_speed, 1.0);
+    const double l1 = std::max(vg * g.l1_time, 1500.0);
+    const double chi_cmd = proj.azimuth - std::atan(proj.cross_track / l1);
+    const CompiledRoute& route = *in.route;
+    const double s_ahead = proj.station + vg * g.anticipation_time;
+    const double kappa = route.segments()[static_cast<std::size_t>(route.segment_at(s_ahead))].curvature();
+    const double chi_dot = kappa * vg + geo::wrap_pi(chi_cmd - ctx.track) / g.track_tau;
+    const double crab = std::cos(ctx.psi - ctx.track);
+    const double psi_dot = vg * chi_dot / (ctx.V * std::max(crab, 0.3));
+    double bank_cmd = std::atan(ctx.V * psi_dot / ctx.g);
+
+    const double n_avail = std::min({ac.n_cmd_max, ctx.n_stall, ctx.n_buffet});
+    const double cg = std::cos(ctx.gamma);
+    double lift_bank = 0;
+    out.wings_level_infeasible = n_avail <= cg;
+    if (!out.wings_level_infeasible) lift_bank = std::acos(cg / n_avail);
+    out.bank_limit = std::min(ac.bank_max_cmd, lift_bank);
+    bank_cmd = std::clamp(bank_cmd, -out.bank_limit, out.bank_limit);
+    out.controls.bank_cmd = bank_cmd;
+}
+
+}  // namespace strangetide

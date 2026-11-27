@@ -1,0 +1,128 @@
+
+=== 1. Baseline schedule, 40 kt westerly at altitude ===
+route: SYNA -TF-> SYNB (fly-by, RTA 1380-1440 s) -TF-> SYNG (gate 3000 ft QNH, 130-155 kt IAS, FULL, gear down)
+fly-by radius 7.81237 NM, route length 332.154 NM
+baseline: FL350 M0.780, descent 280 kt, TOD 105.0 NM before gate, decel 30.0 NM before gate, config F1>F2>GEAR>F3>FULL
+status reached_gate, all constraints satisfied
+  ETA 2026-11-27T06:55:56.713Z (+3356.7 s), fuel 1377.9 kg, objective 1377.9
+  RK4 (event-aligned): 1200 steps, 4964 RHS evaluations, 11 event localizations, 27.3 ms wall
+  model SYN-TWIN-1@0.1.0, weather column-weather/1 msl=1010hPa isa+5K wind=270/16-40kt
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+SYNA             0.0  2026-11-27T06:00:00.000Z     FL350    264.4   0.780    424.6     64000  0.00
+SYNB          1421.1  2026-11-27T06:23:41.108Z     FL350    264.4   0.780    416.5     63198  0.00
+SYNG          3356.7  2026-11-27T06:55:56.713Z      2700    140.0   0.229    133.3     62622  4.00
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             68.21  kt          2024.8  SYN SYNG
+envelope.mmo                            0.0399  Mach        1453.1  SYN SYNG
+envelope.min_speed                       14.11  kt          3189.7  SYN SYNG
+envelope.lift                            0.844  g           3181.7  SYN SYNG
+envelope.buffet                          0.436  g           1412.0  SYN SYNG
+envelope.buffet_reserve                  0.173  g              0.0  SYN SYNB
+envelope.bank                            14.26  deg         1412.0  SYN SYNG
+envelope.bank_available                  14.82  deg         1412.0  SYN SYNG
+envelope.load                            0.924  g           2849.1  SYN SYNG
+envelope.ceiling                        4800.0  ft             0.0  SYN SYNB
+route.corridor                           0.995  NM          1453.1  SYN SYNG
+rta.SYN SYNB                             18.89  s           1421.1  SYN SYNB
+envelope.vfe                              4.45  kt          2850.6  SYN SYNG
+envelope.speed_limit                     34.88  kt          2788.6  SYN SYNG
+config.speedbrake_flap                   1.219  detent      2854.6  SYN SYNG
+envelope.vlo_extend                      54.00  kt          2849.1  SYN SYNG
+envelope.vle                             84.45  kt          2850.6  SYN SYNG
+gate.altitude                              0.0  ft          3356.7  SYN SYNG
+gate.speed                               10.00  kt          3356.7  SYN SYNG
+gate.flap                                0.000  detent      3356.7  SYN SYNG
+gate.gear                                0.000  fraction    3356.7  SYN SYNG
+gate.speedbrake                         -0.000  fraction    3356.7  SYN SYNG
+fuel.reserve                            5272.1  kg          3356.7  SYN SYNG
+mass.landing                            3527.9  kg          3356.7  SYN SYNG
+full replay (Dormand-Prince 5(4) + extremum search): accepted, 75.4362 ms, max crossing-time error 0.0199489 s, fuel error 0.034344 kg
+  wrote output/2026-11-28_0052_sgn_han_b738/03_first_build_rerun\1_baseline.csv and .json
+
+=== 2. Optimize the schedule for the 40 kt westerly ===
+outcome: verified_feasible - verified candidate: fuel 1279.53 kg, objective 1279.53 (baseline 1377.92)
+rollouts 193, wall 11.00 s
+baseline: feasible (replay-verified), objective 1377.9
+accepted: FL350 M0.785, descent 280 kt, TOD 110.9 NM before gate, decel 3.2 NM before gate, config SB+>F1>F2>GEAR>F3>FULL
+replay: accepted (accepted), max crossing-time error 0.026 s, fuel error 0.04 kg, replay wall 121.1 ms
+candidates:
+  M0.74 seq 0                infeasible J=1256.8 rta margin -62.1 s
+  M0.77 seq 0                infeasible J=1331.5 rta margin -0.8 s
+  M0.8 seq 0                 feasible   J=1366.7 rta margin 3.8 s
+  refine M0.785              feasible   J=1348.9 rta margin 28.5 s
+  M0.785 seq 1               feasible   J=1339.5 rta margin 28.5 s
+  M0.785 seq 2               feasible   J=1368.6 rta margin 28.5 s
+  M0.785 seq 3               feasible   J=1279.5 rta margin 28.5 s
+status reached_gate, all constraints satisfied
+  ETA 2026-11-27T06:53:31.521Z (+3211.5 s), fuel 1279.5 kg, objective 1279.5
+  RK4 (event-aligned): 1143 steps, 4664 RHS evaluations, 7 event localizations, 65.5 ms wall
+  model SYN-TWIN-1@0.1.0, weather column-weather/1 msl=1010hPa isa+5K wind=270/16-40kt
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+SYNA             0.0  2026-11-27T06:00:00.000Z     FL350    264.4   0.780    424.6     64000  0.00
+SYNB          1411.5  2026-11-27T06:23:31.479Z     FL350    266.3   0.785    419.4     63195  0.00
+SYNG          3211.5  2026-11-27T06:53:31.521Z      2701    154.9   0.253    148.9     62720  4.00
+  wrote output/2026-11-28_0052_sgn_han_b738/03_first_build_rerun\2_optimized_headwind.csv and .json
+
+=== 3. Same schedule, headwind removed (only the wind changes) ===
+schedule: FL350 M0.785, descent 280 kt, TOD 110.9 NM before gate, decel 3.2 NM before gate, config SB+>F1>F2>GEAR>F3>FULL
+status reached_gate, 2 violation(s)
+  ETA 2026-11-27T06:49:00.871Z (+2940.9 s), fuel 1153.9 kg, objective 1153.9
+  RK4 (event-aligned): 1044 steps, 4332 RHS evaluations, 12 event localizations, 93.5 ms wall
+  model SYN-TWIN-1@0.1.0, weather column-weather/1 msl=1010hPa isa+5K wind=270/0-0kt
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+SYNA             0.0  2026-11-27T06:00:00.000Z     FL350    264.4   0.780    453.6     64000  0.00
+SYNB          1321.8  2026-11-27T06:22:01.800Z     FL350    266.3   0.785    456.5     63246  0.00
+SYNG          2940.9  2026-11-27T06:49:00.871Z      2762    164.0   0.267    176.6     62846  4.00
+violations:
+constraint                              margin  unit         t [s]  leg
+rta.SYN SYNB                            -58.20  s           1321.8  SYN SYNB   <-- VIOLATED
+gate.speed                               -8.98  kt          2940.9  SYN SYNG   <-- VIOLATED
+  wrote output/2026-11-28_0052_sgn_han_b738/03_first_build_rerun\3_original_schedule_no_wind.csv and .json
+
+=== 4. Re-optimize for the new wind ===
+outcome: verified_feasible - verified candidate: fuel 1115.06 kg, objective 1115.06
+rollouts 262, wall 23.18 s
+baseline: infeasible, objective 1153.9
+accepted: FL350 M0.740, descent 280 kt, TOD 117.3 NM before gate, decel 4.1 NM before gate, config F1>F2>GEAR>F3>FULL
+replay: accepted (accepted), max crossing-time error 0.027 s, fuel error 0.04 kg, replay wall 238.1 ms
+candidates:
+  M0.74 seq 3                feasible   J=1137.6 rta margin 20.6 s
+  M0.77 seq 3                infeasible J=1146.9 rta margin -32.7 s
+  M0.8 seq 3                 infeasible J=1163.1 rta margin -82.5 s
+  refine M0.755              infeasible J=1142.3 rta margin -6.4 s
+  M0.74 seq 0                feasible   J=1115.1 rta margin 20.6 s
+  M0.74 seq 1                feasible   J=1115.7 rta margin 20.6 s
+  M0.74 seq 2                feasible   J=1115.1 rta margin 20.6 s
+status reached_gate, all constraints satisfied
+  ETA 2026-11-27T06:51:31.690Z (+3091.7 s), fuel 1115.1 kg, objective 1115.1
+  RK4 (event-aligned): 1100 steps, 4484 RHS evaluations, 7 event localizations, 96.8 ms wall
+  model SYN-TWIN-1@0.1.0, weather column-weather/1 msl=1010hPa isa+5K wind=270/0-0kt
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+SYNA             0.0  2026-11-27T06:00:00.000Z     FL350    264.4   0.780    453.6     64000  0.00
+SYNB          1400.6  2026-11-27T06:23:20.643Z     FL350    249.5   0.740    430.4     63268  0.00
+SYNG          3091.7  2026-11-27T06:51:31.690Z      2838    154.6   0.253    166.9     62885  4.00
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             68.33  kt          1946.7  SYN SYNG
+envelope.mmo                            0.0400  Mach           0.0  SYN SYNB
+envelope.min_speed                        3.40  kt          3012.0  SYN SYNG
+envelope.lift                            0.752  g           3012.0  SYN SYNG
+envelope.buffet                          0.417  g           1396.0  SYN SYNG
+envelope.buffet_reserve                  0.162  g             64.0  SYN SYNB
+envelope.bank                            13.24  deg         1396.0  SYN SYNG
+envelope.bank_available                  13.80  deg         1396.0  SYN SYNG
+envelope.load                            0.964  g           3014.0  SYN SYNG
+envelope.ceiling                        4800.0  ft             0.0  SYN SYNB
+route.corridor                           0.993  NM          1432.6  SYN SYNG
+rta.SYN SYNB                             20.64  s           1400.6  SYN SYNB
+envelope.speed_limit                      4.22  kt          2612.7  SYN SYNG
+envelope.vlo_extend                      56.09  kt          3012.0  SYN SYNG
+envelope.vfe                              5.03  kt          3053.3  SYN SYNG
+envelope.vle                             86.92  kt          3014.0  SYN SYNG
+gate.altitude                            138.5  ft          3091.7  SYN SYNG
+gate.speed                                0.37  kt          3091.7  SYN SYNG
+gate.flap                                0.000  detent      3091.7  SYN SYNG
+gate.gear                                0.000  fraction    3091.7  SYN SYNG
+gate.speedbrake                         -0.000  fraction    3091.7  SYN SYNG
+fuel.reserve                            5534.9  kg          3091.7  SYN SYNG
+mass.landing                            3265.1  kg          3091.7  SYN SYNG
+  wrote output/2026-11-28_0052_sgn_han_b738/03_first_build_rerun\4_reoptimized_no_wind.csv and .json

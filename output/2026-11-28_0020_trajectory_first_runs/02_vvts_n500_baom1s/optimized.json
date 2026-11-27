@@ -1,0 +1,576 @@
+{
+  "crossings": [
+    {
+      "cas_kt": 264.4201518126049,
+      "fix": "PANDI",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 491.56027759584487,
+      "ias_kt": 264.4201518126049,
+      "leg_id": "ROUTE PANDI",
+      "mach": 0.78,
+      "mass_kg": 64500.0,
+      "pressure_altitude_ft": 35000.0,
+      "qnh_altitude_ft": 34883.73313721303,
+      "station_nm": 3.928702815433815e-14,
+      "t_s": 0.0,
+      "utc": "2026-11-27T22:00:00.000Z"
+    },
+    {
+      "cas_kt": 249.56188987933157,
+      "fix": "AGSAM",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 468.1392089702398,
+      "ias_kt": 249.56188987933157,
+      "leg_id": "AWY N500 PANDI-AGSAM",
+      "mach": 0.7400106431057834,
+      "mass_kg": 64164.5355658777,
+      "pressure_altitude_ft": 35000.0,
+      "qnh_altitude_ft": 34883.73313721303,
+      "station_nm": 83.71431197904413,
+      "t_s": 643.5655905894329,
+      "utc": "2026-11-27T22:10:43.566Z"
+    },
+    {
+      "cas_kt": 249.5618625521986,
+      "fix": "MIMUX",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 468.10931494570417,
+      "ias_kt": 249.5618625521986,
+      "leg_id": "AWY N500 AGSAM-MIMUX",
+      "mach": 0.7400105690587538,
+      "mass_kg": 63801.125680262194,
+      "pressure_altitude_ft": 35000.0,
+      "qnh_altitude_ft": 34883.73313721303,
+      "station_nm": 171.79252317964085,
+      "t_s": 1322.1357665249166,
+      "utc": "2026-11-27T22:22:02.136Z"
+    },
+    {
+      "cas_kt": 249.56183643364602,
+      "fix": "DAMVO",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 468.227471812333,
+      "ias_kt": 249.56183643364602,
+      "leg_id": "AWY N500 MIMUX-DAMVO",
+      "mach": 0.7400104982865553,
+      "mass_kg": 63420.25032898061,
+      "pressure_altitude_ft": 35000.0,
+      "qnh_altitude_ft": 34883.73313721303,
+      "station_nm": 264.43354002843313,
+      "t_s": 2035.6775903775651,
+      "utc": "2026-11-27T22:33:55.678Z"
+    },
+    {
+      "cas_kt": 249.56182265005313,
+      "fix": "AGSIS",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 468.1717854911222,
+      "ias_kt": 249.56182265005313,
+      "leg_id": "AWY N500 DAMVO-AGSIS",
+      "mach": 0.7400104609378091,
+      "mass_kg": 63246.20859418024,
+      "pressure_altitude_ft": 35000.0,
+      "qnh_altitude_ft": 34883.73313721303,
+      "station_nm": 306.8661216941012,
+      "t_s": 2362.533653166182,
+      "utc": "2026-11-27T22:39:22.534Z"
+    },
+    {
+      "cas_kt": 281.46181312527574,
+      "fix": "PTH",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 428.8054930921361,
+      "ias_kt": 281.46181312527574,
+      "leg_id": "AWY N500 AGSIS-PTH",
+      "mach": 0.6526511034294941,
+      "mass_kg": 63202.685530729264,
+      "pressure_altitude_ft": 23257.38652424459,
+      "qnh_altitude_ft": 23141.119661457622,
+      "station_nm": 352.01827620006793,
+      "t_s": 2716.512935328137,
+      "utc": "2026-11-27T22:45:16.513Z"
+    },
+    {
+      "cas_kt": 281.29341631980066,
+      "fix": "MATGI",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 383.8703803289666,
+      "ias_kt": 281.29341631980066,
+      "leg_id": "AWY N500 PTH-MATGI",
+      "mach": 0.571756092074424,
+      "mass_kg": 63177.33157154095,
+      "pressure_altitude_ft": 16382.949953785737,
+      "qnh_altitude_ft": 16266.683090998768,
+      "station_nm": 377.1964449867955,
+      "t_s": 2940.2553673747193,
+      "utc": "2026-11-27T22:49:00.255Z"
+    },
+    {
+      "cas_kt": 256.45197111473834,
+      "fix": "BAOMY",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 328.73392232705925,
+      "ias_kt": 256.45197111473834,
+      "leg_id": "AWY N500 MATGI-BAOMY",
+      "mach": 0.480779544546177,
+      "mass_kg": 63151.383643869965,
+      "pressure_altitude_ft": 11944.336064194527,
+      "qnh_altitude_ft": 11828.06920140756,
+      "station_nm": 395.997699042685,
+      "t_s": 3126.6237293175077,
+      "utc": "2026-11-27T22:52:06.624Z"
+    },
+    {
+      "cas_kt": 247.7208436117765,
+      "fix": "D086R",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 292.7401623942005,
+      "ias_kt": 247.7208436117765,
+      "leg_id": "STAR BAOM1S[07L] #2 D086R",
+      "mach": 0.42257003147239103,
+      "mass_kg": 63110.088490250026,
+      "pressure_altitude_ft": 6783.876867531442,
+      "qnh_altitude_ft": 6667.6100047444725,
+      "station_nm": 418.1872065653171,
+      "t_s": 3387.729988572097,
+      "utc": "2026-11-27T22:56:27.730Z"
+    },
+    {
+      "cas_kt": 156.09456827115574,
+      "fix": "TSH",
+      "flap": 4.0,
+      "gear": 1.0,
+      "ground_speed_kt": 180.29600242836491,
+      "ias_kt": 152.09456827115574,
+      "leg_id": "STAR BAOM1S[07L] #3 TSH",
+      "mach": 0.2517765203047958,
+      "mass_kg": 63062.86110597838,
+      "pressure_altitude_ft": 3594.4348412562726,
+      "qnh_altitude_ft": 3478.167978469303,
+      "station_nm": 436.18744439854476,
+      "t_s": 3656.4519158331736,
+      "utc": "2026-11-27T23:00:56.452Z"
+    }
+  ],
+  "diagnostics": [],
+  "elapsed_s": 3656.4519158331736,
+  "epoch": "2026-11-27T22:00:00.000Z",
+  "eta": "2026-11-27T23:00:56.452Z",
+  "events": [
+    {
+      "detail": "2026-11-27T22:00:00.000Z",
+      "kind": "start",
+      "station_nm": 3.928702815433815e-14,
+      "t_s": 0.0
+    },
+    {
+      "detail": "PANDI (ROUTE PANDI)",
+      "kind": "crossing",
+      "station_nm": 3.928702815433815e-14,
+      "t_s": 0.0
+    },
+    {
+      "detail": "AGSAM (AWY N500 PANDI-AGSAM)",
+      "kind": "crossing",
+      "station_nm": 83.71431197904413,
+      "t_s": 643.5655905894329
+    },
+    {
+      "detail": "MIMUX (AWY N500 AGSAM-MIMUX)",
+      "kind": "crossing",
+      "station_nm": 171.79252317964085,
+      "t_s": 1322.1357665249166
+    },
+    {
+      "detail": "DAMVO (AWY N500 MIMUX-DAMVO)",
+      "kind": "crossing",
+      "station_nm": 264.43354002843313,
+      "t_s": 2035.6775903775651
+    },
+    {
+      "detail": "AGSIS (AWY N500 DAMVO-AGSIS)",
+      "kind": "crossing",
+      "station_nm": 306.8661216941012,
+      "t_s": 2362.533653166182
+    },
+    {
+      "detail": "top of descent",
+      "kind": "phase",
+      "station_nm": 310.7800175045989,
+      "t_s": 2392.681387564314
+    },
+    {
+      "detail": "DESCENT (idle descent)",
+      "kind": "mode",
+      "station_nm": 310.7800175045989,
+      "t_s": 2392.681387564314
+    },
+    {
+      "detail": "PTH (AWY N500 AGSIS-PTH)",
+      "kind": "crossing",
+      "station_nm": 352.01827620006793,
+      "t_s": 2716.512935328137
+    },
+    {
+      "detail": "MATGI (AWY N500 PTH-MATGI)",
+      "kind": "crossing",
+      "station_nm": 377.1964449867955,
+      "t_s": 2940.2553673747193
+    },
+    {
+      "detail": "BAOMY (AWY N500 MATGI-BAOMY)",
+      "kind": "crossing",
+      "station_nm": 395.997699042685,
+      "t_s": 3126.6237293175077
+    },
+    {
+      "detail": "D086R (STAR BAOM1S[07L] #2 D086R)",
+      "kind": "crossing",
+      "station_nm": 418.1872065653171,
+      "t_s": 3387.729988572097
+    },
+    {
+      "detail": "deceleration onset (F1>F2>F3>GEAR>FULL)",
+      "kind": "phase",
+      "station_nm": 420.33588186471366,
+      "t_s": 3414.2680521473812
+    },
+    {
+      "detail": "flap 1 selected",
+      "kind": "config",
+      "station_nm": 424.9486702675251,
+      "t_s": 3474.3119266874846
+    },
+    {
+      "detail": "flap at 1",
+      "kind": "actuator",
+      "station_nm": 425.53186646926173,
+      "t_s": 3482.3119266874846
+    },
+    {
+      "detail": "flap 2 selected",
+      "kind": "config",
+      "station_nm": 429.8644886962526,
+      "t_s": 3546.0240785121177
+    },
+    {
+      "detail": "flap at 2",
+      "kind": "actuator",
+      "station_nm": 430.3110840111955,
+      "t_s": 3553.0240785121177
+    },
+    {
+      "detail": "flap 3 selected",
+      "kind": "config",
+      "station_nm": 432.2336490922294,
+      "t_s": 3584.428916661379
+    },
+    {
+      "detail": "gear down selected",
+      "kind": "config",
+      "station_nm": 432.2336490922294,
+      "t_s": 3584.428916661379
+    },
+    {
+      "detail": "flap at 3",
+      "kind": "actuator",
+      "station_nm": 432.5889935263649,
+      "t_s": 3590.428916661379
+    },
+    {
+      "detail": "gear at 1",
+      "kind": "actuator",
+      "station_nm": 432.8225998783304,
+      "t_s": 3594.428916661379
+    },
+    {
+      "detail": "flap FULL selected",
+      "kind": "config",
+      "station_nm": 433.5180771997771,
+      "t_s": 3606.555688780376
+    },
+    {
+      "detail": "flap at 4",
+      "kind": "actuator",
+      "station_nm": 433.96975846370486,
+      "t_s": 3614.555688780376
+    },
+    {
+      "detail": "TSH (STAR BAOM1S[07L] #3 TSH)",
+      "kind": "crossing",
+      "station_nm": 436.18744439854476,
+      "t_s": 3656.4519158331736
+    },
+    {
+      "detail": "gate TSH",
+      "kind": "terminate",
+      "station_nm": 436.18744439854476,
+      "t_s": 3656.4519158331736
+    }
+  ],
+  "feasible": true,
+  "fuel_used_kg": 1437.1388940216202,
+  "margins": [
+    {
+      "id": "envelope.vmo",
+      "kind": "placard",
+      "leg_id": "AWY N500 AGSIS-PTH",
+      "margin": 68.37963304373206,
+      "satisfied": true,
+      "t_s": 2544.681387564314,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.mmo",
+      "kind": "placard",
+      "leg_id": "AWY N500 PANDI-AGSAM",
+      "margin": 0.039999999999999925,
+      "satisfied": true,
+      "t_s": 0.0,
+      "unit": "Mach"
+    },
+    {
+      "id": "envelope.min_speed",
+      "kind": "envelope",
+      "leg_id": "STAR BAOM1S[07L] #3 TSH",
+      "margin": 26.338896053035665,
+      "satisfied": true,
+      "t_s": 3656.4519158331736,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.lift",
+      "kind": "envelope",
+      "leg_id": "STAR BAOM1S[07L] #3 TSH",
+      "margin": 1.1879904641505121,
+      "satisfied": true,
+      "t_s": 3656.4519158331736,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.buffet",
+      "kind": "envelope",
+      "leg_id": "AWY N500 PANDI-AGSAM",
+      "margin": 0.45177581040884307,
+      "satisfied": true,
+      "t_s": 64.0,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.buffet_reserve",
+      "kind": "envelope",
+      "leg_id": "AWY N500 PANDI-AGSAM",
+      "margin": 0.15084754081949336,
+      "satisfied": true,
+      "t_s": 64.0,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.bank",
+      "kind": "envelope",
+      "leg_id": "AWY N500 AGSIS-PTH",
+      "margin": 20.815576787790047,
+      "satisfied": true,
+      "t_s": 2714.681387564314,
+      "unit": "deg"
+    },
+    {
+      "id": "envelope.bank_available",
+      "kind": "envelope",
+      "leg_id": "AWY N500 AGSIS-PTH",
+      "margin": 21.476031085748186,
+      "satisfied": true,
+      "t_s": 2714.681387564314,
+      "unit": "deg"
+    },
+    {
+      "id": "envelope.load",
+      "kind": "envelope",
+      "leg_id": "STAR BAOM1S[07L] #3 TSH",
+      "margin": 0.9332169312147038,
+      "satisfied": true,
+      "t_s": 3546.0240785121177,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.ceiling",
+      "kind": "envelope",
+      "leg_id": "AWY N500 PANDI-AGSAM",
+      "margin": 4800.000000000003,
+      "satisfied": true,
+      "t_s": 0.0,
+      "unit": "ft"
+    },
+    {
+      "id": "route.corridor",
+      "kind": "route",
+      "leg_id": "STAR BAOM1S[07L] #2 D086R",
+      "margin": 0.9964103050341557,
+      "satisfied": true,
+      "t_s": 3134.6237293175077,
+      "unit": "NM"
+    },
+    {
+      "id": "rta.AWY N500 MATGI-BAOMY",
+      "kind": "time",
+      "leg_id": "AWY N500 MATGI-BAOMY",
+      "margin": 53.376270682492304,
+      "satisfied": true,
+      "t_s": 3126.6237293175077,
+      "unit": "s"
+    },
+    {
+      "id": "envelope.speed_limit",
+      "kind": "procedure",
+      "leg_id": "STAR BAOM1S[07L] #2 D086R",
+      "margin": 2.217581796548674,
+      "satisfied": true,
+      "t_s": 3224.6237293175077,
+      "unit": "kt"
+    },
+    {
+      "id": "alt.STAR BAOM1S[07L] #2 D086R",
+      "kind": "altitude",
+      "leg_id": "STAR BAOM1S[07L] #2 D086R",
+      "margin": 2667.6100047444725,
+      "satisfied": true,
+      "t_s": 3387.729988572097,
+      "unit": "ft"
+    },
+    {
+      "id": "envelope.vfe",
+      "kind": "placard",
+      "leg_id": "STAR BAOM1S[07L] #3 TSH",
+      "margin": 4.5814559687521745,
+      "satisfied": true,
+      "t_s": 3608.555688780376,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.vlo_extend",
+      "kind": "placard",
+      "leg_id": "STAR BAOM1S[07L] #3 TSH",
+      "margin": 69.00000000010141,
+      "satisfied": true,
+      "t_s": 3584.428916661379,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.vle",
+      "kind": "placard",
+      "leg_id": "STAR BAOM1S[07L] #3 TSH",
+      "margin": 99.71915004736647,
+      "satisfied": true,
+      "t_s": 3586.428916661379,
+      "unit": "kt"
+    },
+    {
+      "id": "alt.STAR BAOM1S[07L] #3 TSH",
+      "kind": "altitude",
+      "leg_id": "STAR BAOM1S[07L] #3 TSH",
+      "margin": 478.16797846930274,
+      "satisfied": true,
+      "t_s": 3656.4519158331736,
+      "unit": "ft"
+    },
+    {
+      "id": "gate.altitude",
+      "kind": "altitude",
+      "leg_id": "STAR BAOM1S[07L] #3 TSH",
+      "margin": 21.8320215306968,
+      "satisfied": true,
+      "t_s": 3656.4519158331736,
+      "unit": "ft"
+    },
+    {
+      "id": "gate.speed",
+      "kind": "speed",
+      "leg_id": "STAR BAOM1S[07L] #3 TSH",
+      "margin": 7.90543172884426,
+      "satisfied": true,
+      "t_s": 3656.4519158331736,
+      "unit": "kt"
+    },
+    {
+      "id": "gate.flap",
+      "kind": "configuration",
+      "leg_id": "STAR BAOM1S[07L] #3 TSH",
+      "margin": 0.0,
+      "satisfied": true,
+      "t_s": 3656.4519158331736,
+      "unit": "detent"
+    },
+    {
+      "id": "gate.gear",
+      "kind": "configuration",
+      "leg_id": "STAR BAOM1S[07L] #3 TSH",
+      "margin": 0.0,
+      "satisfied": true,
+      "t_s": 3656.4519158331736,
+      "unit": "fraction"
+    },
+    {
+      "id": "gate.speedbrake",
+      "kind": "configuration",
+      "leg_id": "STAR BAOM1S[07L] #3 TSH",
+      "margin": -0.0,
+      "satisfied": true,
+      "t_s": 3656.4519158331736,
+      "unit": "fraction"
+    },
+    {
+      "id": "fuel.reserve",
+      "kind": "fuel",
+      "leg_id": "STAR BAOM1S[07L] #3 TSH",
+      "margin": 4712.86110597838,
+      "satisfied": true,
+      "t_s": 3656.4519158331736,
+      "unit": "kg"
+    },
+    {
+      "id": "mass.landing",
+      "kind": "mass",
+      "leg_id": "STAR BAOM1S[07L] #3 TSH",
+      "margin": 3087.13889402162,
+      "satisfied": true,
+      "t_s": 3656.4519158331736,
+      "unit": "kg"
+    }
+  ],
+  "objective": {
+    "fuel_kg": 1437.1388940216202,
+    "time_cost_kg_per_s": 0.0,
+    "time_s": 3656.4519158331736,
+    "total": 1437.1388940216202
+  },
+  "profile": {
+    "config_sequence": 1,
+    "cruise_mach": 0.74,
+    "cruise_pressure_altitude_ft": 35000.0,
+    "decel_station_nm": 420.3358818638675,
+    "description": "FL350 M0.740, descent 280 kt, TOD 125.4 NM before gate, decel 15.9 NM before gate, config F1>F2>F3>GEAR>FULL",
+    "tod_station_nm": 310.78001750459885
+  },
+  "schema": "strangetide.result/1",
+  "status": "reached_gate",
+  "versions": {
+    "integrator": "RK4 (event-aligned)",
+    "model": "SYN-TWIN-1@0.1.0",
+    "weather": "scenario-column-weather/1"
+  },
+  "work": {
+    "event_localizations": 15,
+    "rhs_evaluations": 5140,
+    "steps": 1237,
+    "wall_time_s": 0.0909759
+  }
+}

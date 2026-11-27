@@ -1,0 +1,66 @@
+{
+  "schema": "strangetide.scenario/1",
+  "name": "PANDI N500 BAOMY BAOM1S -> VVTS RWY 07L, gate TSH",
+  "epoch": "2026-11-27T22:00:00Z",
+  "aircraft": "../aircraft/synthetic_twinjet.json",
+  "qnh": {"value": 1009, "unit": "hPa"},
+  "weather": {
+    "msl_pressure": {"value": 1009, "unit": "hPa"},
+    "isa_deviation": {"value": 10, "unit": "K"},
+    "geoid_undulation": {"value": -2, "unit": "m"},
+    "wind": [
+      {"altitude": {"value": 0, "unit": "ft"}, "from": {"value": 60, "unit": "deg"}, "speed": {"value": 12, "unit": "kt"}},
+      {"altitude": {"value": 35000, "unit": "ft"}, "from": {"value": 70, "unit": "deg"}, "speed": {"value": 35, "unit": "kt"}}
+    ]
+  },
+  "route": {
+    "airac": "../../airac/airac",
+    "route": "PANDI N500 BAOMY",
+    "arrival": "VVTS",
+    "star": "BAOM1S",
+    "runway": "07L",
+    "gate_fix": "TSH",
+    "transition_altitude": {"value": 11000, "unit": "ft"}
+  },
+  "rta": [
+    {"fix": "BAOMY", "earliest": {"value": 3000, "unit": "s"}, "latest": {"value": 3180, "unit": "s"}}
+  ],
+  "compile": {
+    "design_ground_speed": {"value": 520, "unit": "kt"},
+    "design_bank": {"value": 25, "unit": "deg"}
+  },
+  "initial": {
+    "altitude": {"value": 35000, "unit": "ft"},
+    "altitude_datum": "FL",
+    "speed": {"value": 0.78, "unit": "mach", "basis": "Mach"},
+    "zero_fuel_mass": {"value": 57000, "unit": "kg"},
+    "fuel": {"value": 7500, "unit": "kg"},
+    "flap": "0",
+    "gear_down": false
+  },
+  "gate": {
+    "altitude": {"lower": {"value": 3000, "unit": "ft"}, "upper": {"value": 3500, "unit": "ft"}, "datum": "QNH"},
+    "speed": {"lower": {"value": 130, "unit": "kt"}, "upper": {"value": 160, "unit": "kt"}, "basis": "IAS"},
+    "flap": "FULL",
+    "gear_down": true
+  },
+  "reserve": {
+    "final_reserve": {"value": 1200, "unit": "kg"},
+    "burn_gate_to_landing": {"value": 150, "unit": "kg"}
+  },
+  "profile": {
+    "cruise_altitude": {"value": 35000, "unit": "ft"},
+    "cruise_mach": 0.78,
+    "descent_cas": {"value": 280, "unit": "kt"},
+    "approach_ias": {"value": 140, "unit": "kt"},
+    "decel_distance_to_gate": {"value": 30, "unit": "NM"},
+    "config_sequence": 0
+  },
+  "optimizer": {
+    "mach_min": 0.74,
+    "mach_max": 0.80,
+    "mach_grid": 3,
+    "time_cost": {"value": 0, "unit": "kg/s"},
+    "time_budget": {"value": 120, "unit": "s"}
+  }
+}

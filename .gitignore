@@ -9,3 +9,6 @@ compile_commands.json
 *.exe
 *.o
 *.obj
+
+# Licensed navdata cycle: keep out of the public repository (tests skip without it)
+airac/

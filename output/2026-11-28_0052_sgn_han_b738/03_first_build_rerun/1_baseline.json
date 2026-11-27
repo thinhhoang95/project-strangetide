@@ -1,0 +1,443 @@
+{
+  "crossings": [
+    {
+      "cas_kt": 264.4201518126049,
+      "fix": "SYNA",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 424.5892343564644,
+      "ias_kt": 264.4201518126049,
+      "leg_id": "SYN SYNA",
+      "mach": 0.78,
+      "mass_kg": 64000.0,
+      "pressure_altitude_ft": 35000.00000000001,
+      "qnh_altitude_ft": 34911.1256708222,
+      "station_nm": -1.4143330135561735e-13,
+      "t_s": 0.0,
+      "utc": "2026-11-27T06:00:00.000Z"
+    },
+    {
+      "cas_kt": 264.41672763262017,
+      "fix": "SYNB",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 416.4884378929293,
+      "ias_kt": 264.41672763262017,
+      "leg_id": "SYN SYNB",
+      "mach": 0.7799908466976144,
+      "mass_kg": 63198.23624976425,
+      "pressure_altitude_ft": 34999.99999999999,
+      "qnh_altitude_ft": 34911.12567082218,
+      "station_nm": 167.33168838791246,
+      "t_s": 1421.108376467786,
+      "utc": "2026-11-27T06:23:41.108Z"
+    },
+    {
+      "cas_kt": 144.0011731380586,
+      "fix": "SYNG",
+      "flap": 4.0,
+      "gear": 1.0,
+      "ground_speed_kt": 133.29523195188904,
+      "ias_kt": 140.0011731380586,
+      "leg_id": "SYN SYNG",
+      "mach": 0.22891593005070301,
+      "mass_kg": 62622.08328041139,
+      "pressure_altitude_ft": 2788.8743394183266,
+      "qnh_altitude_ft": 2700.000010240512,
+      "station_nm": 332.15402143293505,
+      "t_s": 3356.712901957672,
+      "utc": "2026-11-27T06:55:56.713Z"
+    }
+  ],
+  "diagnostics": [],
+  "elapsed_s": 3356.712901957672,
+  "epoch": "2026-11-27T06:00:00.000Z",
+  "eta": "2026-11-27T06:55:56.713Z",
+  "events": [
+    {
+      "detail": "2026-11-27T06:00:00.000Z",
+      "kind": "start",
+      "station_nm": -1.4143330135561735e-13,
+      "t_s": 0.0
+    },
+    {
+      "detail": "SYNA (SYN SYNA)",
+      "kind": "crossing",
+      "station_nm": -1.4143330135561735e-13,
+      "t_s": 0.0
+    },
+    {
+      "detail": "SYNB (SYN SYNB)",
+      "kind": "crossing",
+      "station_nm": 167.33168838791246,
+      "t_s": 1421.108376467786
+    },
+    {
+      "detail": "top of descent",
+      "kind": "phase",
+      "station_nm": 227.18423076002927,
+      "t_s": 1942.8436434400605
+    },
+    {
+      "detail": "DESCENT (idle descent)",
+      "kind": "mode",
+      "station_nm": 227.18423076002927,
+      "t_s": 1942.8436434400605
+    },
+    {
+      "detail": "deceleration onset (F1>F2>GEAR>F3>FULL)",
+      "kind": "phase",
+      "station_nm": 302.15402143317806,
+      "t_s": 2705.141186127051
+    },
+    {
+      "detail": "flap 1 selected",
+      "kind": "config",
+      "station_nm": 306.33511178950016,
+      "t_s": 2764.6053552173043
+    },
+    {
+      "detail": "flap at 1",
+      "kind": "actuator",
+      "station_nm": 306.86773075361197,
+      "t_s": 2772.6053552173043
+    },
+    {
+      "detail": "DRAG REQUIRED: speedbrake extend (needs 341 ft/NM, idle 310 ft/NM)",
+      "kind": "drag",
+      "station_nm": 309.22994661469,
+      "t_s": 2809.766696001502
+    },
+    {
+      "detail": "speedbrake at 1",
+      "kind": "actuator",
+      "station_nm": 309.43236051356524,
+      "t_s": 2813.1000293348357
+    },
+    {
+      "detail": "flap 2 selected",
+      "kind": "config",
+      "station_nm": 311.5182462370148,
+      "t_s": 2849.1208224068027
+    },
+    {
+      "detail": "gear down selected",
+      "kind": "config",
+      "station_nm": 311.5182462370148,
+      "t_s": 2849.1208224068027
+    },
+    {
+      "detail": "speedbrake retract (path regained)",
+      "kind": "drag",
+      "station_nm": 311.60156958751065,
+      "t_s": 2850.5913067107313
+    },
+    {
+      "detail": "speedbrake at 0",
+      "kind": "actuator",
+      "station_nm": 311.88381882021645,
+      "t_s": 2855.5913067107313
+    },
+    {
+      "detail": "flap at 2",
+      "kind": "actuator",
+      "station_nm": 311.91362081650584,
+      "t_s": 2856.1208224068027
+    },
+    {
+      "detail": "gear at 1",
+      "kind": "actuator",
+      "station_nm": 312.08192369220717,
+      "t_s": 2859.1208224068027
+    },
+    {
+      "detail": "flap 3 selected",
+      "kind": "config",
+      "station_nm": 314.08154689338596,
+      "t_s": 2896.4685517471876
+    },
+    {
+      "detail": "flap at 3",
+      "kind": "actuator",
+      "station_nm": 314.3904348034004,
+      "t_s": 2902.4685517471876
+    },
+    {
+      "detail": "flap FULL selected",
+      "kind": "config",
+      "station_nm": 315.45248103910563,
+      "t_s": 2923.767527144894
+    },
+    {
+      "detail": "flap at 4",
+      "kind": "actuator",
+      "station_nm": 315.84162484986757,
+      "t_s": 2931.767527144894
+    },
+    {
+      "detail": "ALT_HOLD (altitude capture)",
+      "kind": "mode",
+      "station_nm": 325.23226950539237,
+      "t_s": 3169.6753385926186
+    },
+    {
+      "detail": "SYNG (SYN SYNG)",
+      "kind": "crossing",
+      "station_nm": 332.15402143293505,
+      "t_s": 3356.712901957672
+    },
+    {
+      "detail": "gate SYNG",
+      "kind": "terminate",
+      "station_nm": 332.15402143293505,
+      "t_s": 3356.712901957672
+    }
+  ],
+  "feasible": true,
+  "fuel_used_kg": 1377.9167195886112,
+  "margins": [
+    {
+      "id": "envelope.vmo",
+      "kind": "placard",
+      "leg_id": "SYN SYNG",
+      "margin": 68.21165847625667,
+      "satisfied": true,
+      "t_s": 2024.8436434400605,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.mmo",
+      "kind": "placard",
+      "leg_id": "SYN SYNG",
+      "margin": 0.03989721675536417,
+      "satisfied": true,
+      "t_s": 1453.108376467786,
+      "unit": "Mach"
+    },
+    {
+      "id": "envelope.min_speed",
+      "kind": "envelope",
+      "leg_id": "SYN SYNG",
+      "margin": 14.111189017724302,
+      "satisfied": true,
+      "t_s": 3189.6753385926186,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.lift",
+      "kind": "envelope",
+      "leg_id": "SYN SYNG",
+      "margin": 0.8443813813738459,
+      "satisfied": true,
+      "t_s": 3181.6753385926186,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.buffet",
+      "kind": "envelope",
+      "leg_id": "SYN SYNG",
+      "margin": 0.4361420545712371,
+      "satisfied": true,
+      "t_s": 1412.0,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.buffet_reserve",
+      "kind": "envelope",
+      "leg_id": "SYN SYNB",
+      "margin": 0.1727797766173007,
+      "satisfied": true,
+      "t_s": 0.0,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.bank",
+      "kind": "envelope",
+      "leg_id": "SYN SYNG",
+      "margin": 14.257889514505823,
+      "satisfied": true,
+      "t_s": 1412.0,
+      "unit": "deg"
+    },
+    {
+      "id": "envelope.bank_available",
+      "kind": "envelope",
+      "leg_id": "SYN SYNG",
+      "margin": 14.815199276426531,
+      "satisfied": true,
+      "t_s": 1412.0,
+      "unit": "deg"
+    },
+    {
+      "id": "envelope.load",
+      "kind": "envelope",
+      "leg_id": "SYN SYNG",
+      "margin": 0.9242171359841753,
+      "satisfied": true,
+      "t_s": 2849.1208224068027,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.ceiling",
+      "kind": "envelope",
+      "leg_id": "SYN SYNB",
+      "margin": 4799.999999999991,
+      "satisfied": true,
+      "t_s": 0.0,
+      "unit": "ft"
+    },
+    {
+      "id": "route.corridor",
+      "kind": "route",
+      "leg_id": "SYN SYNG",
+      "margin": 0.9953443098805231,
+      "satisfied": true,
+      "t_s": 1453.108376467786,
+      "unit": "NM"
+    },
+    {
+      "id": "rta.SYN SYNB",
+      "kind": "time",
+      "leg_id": "SYN SYNB",
+      "margin": 18.891623532214,
+      "satisfied": true,
+      "t_s": 1421.108376467786,
+      "unit": "s"
+    },
+    {
+      "id": "envelope.vfe",
+      "kind": "placard",
+      "leg_id": "SYN SYNG",
+      "margin": 4.453035613505964,
+      "satisfied": true,
+      "t_s": 2850.5913067107313,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.speed_limit",
+      "kind": "procedure",
+      "leg_id": "SYN SYNG",
+      "margin": 34.88284930114757,
+      "satisfied": true,
+      "t_s": 2788.6053552173043,
+      "unit": "kt"
+    },
+    {
+      "id": "config.speedbrake_flap",
+      "kind": "configuration",
+      "leg_id": "SYN SYNG",
+      "margin": 1.218502242295919,
+      "satisfied": true,
+      "t_s": 2854.5913067107313,
+      "unit": "detent"
+    },
+    {
+      "id": "envelope.vlo_extend",
+      "kind": "placard",
+      "leg_id": "SYN SYNG",
+      "margin": 54.00000009981274,
+      "satisfied": true,
+      "t_s": 2849.1208224068027,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.vle",
+      "kind": "placard",
+      "leg_id": "SYN SYNG",
+      "margin": 84.45303561350595,
+      "satisfied": true,
+      "t_s": 2850.5913067107313,
+      "unit": "kt"
+    },
+    {
+      "id": "gate.altitude",
+      "kind": "altitude",
+      "leg_id": "SYN SYNG",
+      "margin": 1.0240511990445171e-05,
+      "satisfied": true,
+      "t_s": 3356.712901957672,
+      "unit": "ft"
+    },
+    {
+      "id": "gate.speed",
+      "kind": "speed",
+      "leg_id": "SYN SYNG",
+      "margin": 10.001173138058599,
+      "satisfied": true,
+      "t_s": 3356.712901957672,
+      "unit": "kt"
+    },
+    {
+      "id": "gate.flap",
+      "kind": "configuration",
+      "leg_id": "SYN SYNG",
+      "margin": 0.0,
+      "satisfied": true,
+      "t_s": 3356.712901957672,
+      "unit": "detent"
+    },
+    {
+      "id": "gate.gear",
+      "kind": "configuration",
+      "leg_id": "SYN SYNG",
+      "margin": 0.0,
+      "satisfied": true,
+      "t_s": 3356.712901957672,
+      "unit": "fraction"
+    },
+    {
+      "id": "gate.speedbrake",
+      "kind": "configuration",
+      "leg_id": "SYN SYNG",
+      "margin": -0.0,
+      "satisfied": true,
+      "t_s": 3356.712901957672,
+      "unit": "fraction"
+    },
+    {
+      "id": "fuel.reserve",
+      "kind": "fuel",
+      "leg_id": "SYN SYNG",
+      "margin": 5272.083280411389,
+      "satisfied": true,
+      "t_s": 3356.712901957672,
+      "unit": "kg"
+    },
+    {
+      "id": "mass.landing",
+      "kind": "mass",
+      "leg_id": "SYN SYNG",
+      "margin": 3527.916719588611,
+      "satisfied": true,
+      "t_s": 3356.712901957672,
+      "unit": "kg"
+    }
+  ],
+  "objective": {
+    "fuel_kg": 1377.9167195886112,
+    "time_cost_kg_per_s": 0.0,
+    "time_s": 3356.712901957672,
+    "total": 1377.9167195886112
+  },
+  "profile": {
+    "config_sequence": 0,
+    "cruise_mach": 0.78,
+    "cruise_pressure_altitude_ft": 35000.0,
+    "decel_station_nm": 302.1540214329339,
+    "description": "FL350 M0.780, descent 280 kt, TOD 105.0 NM before gate, decel 30.0 NM before gate, config F1>F2>GEAR>F3>FULL",
+    "tod_station_nm": 227.18423075982273
+  },
+  "schema": "strangetide.result/1",
+  "status": "reached_gate",
+  "versions": {
+    "integrator": "RK4 (event-aligned)",
+    "model": "SYN-TWIN-1@0.1.0",
+    "weather": "column-weather/1 msl=1010hPa isa+5K wind=270/16-40kt"
+  },
+  "work": {
+    "event_localizations": 11,
+    "rhs_evaluations": 4964,
+    "steps": 1200,
+    "wall_time_s": 0.0273499
+  }
+}

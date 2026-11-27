@@ -1,0 +1,110 @@
+scenario: PANDI N500 BAOMY BAOM1S -> VVTS RWY 07L, gate TSH
+legs:
+  IF PANDI (ROUTE PANDI)
+  TF AGSAM (AWY N500 PANDI-AGSAM)
+  TF MIMUX (AWY N500 AGSAM-MIMUX)
+  TF DAMVO (AWY N500 MIMUX-DAMVO)
+  TF AGSIS (AWY N500 DAMVO-AGSIS)
+  TF PTH (AWY N500 AGSIS-PTH)
+  TF MATGI (AWY N500 PTH-MATGI)
+  TF BAOMY (AWY N500 MATGI-BAOMY)
+  TF D086R (STAR BAOM1S[07L] #2 D086R) alt at or above 4000 ft
+  TF TSH (STAR BAOM1S[07L] #3 TSH) alt at or above 3000 ft
+baseline: FL350 M0.780, descent 280 kt, TOD 125.3 NM before gate, decel 30.0 NM before gate, config F1>F2>GEAR>F3>FULL
+status reached_gate, all constraints satisfied
+  ETA 2026-11-27T23:00:27.656Z (+3627.7 s), fuel 1498.6 kg, objective 1498.6
+  RK4 (event-aligned): 1251 steps, 5232 RHS evaluations, 16 event localizations, 28.3 ms wall
+  model SYN-TWIN-1@0.1.0, weather scenario-column-weather/1
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+PANDI            0.0  2026-11-27T22:00:00.000Z     FL350    264.4   0.780    491.6     64500  0.00
+AGSAM          614.1  2026-11-27T22:10:14.117Z     FL350    264.4   0.780    491.6     64149  0.00
+MIMUX         1260.3  2026-11-27T22:21:00.288Z     FL350    264.4   0.780    491.6     63780  0.00
+DAMVO         1939.8  2026-11-27T22:32:19.770Z     FL350    264.4   0.780    491.7     63394  0.00
+AGSIS         2251.0  2026-11-27T22:37:31.022Z     FL350    264.4   0.780    491.6     63217  0.00
+PTH           2596.7  2026-11-27T22:43:16.691Z     FL238    281.5   0.660    432.6     63174  0.00
+MATGI         2818.4  2026-11-27T22:46:58.449Z     FL169    281.3   0.578    387.3     63149  0.00
+BAOMY         3001.9  2026-11-27T22:50:01.918Z     FL122    264.3   0.498    339.6     63124  0.00
+D086R         3275.3  2026-11-27T22:54:35.289Z      8457    187.1   0.336    235.6     63082  2.00
+TSH           3627.7  2026-11-27T23:00:27.656Z      3002    140.0   0.230    166.1     63001  4.00
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             68.31  kt          2364.8  AWY N500 AGSIS-PTH
+envelope.mmo                            0.0400  Mach         634.1  AWY N500 AGSAM-MIMUX
+envelope.min_speed                       13.79  kt          3591.6  STAR BAOM1S[07L] #3 TSH
+envelope.lift                            0.835  g           3583.6  STAR BAOM1S[07L] #3 TSH
+envelope.buffet                          0.462  g              0.0  AWY N500 PANDI-AGSAM
+envelope.buffet_reserve                  0.161  g              0.0  AWY N500 PANDI-AGSAM
+envelope.bank                            20.62  deg         2594.8  AWY N500 AGSIS-PTH
+envelope.bank_available                  21.28  deg         2594.8  AWY N500 AGSIS-PTH
+envelope.load                            0.930  g           3256.7  STAR BAOM1S[07L] #2 D086R
+envelope.ceiling                        4800.0  ft             0.0  AWY N500 PANDI-AGSAM
+route.corridor                           0.996  NM          3009.9  STAR BAOM1S[07L] #2 D086R
+rta.AWY N500 MATGI-BAOMY                  1.92  s           3001.9  AWY N500 MATGI-BAOMY
+envelope.speed_limit                      3.70  kt          3123.0  STAR BAOM1S[07L] #2 D086R
+envelope.vfe                              4.55  kt          3327.4  STAR BAOM1S[07L] #3 TSH
+envelope.vlo_extend                      54.00  kt          3256.7  STAR BAOM1S[07L] #2 D086R
+envelope.vle                             84.81  kt          3258.7  STAR BAOM1S[07L] #2 D086R
+alt.STAR BAOM1S[07L] #2 D086R           4456.6  ft          3275.3  STAR BAOM1S[07L] #2 D086R
+alt.STAR BAOM1S[07L] #3 TSH                1.7  ft          3627.7  STAR BAOM1S[07L] #3 TSH
+gate.altitude                              1.7  ft          3627.7  STAR BAOM1S[07L] #3 TSH
+gate.speed                                9.97  kt          3627.7  STAR BAOM1S[07L] #3 TSH
+gate.flap                                0.000  detent      3627.7  STAR BAOM1S[07L] #3 TSH
+gate.gear                                0.000  fraction    3627.7  STAR BAOM1S[07L] #3 TSH
+gate.speedbrake                         -0.000  fraction    3627.7  STAR BAOM1S[07L] #3 TSH
+fuel.reserve                            4651.4  kg          3627.7  STAR BAOM1S[07L] #3 TSH
+mass.landing                            3148.6  kg          3627.7  STAR BAOM1S[07L] #3 TSH
+  wrote output/2026-11-28_0020_trajectory_first_runs/02_vvts_n500_baom1s\baseline.csv and .json
+outcome: verified_feasible - verified candidate: fuel 1437.14 kg, objective 1437.14 (baseline 1498.55)
+rollouts 206, wall 14.98 s
+baseline: feasible (replay-verified), objective 1498.6
+accepted: FL350 M0.740, descent 280 kt, TOD 125.4 NM before gate, decel 15.9 NM before gate, config F1>F2>F3>GEAR>FULL
+replay: accepted (accepted), max crossing-time error 0.054 s, fuel error 0.01 kg, replay wall 300.9 ms
+candidates:
+  M0.74 seq 0                feasible   J=1439.1 rta margin 57.2 s
+  M0.77 seq 0                feasible   J=1455.0 rta margin 32.5 s
+  M0.8 seq 0                 infeasible J=1480.0 rta margin -49.4 s
+  refine M0.755              feasible   J=1446.3 rta margin 76.6 s
+  M0.74 seq 1                feasible   J=1437.1 rta margin 53.4 s
+  M0.74 seq 2                feasible   J=1444.6 rta margin 65.9 s
+  M0.74 seq 3                feasible   J=1498.0 rta margin 25.6 s
+status reached_gate, all constraints satisfied
+  ETA 2026-11-27T23:00:56.452Z (+3656.5 s), fuel 1437.1 kg, objective 1437.1
+  RK4 (event-aligned): 1237 steps, 5140 RHS evaluations, 15 event localizations, 91.0 ms wall
+  model SYN-TWIN-1@0.1.0, weather scenario-column-weather/1
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+PANDI            0.0  2026-11-27T22:00:00.000Z     FL350    264.4   0.780    491.6     64500  0.00
+AGSAM          643.6  2026-11-27T22:10:43.566Z     FL350    249.6   0.740    468.1     64165  0.00
+MIMUX         1322.1  2026-11-27T22:22:02.136Z     FL350    249.6   0.740    468.1     63801  0.00
+DAMVO         2035.7  2026-11-27T22:33:55.678Z     FL350    249.6   0.740    468.2     63420  0.00
+AGSIS         2362.5  2026-11-27T22:39:22.534Z     FL350    249.6   0.740    468.2     63246  0.00
+PTH           2716.5  2026-11-27T22:45:16.513Z     FL233    281.5   0.653    428.8     63203  0.00
+MATGI         2940.3  2026-11-27T22:49:00.255Z     FL164    281.3   0.572    383.9     63177  0.00
+BAOMY         3126.6  2026-11-27T22:52:06.624Z     FL119    256.5   0.481    328.7     63151  0.00
+D086R         3387.7  2026-11-27T22:56:27.730Z      6668    247.7   0.423    292.7     63110  0.00
+TSH           3656.5  2026-11-27T23:00:56.452Z      3478    152.1   0.252    180.3     63063  4.00
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             68.38  kt          2544.7  AWY N500 AGSIS-PTH
+envelope.mmo                            0.0400  Mach           0.0  AWY N500 PANDI-AGSAM
+envelope.min_speed                       26.34  kt          3656.5  STAR BAOM1S[07L] #3 TSH
+envelope.lift                            1.188  g           3656.5  STAR BAOM1S[07L] #3 TSH
+envelope.buffet                          0.452  g             64.0  AWY N500 PANDI-AGSAM
+envelope.buffet_reserve                  0.151  g             64.0  AWY N500 PANDI-AGSAM
+envelope.bank                            20.82  deg         2714.7  AWY N500 AGSIS-PTH
+envelope.bank_available                  21.48  deg         2714.7  AWY N500 AGSIS-PTH
+envelope.load                            0.933  g           3546.0  STAR BAOM1S[07L] #3 TSH
+envelope.ceiling                        4800.0  ft             0.0  AWY N500 PANDI-AGSAM
+route.corridor                           0.996  NM          3134.6  STAR BAOM1S[07L] #2 D086R
+rta.AWY N500 MATGI-BAOMY                 53.38  s           3126.6  AWY N500 MATGI-BAOMY
+envelope.speed_limit                      2.22  kt          3224.6  STAR BAOM1S[07L] #2 D086R
+alt.STAR BAOM1S[07L] #2 D086R           2667.6  ft          3387.7  STAR BAOM1S[07L] #2 D086R
+envelope.vfe                              4.58  kt          3608.6  STAR BAOM1S[07L] #3 TSH
+envelope.vlo_extend                      69.00  kt          3584.4  STAR BAOM1S[07L] #3 TSH
+envelope.vle                             99.72  kt          3586.4  STAR BAOM1S[07L] #3 TSH
+alt.STAR BAOM1S[07L] #3 TSH              478.2  ft          3656.5  STAR BAOM1S[07L] #3 TSH
+gate.altitude                             21.8  ft          3656.5  STAR BAOM1S[07L] #3 TSH
+gate.speed                                7.91  kt          3656.5  STAR BAOM1S[07L] #3 TSH
+gate.flap                                0.000  detent      3656.5  STAR BAOM1S[07L] #3 TSH
+gate.gear                                0.000  fraction    3656.5  STAR BAOM1S[07L] #3 TSH
+gate.speedbrake                         -0.000  fraction    3656.5  STAR BAOM1S[07L] #3 TSH
+fuel.reserve                            4712.9  kg          3656.5  STAR BAOM1S[07L] #3 TSH
+mass.landing                            3087.1  kg          3656.5  STAR BAOM1S[07L] #3 TSH
+  wrote output/2026-11-28_0020_trajectory_first_runs/02_vvts_n500_baom1s\optimized.csv and .json

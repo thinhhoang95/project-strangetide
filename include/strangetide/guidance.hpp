@@ -1,0 +1,134 @@
+#pragma once
+
+// Guidance: pure functions of (stage context, path projection, discrete
+// guidance state, profile parameters). They may be evaluated at any trial
+// state in any order; discrete changes happen only in the event driver.
+//
+// Lateral: nonlinear path following on the compiled route with curvature
+// feed-forward (anticipated by the roll response) and wind-triangle
+// conversion of the ground-track rate into an air-heading rate and bank.
+//
+// Vertical modes:
+//   Climb         max climb thrust, speed on pitch (energy law)
+//   Cruise        altitude hold on pressure altitude, speed on thrust
+//   Descent       idle thrust, speed on pitch, never climbing
+//   AltitudeHold  hold a constraint floor in its own datum, speed on thrust
+
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "strangetide/aircraft.hpp"
+#include "strangetide/dynamics.hpp"
+#include "strangetide/flight_plan.hpp"
+#include "strangetide/route.hpp"
+
+namespace strangetide {
+
+enum class VerticalMode { Climb, Cruise, Descent, AltitudeHold };
+std::string_view to_string(VerticalMode mode);
+
+struct ConfigStep {
+    enum class Kind { Flap, GearDown, SpeedbrakeExtend, SpeedbrakeRetract };
+    Kind kind = Kind::Flap;
+    int detent = 0;  // for Flap
+};
+using ConfigSequence = std::vector<ConfigStep>;
+std::string describe(const ConfigSequence& sequence, const AircraftModel& ac);
+
+// Decision variables and schedule of the fixed-route problem.
+struct ProfileParams {
+    double cruise_pressure_altitude = 35000 * units::ft;  // m
+    double cruise_mach = 0.78;
+    double climb_cas = 290 * units::kt;
+    double climb_mach = 0.78;
+    double descent_cas = 280 * units::kt;
+    double descent_mach = 0.78;
+    double tod_station = kInf;    // m along the route where the descent starts
+    double decel_station = kInf;  // m where the approach deceleration starts
+    int config_sequence = 0;      // index into Problem::config_sequences
+    double approach_ias = 140 * units::kt;     // target after the last configuration step
+    double placard_margin = 5 * units::kt;     // decelerate this far below a placard before extending
+    double speed_limit_ias = 250 * units::kt;  // 0 disables
+    double speed_limit_altitude = 10000 * units::ft;  // QNH altitude below which the limit applies
+    // A maximum speed published at a procedure fix stays in force for the rest
+    // of the procedure (cumulative speed persistence on STARs/approaches).
+    bool persist_procedure_speed_limits = true;
+    // Drag management in descent: extend the speedbrake when the gradient needed
+    // to meet the next "at or below" restriction (including the energy of any
+    // required deceleration) exceeds the clean idle gradient ("DRAG REQUIRED").
+    bool automatic_speedbrake = true;
+};
+
+struct GuidanceGains {
+    double k_speed = 0.1;                  // 1/s: speed error -> acceleration demand
+    double max_accel = 0.4;                // m/s^2
+    double max_decel = 0.5 * units::kt;    // m/s^2 (0.5 kt/s)
+    double k_alt = 1.0 / 15.0;             // 1/s: altitude error -> vertical speed demand
+    double max_vs_hold = 2500 * units::fpm;
+    double l1_time = 20.0;                 // s: cross-track convergence look-ahead
+    double track_tau = 5.0;                // s: track-angle loop time constant
+    double anticipation_time = 3.0;        // s: curvature look-ahead for roll-in
+    double gamma_min = -7.0 * units::deg;
+    double gamma_max = 12.0 * units::deg;
+    double speed_constraint_decel = 0.2;   // m/s^2 used to plan decelerations to speed restrictions
+};
+
+// A speed restriction ahead on the route, in its published basis.
+struct SpeedConstraintAhead {
+    double station = 0;
+    SpeedWindow window;
+};
+
+// Discrete guidance state (changed only by events).
+struct GuidanceState {
+    VerticalMode mode = VerticalMode::Cruise;
+    bool descent_started = false;
+    bool decel_started = false;
+    std::size_t next_config_step = 0;
+    // Altitude-hold target in its own datum (cruise FL or a constraint floor).
+    double hold_altitude = 0;
+    AltitudeDatum hold_datum = AltitudeDatum::PressureAltitude;
+    double hold_setting = 101325.0;
+    // Persisting maximum speed from a crossed procedure restriction (kInf: none).
+    double persistent_speed_limit = kInf;
+    airdata::SpeedBasis persistent_speed_basis = airdata::SpeedBasis::IAS;
+};
+
+struct GuidanceInputs {
+    const AircraftModel* aircraft = nullptr;
+    const CompiledRoute* route = nullptr;
+    const ProfileParams* profile = nullptr;
+    const ConfigSequence* sequence = nullptr;
+    std::span<const SpeedConstraintAhead> speed_constraints;  // ahead of the aircraft
+    double qnh = 101325.0;
+    GuidanceGains gains;
+};
+
+struct GuidanceOutput {
+    Controls controls;           // actuator rates are filled by the event driver
+    double target_cas = 0;       // m/s
+    double gamma_target = 0;     // rad
+    double bank_limit = 0;       // rad: min(commanded limit, lift-available limit)
+    bool wings_level_infeasible = false;
+};
+
+// Altitude of the aircraft in a given datum (m).
+double altitude_in_datum(const StageContext& ctx, AltitudeDatum datum, double altimeter_setting);
+// Rate of that altitude for a geometric vertical speed (hydrostatic, standard lapse).
+double datum_rate_factor(const StageContext& ctx, AltitudeDatum datum);
+
+// Speed target (CAS, m/s) for the current state and discrete guidance state.
+double speed_target_cas(const StageContext& ctx, double station, const GuidanceState& gs, const GuidanceInputs& in);
+
+// Value in CAS of a speed given in `basis` at the current air data and configuration.
+double to_cas(const StageContext& ctx, const AircraftModel& ac, double value, airdata::SpeedBasis basis);
+
+// Minimum operating speed (CAS) for the actual configuration and mass.
+double min_operating_cas(const StageContext& ctx, const AircraftModel& ac);
+
+void compute_guidance(const StageContext& ctx, const PathProjection& proj, const GuidanceState& gs,
+                      const GuidanceInputs& in, GuidanceOutput& out);
+
+}  // namespace strangetide

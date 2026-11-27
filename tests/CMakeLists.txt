@@ -1,3 +1,26 @@
-add_executable(strangetide_tests test_greeter.cpp)
-target_link_libraries(strangetide_tests PRIVATE strangetide_core strangetide_warnings)
-add_test(NAME strangetide_tests COMMAND strangetide_tests)
+FetchContent_Declare(Catch2
+    URL https://github.com/catchorg/Catch2/archive/refs/tags/v3.7.1.tar.gz
+    URL_HASH SHA256=c991b247a1a0d7bb9c39aa35faf0fe9e19764213f28ffba3109388e62ee0269c)
+FetchContent_MakeAvailable(Catch2)
+list(APPEND CMAKE_MODULE_PATH ${catch2_SOURCE_DIR}/extras)
+include(Catch)
+
+add_executable(strangetide_tests
+    test_airdata.cpp
+    test_dynamics.cpp
+    test_actuators.cpp
+    test_aircraft.cpp
+    test_route.cpp
+    test_airac.cpp
+    test_simulator.cpp
+    test_optimizer.cpp
+    test_sgn_han.cpp
+)
+target_link_libraries(strangetide_tests PRIVATE
+    strangetide_core strangetide_warnings Catch2::Catch2WithMain)
+target_compile_definitions(strangetide_tests PRIVATE
+    STRANGETIDE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
+    STRANGETIDE_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+    STRANGETIDE_AIRAC_DIR="${PROJECT_SOURCE_DIR}/airac/airac")
+
+catch_discover_tests(strangetide_tests DISCOVERY_MODE PRE_TEST)

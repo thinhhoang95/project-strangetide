@@ -1,0 +1,11 @@
+Filters: [sgn-han]
+Randomness seeded to: 2541209392
+
+[SGN-HAN B738] solve 19.0 s wall, 136 rollouts; FL350 M0.740, descent 280 kt, TOD 161.6 NM before gate, decel 3.0 NM before gate, config F1>F5>F15>GEAR
+  air time 117.5 min, trip fuel 4351.8 kg, top of climb at 13.2 min, max altitude 35000.0 ft, cruise fuel flow 2215.7 kg/h
+  TOD 161.6 NM before NB361, gate 2000.0 ft QNH 174.7 kt IAS flap 15 gear 1.0, max bank 23.8 deg, min corridor margin 1.0 NM, min speed margin 3.0 kt, reserve margin 1198.2 kg
+  replay: max crossing-time error 0.158 s, fuel error 0.112 kg
+19.779 s: SGN-HAN B737-800: verified optimized trajectory is operationally plausible
+===============================================================================
+All tests passed (32 assertions in 1 test case)
+
