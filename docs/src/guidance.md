@@ -11,11 +11,14 @@
   - Mach/CAS schedules; the climb schedule also applies while levelled at a climb constraint;
   - configuration-step targets below placards;
   - the segment's procedure limit (holding speed);
-  - persisting procedure speed limits, one per basis;
-  - planned deceleration to restrictions ahead: a TAS-rate plan converted through CAS/TAS and CAS/GS, ending one tracking time-constant early;
-  - 250 kt below 10,000 ft QNH, in climb and descent (target 5 kt below);
+  - persisting speed limits, one per basis; a CAS/Mach pair switches at its crossover;
+  - planned deceleration to restrictions ahead, at the bound in force at the current altitude (an AT restriction is aimed at its value, a box 3 kt inside): a TAS-rate plan converted through CAS/TAS and CAS/GS, ending one tracking time-constant early;
+  - the regulatory limit below 10,000 ft QNH, in climb and descent: max(250 kt, Vmin clean + 10 kt) (`effective_speed_limit_cas`), with the target 5 kt inside it and never below the configuration's minimum speed;
   - VMO/MMO;
-  - a floor at the current configuration's minimum speed.
+  - a floor at the current configuration's minimum speed;
+  - the VFE of the deployed flap and the VLE once the gear is out;
+  - cruise below the crossover capped by max(climb CAS, descent CAS);
+  - a minimum speed at the next restriction (within 20 NM), aimed 1 kt inside, capped by the maxima in force without tracking buffers.
 - `to_cas` converts each basis, ground speed through the current wind triangle.
 - `ProfileParams` options: `persist_procedure_speed_limits`, `automatic_speedbrake` (descent drag management, implemented in the simulator).
 - `ProfileParams` holds the decision variables: cruise Mach, TOD and deceleration stations (`kInf` = none), and the configuration sequence.

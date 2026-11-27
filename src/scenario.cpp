@@ -101,7 +101,7 @@ Scenario make_first_build_scenario(double headwind_kt) {
     };
     plan.legs.push_back(leg("SYNA", 13.4, 109.4, LegType::IF));
     PlanLeg b = leg("SYNB", 11.4, 107.4, LegType::TF);  // fly-by metering fix
-    b.rta = TimeWindow{1380.0, 1440.0};
+    b.rta = TimeWindow{1380.0, 1440.0, 0.0, "1380-1440 s"};
     plan.legs.push_back(b);
     PlanLeg g = leg("SYNG", 11.4, 104.6, LegType::TF);  // stabilized approach gate
     g.corridor_half_width = 1.0 * units::nm;
@@ -396,26 +396,46 @@ struct Reader {
             }
         }
         if (lj.contains("rta")) {
-            const json& rj = lj["rta"];
-            TimeWindow w;
-            if (rj.is_string()) {  // "06:30Z": at that time, within the default 30 s tolerance
-                const json wrap = {{"t", rj}};
-                if (auto t = elapsed(wrap, "t", ctx + ".rta")) {
-                    w.earliest = *t - 30.0;
-                    w.latest = *t + 30.0;
-                }
+            if (auto w = time_window(lj["rta"], ctx + ".rta")) {
+                ok = add_time_window(leg, *w, d) && ok;  // intersects with an RTA already on the leg
             } else {
-                if (auto v = elapsed(rj, "earliest", ctx + ".rta")) w.earliest = *v;
-                if (auto v = elapsed(rj, "latest", ctx + ".rta")) w.latest = *v;
-            }
-            if (!w.has_earliest() && !w.has_latest()) {
-                d.error("schema.rta", "RTA needs a time, or earliest and/or latest", ctx + ".rta");
                 ok = false;
-            } else {
-                leg.rta = w;
             }
         }
+        if (lj.contains("clear_speed")) leg.clears_speed_limits = lj["clear_speed"].get<bool>();
+        if (lj.contains("speed_persists")) leg.speed_persists = lj["speed_persists"].get<bool>();
         return ok;
+    }
+
+    double rta_tolerance = 30.0;  // s: default tolerance of an AT RTA
+
+    // RTA in the four FMS forms: "at 06:30Z [+/- 15 s]", "at or after ...",
+    // "at or before ...", "between ... and ...", or {"at" [, "tolerance"]},
+    // {"at_or_after"}, {"at_or_before"}, {"earliest", "latest"}.
+    std::optional<TimeWindow> time_window(const json& rj, const std::string& ctx) {
+        if (rj.is_string()) return friendly::parse_time_window(rj.get<std::string>(), epoch, rta_tolerance, d, ctx);
+        TimeWindow w;
+        if (rj.contains("at")) {
+            const auto t = elapsed(rj, "at", ctx);
+            if (!t) return std::nullopt;
+            w.earliest = w.latest = *t;
+            w.tolerance = rta_tolerance;
+            if (rj.contains("tolerance")) {
+                const auto tol = elapsed(rj, "tolerance", ctx);
+                if (!tol) return std::nullopt;
+                w.tolerance = *tol;
+            }
+        }
+        if (auto v = elapsed(rj, "at_or_after", ctx)) w.earliest = *v;
+        if (auto v = elapsed(rj, "at_or_before", ctx)) w.latest = *v;
+        if (auto v = elapsed(rj, "earliest", ctx)) w.earliest = *v;
+        if (auto v = elapsed(rj, "latest", ctx)) w.latest = *v;
+        if (!w.has_earliest() && !w.has_latest()) {
+            d.error("schema.rta", "RTA needs at, at_or_after, at_or_before, or earliest and/or latest", ctx);
+            return std::nullopt;
+        }
+        w.published = rj.dump();
+        return w;
     }
 
     // A holding pattern at `at` (an FMS hold): {"turn", "inbound_course", "leg_time" |
@@ -508,32 +528,61 @@ bool insert_hold(FlightPlan& plan, const json& h, const std::string& ident, Read
 int auto_flap_detent(const Problem& problem) {
     Problem p = problem;
     const AircraftModel& ac = p.aircraft;
+    int first_feasible = -1;
     for (int det = 0; det < ac.detent_count(); ++det) {
         p.initial.flap_detent = det;
         Diagnostics local;
         const auto x = make_initial_state(p, local);
         if (!x) continue;  // lift, VFE or trim not possible in this detent
+        if (first_feasible < 0) first_feasible = det;
         StageContext ctx;
         prepare_stage(0.0, *x, p.epoch_unix, ac, *p.weather, p.model, ctx);
         if (ctx.air.cas >= min_operating_cas(ctx, ac) + 5.0 * units::kt) return det;
     }
-    return ac.detent_count() - 1;
+    // No detent leaves the 5 kt preference margin: the cleanest legal one, or none.
+    return first_feasible;
 }
 
-double plan_fuel(const Problem& problem, const ProfileParams& baseline, const SimSettings& rollout) {
+double plan_fuel(const Problem& problem, const ProfileParams& baseline, const SimSettings& rollout,
+                 Diagnostics* diags) {
     Problem p = problem;
     const AircraftModel& ac = p.aircraft;
     const double cap = std::max(0.0, std::min(ac.max_fuel, ac.mtow - p.initial.zero_fuel_mass));
     const double reserves = p.reserve.final_reserve + p.reserve.burn_gate_to_landing;
+    auto note = [&](bool error, const std::string& msg) {
+        if (diags) {
+            if (error) diags->error("initial.fuel_plan", msg, "initial.fuel");
+            else diags->warning("initial.fuel_plan", msg, "initial.fuel");
+        }
+    };
     // First guess: 1 kg per NM per 12.5 t of mass, then the model's own burn.
     const double s0 = p.route.nearest(p.initial.position).station;
     const double dist_nm = std::max(0.0, p.route.length() - s0) / units::nm;
     double fuel = std::min(cap, reserves + dist_nm * (p.initial.zero_fuel_mass + reserves) / 12500.0);
-    for (int it = 0; it < 2; ++it) {
+    for (int it = 0; it < 4; ++it) {
         p.initial.fuel = fuel;
         const Trajectory t = simulate(p, baseline, rollout);
-        if (!t.reached_gate()) break;
-        fuel = std::min(cap, 1.05 * t.fuel_used + reserves);
+        if (t.status == RunStatus::FuelExhausted) {
+            if (fuel >= cap - 1.0) {
+                note(true, "the tanks (capacity and MTOW) cannot carry the burn to the end");
+                return cap;
+            }
+            fuel = cap;  // starved: retry with all the fuel the aircraft can take
+            continue;
+        }
+        if (!t.reached_gate()) {
+            note(false, "the planned baseline did not reach the end (" + std::string(to_string(t.status)) +
+                            "); fuel is the estimate, not the model's burn");
+            return fuel;
+        }
+        const double planned = 1.05 * t.fuel_used + reserves;
+        if (planned > cap) {
+            note(true, "burn to the end plus reserves (" + std::to_string(std::lround(planned)) +
+                           " kg) exceeds what the tanks and MTOW allow (" + std::to_string(std::lround(cap)) + " kg)");
+            return cap;
+        }
+        if (std::abs(planned - fuel) < 5.0) return planned;
+        fuel = planned;
     }
     return fuel;
 }
@@ -590,6 +639,39 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         rd.dc.transition_altitude = *ta;
     } else if (auto ta2 = rd.q(r, "transition_altitude", Dimension::Length, "route", true)) {
         rd.dc.transition_altitude = *ta2;
+    }
+
+    // Constraint tolerances (AT forms) and the hard/soft policy.
+    if (auto v = rd.q(root, "altitude_tolerance", Dimension::Length, "scenario", true)) rd.dc.at_tolerance = *v;
+    if (auto v = rd.elapsed(root, "rta_tolerance", "scenario")) rd.rta_tolerance = *v;
+    if (root.contains("constraints")) {
+        const json& cj = root["constraints"];
+        if (cj.contains("soft") && cj["soft"].is_array()) {
+            for (const auto& k : cj["soft"]) {
+                const std::string kind = k.get<std::string>();
+                if (kind == "rta" || kind == "time") {
+                    p.soft.time = true;
+                } else if (kind == "altitude") {
+                    p.soft.altitude = true;
+                } else if (kind == "speed") {
+                    p.soft.speed = true;
+                } else {
+                    d.error("schema.constraints", "soft constraints are rta, altitude or speed, not '" + kind + "'",
+                            "constraints.soft");
+                }
+            }
+        }
+        if (cj.contains("weights")) {  // {"rta": {"w": kg per unit^2, "a": units}, ...}
+            const json& wj = cj["weights"];
+            auto weights = [&](const char* key, double& w, double& a) {
+                if (!wj.contains(key)) return;
+                w = wj[key].value("w", w);
+                a = wj[key].value("a", a);
+            };
+            weights("rta", p.soft.w_time, p.soft.a_time);
+            weights("altitude", p.soft.w_altitude, p.soft.a_altitude);
+            weights("speed", p.soft.w_speed, p.soft.a_speed);
+        }
     }
 
     // Weather
@@ -723,7 +805,10 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         if (!end_fix.empty()) {
             int idx = -1;
             for (int k = static_cast<int>(plan.legs.size()) - 1; k >= 0; --k) {
-                if (plan.legs[static_cast<std::size_t>(k)].fix_ident == end_fix) idx = k;
+                if (plan.legs[static_cast<std::size_t>(k)].fix_ident == end_fix) {
+                    idx = k;  // the last occurrence (a hold at the fix is included)
+                    break;
+                }
             }
             plan = truncate_plan_after(plan, idx);
         } else if (end_pos) {
@@ -743,8 +828,32 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         }
     }
     if (failed()) return std::nullopt;
-    auto route = compile_plan(plan, co, d);
-    if (!route) return std::nullopt;
+    // Without a declared design speed, a geometry that does not fit the default
+    // turn radius is retried at lower design speeds (terminal routes with short
+    // legs); the prediction below then sizes every turn from its own speed.
+    std::optional<CompiledRoute> route;
+    {
+        Diagnostics attempt;
+        route = compile_plan(plan, co, attempt);
+        for (double gs_kt : {200.0, 160.0, 130.0}) {
+            if (route || design_speed_given) break;
+            Diagnostics retry;
+            CompileOptions lower = co;
+            lower.design_ground_speed = gs_kt * units::kt;
+            if ((route = compile_plan(plan, lower, retry))) {
+                co = lower;
+                d.info("compile.design_speed", "turns sized at " + std::to_string(static_cast<int>(gs_kt)) +
+                                                   " kt to fit the route geometry before prediction", "compile");
+            }
+        }
+        if (!route) {
+            d.append(attempt);
+            return std::nullopt;
+        }
+        for (const Diagnostic& x : attempt.items()) {
+            if (x.severity != Severity::Error) d.add(x.severity, x.code, x.message, x.source_id);
+        }
+    }
     p.route = std::move(*route);
 
     // Initial state: position, altitude and airspeed are enough.
@@ -792,6 +901,7 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
     }
 
     // End conditions ("gate"), from "gate" and/or the "end" object.
+    std::optional<bool> landing, speedbrake_retracted;
     auto read_gate = [&](const json& g, const std::string& ctx) {
         if (g.contains("altitude")) {
             if (auto ws = rd.altitude_windows(g["altitude"], ctx + ".altitude")) {
@@ -809,9 +919,16 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         }
         if (g.contains("gear_down")) p.gate.gear_down = g["gear_down"].get<bool>();
         if (auto v = rd.distance(g, "passage_tolerance", ctx)) p.gate.passage_tolerance = *v;
+        if (g.contains("landing")) landing = g["landing"].get<bool>();
+        if (g.contains("speedbrake_retracted")) speedbrake_retracted = g["speedbrake_retracted"].get<bool>();
     };
     if (root.contains("gate")) read_gate(root["gate"], "gate");
     if (end.is_object()) read_gate(end, "end");
+    // Approach-gate checks (landing mass, speedbrake stowed) apply to an end that
+    // is an approach gate (it requires a flap detent or the gear), not to a
+    // partial end in flight, unless stated.
+    p.gate.landing = landing.value_or(configuration_required(p));
+    p.gate.speedbrake_retracted = speedbrake_retracted.value_or(configuration_required(p));
     if (root.contains("reserve")) {
         const json& rv = root["reserve"];
         if (auto v = rd.q(rv, "final_reserve", Dimension::Mass, "reserve", true)) p.reserve.final_reserve = *v;
@@ -823,14 +940,21 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
     if (failed()) return std::nullopt;
 
     // Initial flap detent: named, or the cleanest one the initial speed allows.
-    if (flap_name == "auto") {
+    auto choose_flap = [&](bool report) {
         p.initial.flap_detent = auto_flap_detent(p);
-        if (p.initial.flap_detent > 0) {
+        if (p.initial.flap_detent < 0) {
+            d.error("initial.auto_flap", "no flap detent gives a feasible initial state at this speed and mass",
+                    "initial.flap");
+            p.initial.flap_detent = 0;
+        } else if (report && p.initial.flap_detent > 0) {
             d.info("initial.auto_flap",
                    "initial flap " + p.aircraft.flaps[static_cast<std::size_t>(p.initial.flap_detent)].name +
                        " chosen for the initial speed",
                    "initial.flap");
         }
+    };
+    if (flap_name == "auto") {
+        choose_flap(fuel_given);  // without a fuel load, the choice is redone at the planned fuel
     } else {
         p.initial.flap_detent = p.aircraft.detent_index(flap_name);
         if (p.initial.flap_detent < 0) d.error("schema.reference", "unknown flap detent " + flap_name, "initial.flap");
@@ -859,6 +983,39 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         base.descent_mach = base.cruise_mach;
         base.climb_mach = base.cruise_mach;
     }
+    // Speed rules: cumulative persistence ("procedures" | "all" | "none") and the
+    // regulatory limit ({"ias", "below"} or "none"; raised to Vmin clean + 5 kt
+    // for an aircraft whose minimum clean speed exceeds it).
+    {
+        const std::string persist = root.value("speed_persistence", std::string("procedures"));
+        if (persist != "procedures" && persist != "all" && persist != "none") {
+            d.error("schema.speed_persistence", "speed_persistence is procedures, all or none", "speed_persistence");
+        }
+        base.persist_procedure_speed_limits = persist != "none";
+        base.persist_all_speed_limits = persist == "all";
+        if (root.contains("speed_limit")) {
+            const json& sl = root["speed_limit"];
+            if (sl.is_string() && sl.get<std::string>() == "none") {
+                base.speed_limit_ias = 0;
+            } else if (sl.is_object()) {
+                if (auto s = rd.speed(sl, "ias", "speed_limit", true)) base.speed_limit_ias = s->value;
+                // The limit altitude is compared on QNH: a flight level is converted at
+                // the scenario QNH; MSL/ellipsoidal heights are not supported here.
+                if (auto a = rd.altitude(sl, "below", "speed_limit", true)) {
+                    if (a->datum == AltitudeDatum::Qnh) {
+                        base.speed_limit_altitude = atmosphere::baro_altitude(
+                            atmosphere::pressure_at_baro_altitude(a->value, a->setting), p.qnh);
+                    } else if (a->datum == AltitudeDatum::PressureAltitude) {
+                        base.speed_limit_altitude =
+                            atmosphere::baro_altitude(atmosphere::isa_pressure(a->value), p.qnh);
+                    } else {
+                        d.error("schema.speed_limit", "the speed-limit altitude must be QNH or a flight level",
+                                "speed_limit.below");
+                    }
+                }
+            }
+        }
+    }
     if (failed()) return std::nullopt;
     VerticalPlan vp;
     auto plan_vertical = [&]() {
@@ -881,15 +1038,24 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
             if (c.leg_index < 0 || c.leg_index >= static_cast<int>(plan.legs.size())) continue;
             PlanLeg& leg = plan.legs[static_cast<std::size_t>(c.leg_index)];
             if (leg.hold) continue;
-            const double gs = std::max(co.design_ground_speed, 1.1 * c.ground_speed + 10 * units::kt);
-            if (!leg.design_ground_speed || gs > *leg.design_ground_speed + 1.0) {
+            // Tighter or wider than the default: each turn from its own predicted speed.
+            const double gs = std::max(120 * units::kt, 1.1 * c.ground_speed + 10 * units::kt);
+            const double current = leg.design_ground_speed.value_or(co.design_ground_speed);
+            if (std::abs(gs - current) > 1.0) {
                 leg.design_ground_speed = gs;
                 changed = true;
             }
         }
+        std::optional<CompiledRoute> sized;
         if (changed) {
-            auto sized = compile_plan(plan, co, d);
-            if (!sized) return std::nullopt;
+            Diagnostics attempt;
+            sized = compile_plan(plan, co, attempt);
+            if (!sized) {
+                d.warning("compile.predicted_speed", "turns sized from the predicted speeds do not fit the route; "
+                                                     "keeping the first sizing", "compile");
+            }
+        }
+        if (sized) {
             p.route = std::move(*sized);
             if (in.contains("position")) {
                 if (auto pos = rd.position(in["position"], "initial.position", &p.route.plan())) p.initial.position = *pos;
@@ -912,11 +1078,12 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
 
     // Fuel: planned from the model's own burn when not given.
     if (!fuel_given) {
-        p.initial.fuel = plan_fuel(p, base, sc.optimizer.rollout);
+        p.initial.fuel = plan_fuel(p, base, sc.optimizer.rollout, &d);
         d.info("initial.planned_fuel",
                "fuel not given: planned " + std::to_string(std::lround(p.initial.fuel)) +
                    " kg (burn to the end + 5 %, final reserve, gate-to-landing burn)",
                "initial.fuel");
+        if (flap_name == "auto") choose_flap(true);  // flaps reconciled with the planned mass
     }
     if (failed()) return std::nullopt;
     return sc;

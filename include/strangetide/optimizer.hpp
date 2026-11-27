@@ -28,9 +28,10 @@
 namespace strangetide {
 
 enum class OptimizationOutcome {
-    VerifiedFeasible,         // a candidate passed independent replay
+    VerifiedFeasible,         // a candidate passed independent replay; every constraint met
+    VerifiedWithSlack,        // hard constraints verified; soft ones missed by the reported shortfalls ("UNABLE")
     InvalidInput,             // malformed problem or impossible initial state
-    DemonstrablyUnreachable,  // a constraint is provably unreachable under stated bounds
+    DemonstrablyUnreachable,  // a hard constraint is provably unreachable under stated bounds
     SearchExhausted,          // no verified solution found (says nothing about existence)
 };
 std::string_view to_string(OptimizationOutcome outcome);
@@ -86,8 +87,12 @@ struct OptimizationResult {
     double baseline_replay_objective = kNaN;
     double tie_tolerance = 0;
     std::vector<CandidateSummary> candidates;
+    // VerifiedWithSlack: each missed soft constraint with its shortfall, as the
+    // replay-verified trajectory flies it ("UNABLE RTA SYNB: 38.0 s late").
+    std::vector<std::string> unable;
     int rollouts = 0;
     int replays = 0;
+    RolloutCache::Stats cache;  // prefix reuse during the search
     double wall_time = 0;
     Diagnostics diagnostics;
 };

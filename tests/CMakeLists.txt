@@ -18,6 +18,9 @@ add_executable(strangetide_tests
     test_friendly.cpp
     test_partial.cpp
     test_holds.cpp
+    test_constraints.cpp
+    test_performance.cpp
+    test_review2.cpp
 )
 target_link_libraries(strangetide_tests PRIVATE
     strangetide_core strangetide_warnings Catch2::Catch2WithMain)

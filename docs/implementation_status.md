@@ -21,11 +21,44 @@ batch `output/2026-11-28_0052_sgn_han_b738`).
 - **Route:** TSH Q2 BIVIM, then BISO1A/BIV1A to the VVNB 11R IF, 754 NM.
 - **Solve time:**
   - 19 s before review 1 (Release, two sequences);
-  - 53 s after it: the joint TOD × deceleration grid that fixes the bisection finding costs about 2.3× the rollouts (306). Prefix checkpointing is planned to recover this.
+  - 53 s after it: the joint TOD × deceleration grid that fixes the bisection finding costs about 2.3× the rollouts (306);
+  - **5.8 s** with the prefix cache (same 306 rollouts, mostly resumed).
 - **Trajectory:** air time 117.5 min, trip fuel 4,352 kg, cruise fuel flow 2,216 kg/h; the same verified result before and after review 1. All STAR restrictions are met in their published basis.
 - **Known limitations:** the guidance descends straight to the next floor and then levels (it is not a path VNAV). The deceleration onset can sit at the 3 NM search bound when speed persistence keeps the aircraft slow.
 
 **Review 1** (Codex CLI, gpt-6.2-sol xhigh): [findings](reviews/2026-11-28_codex_review_1.md) and [disposition](reviews/2026-11-28_codex_review_1_disposition.md). Every High and Medium finding is fixed; 11 have no dedicated regression test yet, and two are partly fixed (replay is a sampled check; calibration against flight data).
+
+**Review 2** (Codex gpt-6.2-sol xhigh and Antigravity Gemini 4 Neon High, in parallel): [Codex](reviews/2026-11-28_codex_review_2.md), [Gemini](reviews/2026-11-28_gemini_review_2.md), [disposition](reviews/2026-11-28_review_2_disposition.md).
+- Every Critical, High and Medium finding is fixed. Two are partly fixed: replay remains a sampled check, and two boundary fixtures are still missing.
+- Regression tests: `tests/test_review2.cpp`.
+- Re-run of every example on the final code: batch `output/2026-11-28_0334_after_review2`.
+
+## Additional constraints
+
+From [plans/1127_additional_constraints.md](plans/1127_additional_constraints.md) (`tests/test_constraints.cpp`, batch `output/2026-11-28_0305_additional_constraints`).
+- **RTA, altitude and speed** restrictions use the four FMS forms (AT, AT OR ABOVE/AFTER, AT OR BELOW/BEFORE, BETWEEN). Each is one box `lower <= x <= upper`; AT has `lower == upper` and an explicit tolerance:
+  - RTA ±30 s (configurable per constraint or scenario);
+  - altitude ±100 ft;
+  - speed ±5 kt / ±0.01 M.
+- **Altitude** keeps its datum: QNH below the transition altitude, flight levels above it, evaluated through the non-ISA column.
+- **Speed:**
+  - CAS/Mach pairs (`280/.76`) apply CAS below the pair's crossover altitude and Mach above it, in guidance, in the margins and in persisting caps;
+  - the 250 kt limit below 10,000 ft becomes max(250 kt, Vmin clean + 10 kt) for an aircraft whose minimum clean speed exceeds it;
+  - cumulative persistence runs until a fix clears it (`clear_speed`), and can be extended to every restriction (`speed_persistence: all`).
+- **Hard vs soft:**
+  - physics, masses, placards, buffet, reserve and the corridor are always hard; RTA, altitude and speed restrictions may be declared soft;
+  - a strict pass first, so a feasible plan carries zero slack; only if it finds nothing are the soft kinds relaxed with a penalty `w(s² + a s)`;
+  - the result is `verified_with_slack`, with FMS-style shortfalls ("UNABLE RTA SYNB: 183.8 s late", "UNABLE ALT XRAY: 2862 ft high"); replay must reproduce each shortfall.
+
+## Performance
+
+- **Prefix cache.** Optimizer trials that differ only in the TOD or the deceleration onset resume from engine snapshots on their shared climb/cruise prefix, and exact repeats are memoized. Results are identical to uncached rollouts (`tests/test_performance.cpp`).
+- **Projection.** The geodesic projection returns its azimuth (one position call fewer) and is seeded from the last committed station extrapolated at the ground speed.
+- **Measured, g++ Release:**
+  - SGN-HAN: 53 s → **5.7 s** for the same verified schedule;
+  - `constraints_forms`: 30.5 s → 15.0 s;
+  - the full test suite (99 cases): 2 min 42 s → 29 s.
+- **Deferred** (ranked by both reviewers, see the review-2 disposition): parallel rollouts, FSAL derivative reuse, per-step allocations, replay dense output.
 
 ## Partial trajectories
 

@@ -50,11 +50,16 @@ struct ProfileParams {
     int config_sequence = 0;      // index into Problem::config_sequences
     double approach_ias = 140 * units::kt;     // target after the last configuration step
     double placard_margin = 5 * units::kt;     // decelerate this far below a placard before extending
+    // Regulatory limit: speed_limit_ias below speed_limit_altitude (QNH), raised
+    // to the minimum clean speed (+10 kt) when that is higher (heavy aircraft:
+    // max(250 kt, Vmin clean)).
     double speed_limit_ias = 250 * units::kt;  // 0 disables
     double speed_limit_altitude = 10000 * units::ft;  // QNH altitude below which the limit applies
     // A maximum speed published at a procedure fix stays in force for the rest
-    // of the procedure (cumulative speed persistence on STARs/approaches).
+    // of the procedure (cumulative speed persistence on STARs/approaches), until
+    // a leg that clears it (PlanLeg::clears_speed_limits).
     bool persist_procedure_speed_limits = true;
+    bool persist_all_speed_limits = false;  // also restrictions outside procedures
     // Drag management in descent: extend the speedbrake when the gradient needed
     // to meet the next "at or below" restriction (including the energy of any
     // required deceleration) exceeds the clean idle gradient ("DRAG REQUIRED").
@@ -97,6 +102,14 @@ struct GuidanceState {
         double value = kInf;
         airdata::SpeedBasis basis = airdata::SpeedBasis::IAS;
         int leg_index = -1;
+        double mach = kInf;  // CAS/Mach pair: the Mach cap applies above the crossover
+        // The cap in force at static pressure p.
+        [[nodiscard]] SpeedBound at(double p) const {
+            if (mach < 1e100 && basis != airdata::SpeedBasis::Mach && p <= crossover_pressure(value, mach)) {
+                return {mach, airdata::SpeedBasis::Mach};
+            }
+            return {value, basis};
+        }
     };
     std::vector<SpeedCap> persistent_caps;
 };
@@ -132,6 +145,10 @@ double to_cas(const StageContext& ctx, const AircraftModel& ac, double value, ai
 
 // Minimum operating speed (CAS) for the actual configuration and mass.
 double min_operating_cas(const StageContext& ctx, const AircraftModel& ac);
+// Minimum operating speed (CAS) in the clean configuration at the actual mass.
+double min_clean_cas(const StageContext& ctx, const AircraftModel& ac);
+// The regulatory speed limit in force (CAS): max(limit IAS, Vmin clean + 10 kt).
+double effective_speed_limit_cas(const StageContext& ctx, const AircraftModel& ac, const ProfileParams& profile);
 
 void compute_guidance(const StageContext& ctx, const PathProjection& proj, const GuidanceState& gs,
                       const GuidanceInputs& in, GuidanceOutput& out);

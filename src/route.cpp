@@ -304,9 +304,8 @@ PathProjection CompiledRoute::project(geo::LatLon p, int hint, double station_gu
             const bool warm = std::isfinite(station_guess) && station_guess >= s.s_start - 5000.0 &&
                               station_guess <= s.s_end + 5000.0;
             const double guess = warm ? s.offset0 + (station_guess - s.s_start) : 0.5 * (s.offset0 + s.offset1);
-            s.path.project(p, along, cross, guess);
+            s.path.project(p, along, cross, guess, &az);
             local = along - s.offset0;
-            (void)s.path.position(along, &az);
         } else {
             const double sigma = sgn(s.sweep_deg);
             const geo::InverseResult inv = geo::inverse(s.center, p);
@@ -343,27 +342,37 @@ PathProjection CompiledRoute::project(geo::LatLon p, int hint, double station_gu
 }
 
 PathProjection CompiledRoute::nearest(geo::LatLon p) const {
+    // Each finite segment on its own: the foot point clamped to the segment, and
+    // the distance to exactly that point; the closest wins. Station, distance and
+    // point always agree (no extension beyond the route's ends).
     PathProjection best;
     double best_d = kInf;
     for (int k = 0; k < static_cast<int>(segments_.size()); ++k) {
         const RouteSegment& s = segments_[static_cast<std::size_t>(k)];
-        // Foot point on this segment alone, clamped to its ends.
-        PathProjection q = project(p, k);
-        if (q.segment != k || q.station < s.s_start || q.station > s.s_end) {
-            q.segment = k;
-            q.station = std::clamp(q.station, s.s_start, s.s_end);
+        double local = 0, cross = 0;
+        if (s.kind == SegmentKind::Geodesic) {
+            double along = 0;
+            s.path.project(p, along, cross, 0.5 * (s.offset0 + s.offset1));
+            local = along - s.offset0;
+        } else {
+            const double sigma = sgn(s.sweep_deg);
+            const geo::InverseResult inv = geo::inverse(s.center, p);
+            const double span = std::abs(s.sweep_deg);
+            double delta = geo::wrap360(sigma * (inv.azi1_deg - s.theta0_deg));
+            if (delta > span + 0.5 * (360.0 - span)) delta -= 360.0;
+            local = s.radius * delta * units::deg;
+            cross = sigma > 0 ? s.radius - inv.distance : inv.distance - s.radius;
         }
-        const PathPoint at = point_at(q.station);
+        const double clamped = std::clamp(local, 0.0, s.length());
+        const PathPoint at = point_at(s.s_start + clamped);
         const double d = geo::inverse(p, at.position).distance;
         if (d < best_d - 1e-6) {
             best_d = d;
-            best = project(p, k, q.station);
-            if (best.segment != k) {  // the walk left this segment: keep the clamped foot point
-                best = q;
-                best.azimuth = at.azimuth_deg * units::deg;
-                best.curvature = s.curvature();
-                best.cross_track = d;
-            }
+            best.segment = k;
+            best.station = s.s_start + clamped;
+            best.azimuth = geo::wrap_pi(at.azimuth_deg * units::deg);
+            best.curvature = s.curvature();
+            best.cross_track = clamped == local ? cross : std::copysign(d, cross == 0 ? 1.0 : cross);
         }
     }
     return best;
@@ -375,6 +384,14 @@ std::optional<FlightPlan> truncate_plan_at(const CompiledRoute& route, geo::LatL
     if (off_track) *off_track = std::abs(pr.cross_track);
     const RouteSegment& seg = route.segments()[static_cast<std::size_t>(pr.segment)];
     const FlightPlan& plan = route.plan();
+    // A point at a fix (within 50 m along the route of its crossing) ends there,
+    // keeping the fix and every restriction attached to it.
+    for (const RouteCrossing& c : route.crossings()) {
+        if (c.kind == CrossingKind::HoldPassage) continue;
+        if (std::abs(c.station - pr.station) <= 50.0) {
+            return truncate_plan_after(plan, c.leg_index);
+        }
+    }
     if (seg.role == "leg" || seg.role == "rf") {
         FlightPlan out = truncate_plan_after(plan, seg.leg_index);
         PlanLeg& end = out.legs.back();
@@ -404,10 +421,14 @@ std::optional<FlightPlan> truncate_plan_at(const CompiledRoute& route, geo::LatL
         }
     }
     if (leg < 0) leg = std::max(0, seg.leg_index - 1);
-    diags.info("plan.end_snapped",
-               "end point lies on a " + seg.role + " segment; the route ends at " +
-                   plan.legs[static_cast<std::size_t>(leg)].fix_ident,
-               ident);
+    {
+        const RouteCrossing* fc = route.crossing_for_leg(leg);
+        std::ostringstream os;
+        os << "end point lies on a " << seg.role << " segment; the route ends at "
+           << plan.legs[static_cast<std::size_t>(leg)].fix_ident;
+        if (fc) os << ", " << std::abs(fc->station - pr.station) / units::nm << " NM along the route from the requested point";
+        diags.warning("plan.end_snapped", os.str(), ident);
+    }
     return truncate_plan_after(plan, leg);
 }
 

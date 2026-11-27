@@ -24,8 +24,10 @@ TEST_CASE("Altitude restriction codes keep their published basis", "[airac]") {
     const auto at = one(1, 3000, 0);
     CHECK(at.datum == AltitudeDatum::Qnh);
     CHECK(at.altimeter_setting == qnh);
-    CHECK_THAT(at.lower / units::ft, WithinAbs(2900, 1e-9));
-    CHECK_THAT(at.upper / units::ft, WithinAbs(3100, 1e-9));
+    CHECK(at.form() == ConstraintForm::At);
+    CHECK_THAT(at.lower / units::ft, WithinAbs(3000, 1e-9));
+    CHECK_THAT(at.upper / units::ft, WithinAbs(3000, 1e-9));
+    CHECK_THAT(at.tolerance / units::ft, WithinAbs(100, 1e-9));
     const auto above = one(2, 4000, 0);
     CHECK(above.has_lower());
     CHECK_FALSE(above.has_upper());

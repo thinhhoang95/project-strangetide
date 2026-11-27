@@ -236,7 +236,7 @@ TEST_CASE("Clock fixture: a 120 km leg at TAS 200 m/s is crossed at the simulate
 TEST_CASE("Provably unreachable RTA uses a certified ground-speed bound", "[optimizer][fixture]") {
     CHECK_THAT(earliest_arrival_bound(120000.0, 220.0), WithinAbs(545.4545, 1e-4));
     Scenario sc = make_first_build_scenario(0.0);
-    FlightPlan plan = equator_leg(TimeWindow{-kInf, 530.0});
+    FlightPlan plan = equator_leg(TimeWindow{-kInf, 530.0, 0.0, {}});
     Diagnostics d;
     sc.problem.route = *compile_plan(plan, CompileOptions{}, d);
     sc.problem.initial.position = plan.legs[0].fix;
@@ -245,7 +245,7 @@ TEST_CASE("Provably unreachable RTA uses a certified ground-speed bound", "[opti
     REQUIRE(proof);
     CHECK(proof->constraint_id == "rta.B");
     // The straight leg's corridor does not shorten the distance; 560 s is reachable at 220 m/s.
-    plan.legs[1].rta = TimeWindow{-kInf, 560.0};
+    plan.legs[1].rta = TimeWindow{-kInf, 560.0, 0.0, {}};
     sc.problem.route = *compile_plan(plan, CompileOptions{}, d);
     CHECK_FALSE(prove_rta_unreachable(sc.problem, 220.0));
 
@@ -273,7 +273,7 @@ TEST_CASE("Provably unreachable RTA uses a certified ground-speed bound", "[opti
     // A wrong user cap cannot overrule a verified trajectory: the baseline flies
     // M0.78 at FL350 (about 230 m/s) and meets a 530 s window, so a "proof" from
     // a 220 m/s cap is discarded with a diagnostic.
-    plan.legs[1].rta = TimeWindow{-kInf, 530.0};
+    plan.legs[1].rta = TimeWindow{-kInf, 530.0, 0.0, {}};
     sc.problem.route = *compile_plan(plan, CompileOptions{}, d);
     OptimizerSettings os = sc.optimizer;
     os.bounds.mach_grid = 1;
@@ -289,7 +289,7 @@ TEST_CASE("Provably unreachable RTA uses a certified ground-speed bound", "[opti
     const auto gs_sc = ground_speed_bound(sc.problem);
     REQUIRE(gs_sc);
     const double t_min = 120000.0 / *gs_sc;
-    plan.legs[1].rta = TimeWindow{-kInf, t_min - 10.0};
+    plan.legs[1].rta = TimeWindow{-kInf, t_min - 10.0, 0.0, {}};
     sc.problem.route = *compile_plan(plan, CompileOptions{}, d);
     os.ground_speed_bound = 0;
     const OptimizationResult r = optimize(sc.problem, sc.baseline, os);

@@ -17,5 +17,5 @@
   - stations; segments (geodesic or geodesic-circle arc, with role and `speed_limit_ias`); crossings
   - `point_at`, `segment_at`
   - `project`: segment hint and station warm start, clamped at kinks
-  - `nearest`: global foot point over all segments, for a start or end anywhere on the route
-- `truncate_plan_at(route, point, ident)` ends the plan at the point's nearest route position. `truncate_plan_after(plan, leg)` ends it at a leg.
+  - `nearest`: global foot point over all segments, each projected on its own and clamped (station, point and distance agree; never beyond the route ends)
+- `truncate_plan_at(route, point, ident)` ends the plan at the point's nearest route position. A point within 50 m of a fix ends at that fix with its restrictions; a point on a transition or hold snaps to its fix with a warning. `truncate_plan_after(plan, leg)` ends it at a leg.

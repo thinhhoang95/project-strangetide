@@ -63,7 +63,9 @@ public:
 
     // Signed along-track distance from start and cross-track distance (+ right of
     // the direction of travel) of point p. Iterates the "intercept" problem.
-    void project(LatLon p, double& along, double& cross, double along_guess) const;
+    // Foot point of p: arc length `along` and signed cross-track `cross`; the path
+    // azimuth at the foot point (deg) when requested.
+    void project(LatLon p, double& along, double& cross, double along_guess, double* azimuth_deg = nullptr) const;
 
 private:
     LatLon start_{}, end_{};

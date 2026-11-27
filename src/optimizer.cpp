@@ -13,6 +13,7 @@ namespace strangetide {
 std::string_view to_string(OptimizationOutcome outcome) {
     switch (outcome) {
         case OptimizationOutcome::VerifiedFeasible: return "verified_feasible";
+        case OptimizationOutcome::VerifiedWithSlack: return "verified_with_slack";
         case OptimizationOutcome::InvalidInput: return "invalid_input";
         case OptimizationOutcome::DemonstrablyUnreachable: return "demonstrably_unreachable";
         case OptimizationOutcome::SearchExhausted: return "search_exhausted";
@@ -98,23 +99,67 @@ std::optional<UnreachableProof> prove_rta_unreachable(const Problem& P, double g
     for (const RouteSegment& seg : P.route.segments()) offset = std::max(offset, seg.corridor_half_width);
     offset += 100.0;
 
+    // Hold laps an early exit skips (timed or HA exits jump from any lap passage
+    // to the exit passage): the station interval between the first and the last
+    // passage is excluded from the bound as a whole.
+    const auto& cr = P.route.crossings();
+    std::vector<std::pair<double, double>> skipped;
+    for (std::size_t li = 0; li < legs.size(); ++li) {
+        if (!legs[li].hold || legs[li].hold->exit == HoldSpec::Exit::Laps) continue;
+        double first = kInf, last = -kInf;
+        for (const RouteCrossing& c : cr) {
+            if (c.leg_index == static_cast<int>(li) && c.kind == CrossingKind::HoldPassage) {
+                first = std::min(first, c.station);
+                last = std::max(last, c.station);
+            }
+        }
+        if (last > first) skipped.push_back({first, last});
+    }
+    std::sort(skipped.begin(), skipped.end());
+    // Lower bound on the distance from `from` to `to`: the flown intervals only,
+    // each with the corridor allowance on curves, less the corner of every kinked
+    // joint (station advances there without distance flown).
+    auto bound = [&](double from, double to) {
+        double total = 0, a = from;
+        std::vector<std::pair<double, double>> parts;
+        for (const auto& [lo, hi] : skipped) {
+            if (hi <= a || lo >= to) continue;
+            if (lo > a) parts.push_back({a, lo});
+            a = std::max(a, hi);
+        }
+        if (to > a) parts.push_back({a, to});
+        const auto& segs = P.route.segments();
+        for (const auto& [x, y] : parts) {
+            total += distance_lower_bound(P.route, x, y, offset);
+            for (std::size_t i = 1; i < segs.size(); ++i) {
+                const double st = segs[i].s_start;
+                if (st <= x || st >= y) continue;
+                const double turn = std::abs(geo::wrap180(P.route.point_at(st + 0.01).azimuth_deg -
+                                                          P.route.point_at(st - 0.01).azimuth_deg)) * units::deg;
+                total -= offset * turn;
+            }
+        }
+        return total;
+    };
+
     std::set<int> seen;
-    for (const RouteCrossing& c : P.route.crossings()) {  // in station order: the first is the earliest passage
-        if (c.station > s_gate + 1.0) break;              // beyond the gate the run has ended
+    for (const RouteCrossing& c : cr) {  // in station order: the first is the earliest passage
+        if (c.station > s_gate + 1.0) break;  // beyond the gate the run has ended
         if (!seen.insert(c.leg_index).second) continue;
         const PlanLeg& leg = legs[static_cast<std::size_t>(c.leg_index)];
         if (!leg.rta || !leg.rta->has_latest()) continue;
-        const double dist = distance_lower_bound(P.route, s0, c.station, offset);
+        const double dist = bound(s0, c.station);
         if (dist <= 0) continue;
         const double t_min = earliest_arrival_bound(dist, gs_max);
-        if (t_min > leg.rta->latest) {
+        // The margin check's own tolerance: max(0.05 s, the window's).
+        if (t_min > leg.rta->latest + std::max(0.05, leg.rta->tolerance)) {
             std::ostringstream os;
             os.setf(std::ios::fixed);
             os.precision(2);
             os << "RTA at " << c.fix_ident << " is unreachable: at least " << dist / units::nm
                << " NM must be flown (centreline " << (c.station - s0) / units::nm << " NM less "
                << offset / units::nm << " NM corridor on every turn) at no more than " << gs_max / units::kt
-               << " kt ground speed, which needs " << t_min << " s, but the window closes at " << leg.rta->latest
+               << " kt ground speed, which needs " << t_min << " s, but the window closes at " << leg.rta->latest_met()
                << " s";
             return UnreachableProof{"rta." + leg.id, os.str()};
         }
@@ -127,12 +172,48 @@ double estimate_tod_station(const Problem& P, const ProfileParams& params) {
     const int gate_leg = P.gate.leg_index >= 0 ? P.gate.leg_index : static_cast<int>(legs.size()) - 1;
     const RouteCrossing* gc = P.route.crossing_for_leg(gate_leg);
     const double s_gate = gc ? gc->station : P.route.length();
-    double gate_alt = 3000 * units::ft;
-    if (P.gate.altitude && P.gate.altitude->has_lower()) gate_alt = P.gate.altitude->lower;
+    // The end's target level (pressure altitude): the lowest of the gate window's
+    // and the end fix's lower bounds, or their upper bounds when they have none.
+    double gate_alt = params.cruise_pressure_altitude;
+    {
+        std::vector<const AltitudeWindow*> ws;
+        if (P.gate.altitude) ws.push_back(&*P.gate.altitude);
+        if (gate_leg >= 0 && gate_leg < static_cast<int>(legs.size())) {
+            for (const AltitudeWindow* w : altitude_windows(legs[static_cast<std::size_t>(gate_leg)])) ws.push_back(w);
+        }
+        for (const AltitudeWindow* w : ws) {
+            const double h = w->has_lower() ? w->lower : w->has_upper() ? w->upper : kInf;
+            if (h < 1e100) gate_alt = std::min(gate_alt, pressure_altitude_of(P, h, w->datum, w->altimeter_setting));
+        }
+    }
+    const double s0 = P.route.nearest(P.initial.position).station;
 
     // Backward distance needed to get from cruise down to `h` at station `s`:
     // idle descent at about 3 NM per 1000 ft, scaled by the along-track wind at
     // mid-descent altitude on the local course.
+    // Back along the route from `s` by `dist` of descent: level holds (HM/HF and
+    // timed exits are flown level) add station without descent, so they are
+    // stepped over; before the route start the distance continues linearly.
+    auto back_off = [&](double s, double dist) {
+        const auto& segs = P.route.segments();
+        double pos = s, left = dist;
+        for (int k = P.route.segment_at(std::max(0.0, s - 1e-6)); k >= 0 && left > 0; --k) {
+            const RouteSegment& sg = segs[static_cast<std::size_t>(k)];
+            const double hi = std::min(sg.s_end, pos), lo = sg.s_start;
+            if (hi <= lo) continue;
+            const bool level_hold = (sg.role == "hold" || sg.role == "hold-entry") && sg.leg_index >= 0 &&
+                                    legs[static_cast<std::size_t>(sg.leg_index)].hold &&
+                                    legs[static_cast<std::size_t>(sg.leg_index)].hold->exit != HoldSpec::Exit::Altitude;
+            if (level_hold) {
+                pos = lo;
+                continue;
+            }
+            const double take = std::min(left, hi - lo);
+            pos = hi - take;
+            left -= take;
+        }
+        return pos - left;
+    };
     auto needed_tod = [&](double s, double h, double extra) {
         const double dh_ft = std::max(0.0, (params.cruise_pressure_altitude - h) / units::ft);
         double dist = (dh_ft / 1000.0 * 3.0) * units::nm + extra;
@@ -145,17 +226,21 @@ double estimate_tod_station(const Problem& P, const ProfileParams& params) {
         const double w_along = smp.wind[0] * std::sin(az) + smp.wind[1] * std::cos(az);
         const double v_avg = 140.0;  // m/s, representative descent TAS
         dist *= std::max(0.5, (v_avg + w_along) / v_avg);
-        return s - dist;
+        return back_off(s, dist);
     };
     // The gate plus a deceleration allowance ...
     double tod = needed_tod(s_gate, gate_alt, 12.0 * units::nm);
     // ... and every "at or below" restriction before it (the most restrictive wins).
+    // Restrictions behind a mid-route start no longer constrain the descent.
     for (const RouteCrossing& c : P.route.crossings()) {
         if (c.station >= s_gate) break;
+        if (c.station <= s0) continue;
         const PlanLeg& leg = legs[static_cast<std::size_t>(c.leg_index)];
         for (const AltitudeWindow* w : altitude_windows(leg)) {
-            if (!w->has_upper() || w->upper >= params.cruise_pressure_altitude) continue;
-            tod = std::min(tod, needed_tod(c.station, w->upper, 4.0 * units::nm));
+            if (!w->has_upper()) continue;
+            const double h = pressure_altitude_of(P, w->upper, w->datum, w->altimeter_setting);
+            if (h >= params.cruise_pressure_altitude) continue;
+            tod = std::min(tod, needed_tod(c.station, h, 4.0 * units::nm));
         }
     }
     return tod;
@@ -178,10 +263,23 @@ double pressure_altitude_of(const Problem& P, double value, AltitudeDatum datum,
 }
 
 bool descent_required(const Problem& P, const ProfileParams& params) {
-    if (!P.gate.altitude || !P.gate.altitude->has_upper()) return false;
-    const AltitudeWindow& w = *P.gate.altitude;
-    return pressure_altitude_of(P, w.upper, w.datum, w.altimeter_setting) <
-           params.cruise_pressure_altitude - 300 * units::ft;
+    // The end's altitude conditions: the gate window and the end fix's own
+    // restrictions. Any upper bound below the cruise level needs a descent (a
+    // ceiling just under cruise too: the cruise hold would otherwise sit above it).
+    std::vector<const AltitudeWindow*> ws;
+    if (P.gate.altitude) ws.push_back(&*P.gate.altitude);
+    const auto& legs = P.route.plan().legs;
+    const int g = P.gate.leg_index >= 0 ? P.gate.leg_index : static_cast<int>(legs.size()) - 1;
+    if (g >= 0 && g < static_cast<int>(legs.size())) {
+        for (const AltitudeWindow* w : altitude_windows(legs[static_cast<std::size_t>(g)])) ws.push_back(w);
+    }
+    for (const AltitudeWindow* w : ws) {
+        if (w->has_upper() && pressure_altitude_of(P, w->upper, w->datum, w->altimeter_setting) <
+                                  params.cruise_pressure_altitude - 1.0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool configuration_required(const Problem& P) { return P.gate.min_flap_detent > 0 || P.gate.gear_down; }
@@ -284,9 +382,10 @@ bool satisfied_except(const Trajectory& t, bool skip_altitude, bool skip_time) {
 
 bool inner_ok(const Trajectory& t) { return satisfied_except(t, true, true); }
 bool descent_ok(const Trajectory& t) { return satisfied_except(t, false, true); }
+// Every RTA window met in full (no slack, even when RTAs are soft).
 bool rta_ok(const Trajectory& t) {
     for (const MarginRecord& m : t.margins) {
-        if (m.kind == "time" && !m.satisfied()) return false;
+        if (m.kind == "time" && m.id.rfind("rta.", 0) == 0 && !m.met()) return false;
     }
     return true;
 }
@@ -305,15 +404,19 @@ double closeness(const Trajectory& t) {
     return w ? w->margin + w->tolerance : 0.0;
 }
 
-// Signed residual of one RTA window at the leg's first crossing: > 0 late, < 0 early, 0 inside.
+// Signed residual of one RTA window at the crossing that owns it (the leg's last
+// crossing: for a hold, its exit passage, where the margin is evaluated):
+// > 0 late, < 0 early, 0 inside (tolerance included).
 std::optional<double> rta_residual(const Trajectory& t, int leg_index, const TimeWindow& w) {
+    const CrossingRecord* own = nullptr;
     for (const CrossingRecord& c : t.crossings) {
-        if (c.leg_index != leg_index) continue;
-        if (w.has_latest() && c.t > w.latest) return c.t - w.latest;
-        if (w.has_earliest() && c.t < w.earliest) return c.t - w.earliest;
-        return 0.0;
+        if (c.leg_index == leg_index) own = &c;
     }
-    return std::nullopt;
+    if (!own) return std::nullopt;
+    const double tol = std::max(0.05, w.tolerance);  // the margin check's own tolerance
+    if (w.has_latest() && own->t > w.latest + tol) return own->t - (w.latest + tol);
+    if (w.has_earliest() && own->t < w.earliest - tol) return own->t - (w.earliest - tol);
+    return 0.0;
 }
 
 bool same_crossing_sequence(const Trajectory& a, const Trajectory& b) {
@@ -339,7 +442,7 @@ std::vector<double> linspace(double a, double b, int n) {
 class Search {
 public:
     Search(const Problem& P, const OptimizerSettings& S, OptimizationResult& R, Clock::time_point start)
-        : P_(P), S_(S), R_(R), start_(start) {
+        : P_(P), S_(S), R_(R), start_(start), cache_(P, S.rollout) {
         const auto& legs = P_.route.plan().legs;
         const int gate_leg = P_.gate.leg_index >= 0 ? P_.gate.leg_index : static_cast<int>(legs.size()) - 1;
         const RouteCrossing* gc = P_.route.crossing_for_leg(gate_leg);
@@ -352,12 +455,14 @@ public:
     bool out_of_time() const { return seconds_since(start_) > search_budget_; }
     double remaining() const { return std::max(0.0, S_.time_budget - seconds_since(start_)); }
 
+    // Rollouts share prefixes: schedules differing only in TOD/deceleration
+    // resume from a snapshot before their first decision station (identical
+    // results), and exact repeats are returned from the cache.
     Trajectory run(const ProfileParams& p) {
         ++R_.rollouts;
-        SimSettings s = S_.rollout;
-        s.max_wall_time = std::min(s.max_wall_time, std::max(0.5, remaining()));
-        return simulate(P_, p, s);
+        return cache_.simulate(p, std::max(0.05, remaining()));
     }
+    const RolloutCache::Stats& cache_stats() const { return cache_.stats(); }
 
     // Latest feasible value of `field` above a feasible evaluation, below `hi`
     // (an infeasible sample): bisection inside a bracket the sampling established.
@@ -461,6 +566,7 @@ public:
                 Trajectory t = run(q);
                 if (descent_ok(t)) {
                     feasible.push_back({t.objective, {i, j}});
+                    if (t.feasible()) keep_feasible(Eval{q, t});  // every constraint, RTAs included
                     at(i, j) = Eval{q, std::move(t)};
                 } else {
                     note_closest(q, t);
@@ -482,11 +588,19 @@ public:
             auto [i, j] = ij;
             if (!refined_columns.insert(i).second) continue;
             ++brackets;
+            // Every flown point stays a candidate: refinement only adds, it never
+            // replaces a better sample (with soft constraints "feasible" does not mean
+            // better, so the objective decides).
+            consider(*at(i, j));
             // Latest feasible deceleration in this TOD column: walk up the feasible
             // run, then bisect toward the first infeasible sample above it.
-            while (j + 1 < nD && at(i, j + 1)) ++j;
+            while (j + 1 < nD && at(i, j + 1)) {
+                ++j;
+                consider(*at(i, j));
+            }
             Eval e = *at(i, j);
             if (j + 1 < nD) e = bisect_latest(std::move(e), &ProfileParams::decel_station, decels[j + 1], descent_ok);
+            consider(e);
             // Latest feasible TOD with that deceleration: next sample up, then bisect.
             std::size_t k = i;
             while (k + 1 < nT && !out_of_time()) {
@@ -499,8 +613,10 @@ public:
                     break;
                 }
                 e = Eval{q, std::move(t)};
+                consider(e);
                 ++k;
             }
+            consider(e);
             golden_tod(e, tod_lo);
             // Deceleration onset again at the chosen TOD (local, from a feasible point).
             {
@@ -544,8 +660,21 @@ public:
     // The end lies in climb or cruise: no top of descent; a deceleration onset
     // only when the end needs a configuration (latest feasible, scanned from the end).
     std::optional<Eval> solve_without_descent(ProfileParams p) {
+        // An explicit TOD in the schedule stays a candidate next to "no descent".
+        const double given_tod = p.tod_station;
+        std::optional<Eval> best = solve_without_descent_at(p, kInf);
+        if (given_tod < 1e100 && !out_of_time()) {
+            if (auto e = solve_without_descent_at(p, given_tod);
+                e && (!best || e->traj.objective < best->traj.objective)) {
+                best = std::move(e);
+            }
+        }
+        return best;
+    }
+
+    std::optional<Eval> solve_without_descent_at(ProfileParams p, double tod) {
         const DecisionBounds& B = S_.bounds;
-        p.tod_station = kInf;
+        p.tod_station = tod;
         if (!configuration_required(P_)) {
             p.decel_station = kInf;
             Trajectory t = run(p);
@@ -580,6 +709,15 @@ public:
     }
 
     std::optional<Eval>& closest() { return closest_; }
+    // Fully feasible grid points, kept as flown (best few by objective): a
+    // refinement that trades RTA compliance for fuel cannot lose them.
+    const std::vector<Eval>& feasible_grid() const { return feasible_grid_; }
+    void keep_feasible(Eval e) {
+        feasible_grid_.push_back(std::move(e));
+        std::sort(feasible_grid_.begin(), feasible_grid_.end(),
+                  [](const Eval& a, const Eval& b) { return a.traj.objective < b.traj.objective; });
+        if (feasible_grid_.size() > 6) feasible_grid_.pop_back();
+    }
     double s_start() const { return s_start_; }
     double s_gate() const { return s_gate_; }
 
@@ -591,6 +729,8 @@ private:
     double search_budget_ = 0;
     double s_gate_ = 0, s_start_ = 0;
     std::optional<Eval> closest_;
+    std::vector<Eval> feasible_grid_;
+    RolloutCache cache_;
     double closest_score_ = -kInf;
 };
 
@@ -606,7 +746,62 @@ void add_candidate(OptimizationResult& R, const Eval& e, const std::string& note
 
 }  // namespace
 
+namespace {
+OptimizationResult optimize_once(const Problem& P, const ProfileParams& baseline, const OptimizerSettings& S);
+}
+
 OptimizationResult optimize(const Problem& P, const ProfileParams& baseline, const OptimizerSettings& S) {
+    if (!P.soft.any()) return optimize_once(P, baseline, S);
+    const auto start = Clock::now();
+    // Pass 1: every constraint hard. When the plan can be met, the answer
+    // carries exactly zero slack (as an NLP with penalized slacks drives s = 0).
+    Problem strict = P;
+    strict.soft = SoftConstraintPolicy{};
+    OptimizerSettings s1 = S;
+    s1.time_budget = 0.5 * S.time_budget;
+    OptimizationResult r1 = optimize_once(strict, baseline, s1);
+    if (r1.outcome == OptimizationOutcome::VerifiedFeasible || r1.outcome == OptimizationOutcome::InvalidInput) {
+        r1.wall_time = seconds_since(start);
+        return r1;
+    }
+    // Pass 2: the declared soft constraints may be missed, each miss penalized
+    // in the objective and reported; hard constraints stay hard.
+    OptimizerSettings s2 = S;
+    s2.time_budget = S.time_budget - seconds_since(start);  // one absolute deadline for both passes
+    if (s2.time_budget <= 0.05) {
+        r1.diagnostics.info("optimizer.deadline", "no time left to relax the soft constraints", "optimizer");
+        r1.wall_time = seconds_since(start);
+        return r1;
+    }
+    OptimizationResult r2 = optimize_once(P, baseline, s2);
+    r2.rollouts += r1.rollouts;
+    r2.replays += r1.replays;
+    r2.cache.exact_hits += r1.cache.exact_hits;
+    r2.cache.prefix_hits += r1.cache.prefix_hits;
+    r2.cache.misses += r1.cache.misses;
+    r2.cache.skipped_time += r1.cache.skipped_time;
+    r2.cache.flown_time += r1.cache.flown_time;
+    r2.diagnostics.info("optimizer.relaxed",
+                        "no verified schedule meets every constraint (" + std::string(to_string(r1.outcome)) +
+                            ": " + r1.reason + "); soft constraints relaxed",
+                        "optimizer");
+    // Slack and UNABLE messages come from the verified (replayed) trajectory.
+    const Trajectory& verified = r2.replay ? r2.replay->replay : r2.trajectory;
+    if (r2.outcome == OptimizationOutcome::VerifiedFeasible && !(verified.all_met() && r2.trajectory.all_met())) {
+        r2.outcome = OptimizationOutcome::VerifiedWithSlack;
+        r2.unable = verified.unable;
+        std::ostringstream os;
+        os << r2.reason << "; UNABLE:";
+        for (const std::string& u : r2.unable) os << " [" << u << "]";
+        r2.reason = os.str();
+    }
+    r2.wall_time = seconds_since(start);
+    return r2;
+}
+
+namespace {
+
+OptimizationResult optimize_once(const Problem& P, const ProfileParams& baseline, const OptimizerSettings& S) {
     const auto start = Clock::now();
     OptimizationResult R;
     auto finish = [&]() -> OptimizationResult {
@@ -649,7 +844,7 @@ OptimizationResult optimize(const Problem& P, const ProfileParams& baseline, con
 
     // Baseline (always computed: the fallback and the reference objective).
     SimSettings rollout = S.rollout;
-    rollout.max_wall_time = std::min(rollout.max_wall_time, std::max(0.5, remaining()));
+    rollout.max_wall_time = std::min(rollout.max_wall_time, std::max(0.05, remaining()));
     R.baseline = simulate(P, baseline, rollout);
     ++R.rollouts;
     std::optional<ReplayReport> baseline_replay;
@@ -657,7 +852,7 @@ OptimizationResult optimize(const Problem& P, const ProfileParams& baseline, con
     if (R.baseline.feasible()) {
         const auto t0 = Clock::now();
         SimSettings rs = S.rollout;
-        rs.max_wall_time = std::max(0.5, remaining());
+        rs.max_wall_time = std::max(0.05, remaining());
         baseline_replay = replay(P, baseline, R.baseline, S.replay, &rs);
         ++R.replays;
         replay_cost = seconds_since(t0);
@@ -681,6 +876,10 @@ OptimizationResult optimize(const Problem& P, const ProfileParams& baseline, con
                 R.diagnostics.warning("rta.proof_conflict",
                                       "the reachability proof contradicts the verified baseline and is discarded: " +
                                           proof->message,
+                                      proof->constraint_id);
+            } else if (P.soft.time) {
+                // A soft RTA: provably missed, so it will carry slack (UNABLE RTA).
+                R.diagnostics.warning("rta.unreachable", proof->message + " (soft: flown with the least lateness)",
                                       proof->constraint_id);
             } else {
                 R.outcome = OptimizationOutcome::DemonstrablyUnreachable;
@@ -744,8 +943,10 @@ OptimizationResult optimize(const Problem& P, const ProfileParams& baseline, con
     // RTA root search on Mach: bracket the signed crossing-time residual of one
     // window (late at the lower Mach, early at the higher) between candidates
     // that cross the same fixes in the same order, then bisect with the descent
-    // stations of the nearer end held fixed.
-    if (!best_feasible() && !search.out_of_time()) {
+    // stations of the nearer end held fixed. With soft RTAs a candidate can be
+    // "feasible" and still late or early: search then too.
+    const Eval* bf0 = best_feasible();
+    if ((!bf0 || !rta_ok(bf0->traj)) && !search.out_of_time()) {
         std::vector<const Eval*> ok;
         for (const Eval& e : evals) {
             if (descent_ok(e.traj)) ok.push_back(&e);
@@ -765,7 +966,16 @@ OptimizationResult optimize(const Problem& P, const ProfileParams& baseline, con
                 if (!ra || !rb || !(*ra * *rb < 0) || !same_crossing_sequence(a.traj, b.traj)) continue;
                 ProfileParams fixed = std::abs(*ra) <= std::abs(*rb) ? a.params : b.params;
                 double m_lo = a.params.cruise_mach, m_hi = b.params.cruise_mach;
-                double r_lo = *ra;
+                // The bracket must hold for one function: both ends re-flown with the
+                // same fixed (non-Mach) decisions, crossing the same fixes in order.
+                const Trajectory end_lo = search.run(with_mach(fixed, m_lo));
+                const Trajectory end_hi = search.run(with_mach(fixed, m_hi));
+                const auto rl = rta_residual(end_lo, leg, w), rh = rta_residual(end_hi, leg, w);
+                if (!rl || !rh || !(*rl * *rh < 0) || !same_crossing_sequence(end_lo, a.traj) ||
+                    !same_crossing_sequence(end_hi, a.traj)) {
+                    continue;
+                }
+                double r_lo = *rl;
                 std::optional<Eval> hit;
                 for (int it = 0; it < 14 && !search.out_of_time(); ++it) {
                     const double m = 0.5 * (m_lo + m_hi);
@@ -820,40 +1030,52 @@ OptimizationResult optimize(const Problem& P, const ProfileParams& baseline, con
         }
     }
 
-    // Acceptance by replay, selected on replayed objective. A candidate's replay
-    // objective lies within `tie` of its rollout objective (replay fuel and clock
-    // tolerances), so candidates whose rollout objective is more than `tie` above
-    // the best replayed reference cannot win and are not replayed.
+    R.cache = search.cache_stats();
+
+    // Acceptance by replay, selected on replayed objective, with schedules that
+    // meet every constraint (class 0) ranked ahead of schedules carrying slack on
+    // soft constraints (class 1). Within a class, a candidate's replayed objective
+    // is at least its rollout objective less `tie` (replay fuel and clock
+    // tolerances) when it carries no slack, so it cannot beat the incumbent once
+    // its rollout objective reaches it; slack penalties are not bounded that way,
+    // so candidates with slack are never pruned on objective.
     const bool baseline_usable = R.baseline_verified && R.baseline_admissible;
     const double J_base = baseline_usable ? R.baseline_replay_objective : kInf;
+    const int base_class = baseline_usable && !baseline_replay->replay.all_met() ? 1 : 0;
     auto tie_for = [&](const Trajectory& t) {
         const double fuel_tol = std::max(S.replay.fuel_absolute,
                                          S.replay.fuel_fraction * std::max(t.fuel_used, R.baseline.fuel_used));
         return fuel_tol + P.time_cost * S.replay.crossing_time;
     };
+    auto cls = [](const Trajectory& t) { return t.all_met() ? 0 : 1; };
     R.tie_tolerance = tie_for(R.baseline);
+    for (const Eval& g : search.feasible_grid()) evals.push_back(g);  // fully feasible grid points, kept as flown
     std::vector<const Eval*> ranked;
     for (const Eval& e : evals) {
         if (e.traj.feasible() && admissible(e.params.config_sequence)) ranked.push_back(&e);
     }
-    std::sort(ranked.begin(), ranked.end(),
-              [](const Eval* a, const Eval* b) { return a->traj.objective < b->traj.objective; });
+    std::sort(ranked.begin(), ranked.end(), [&](const Eval* a, const Eval* b) {
+        if (cls(a->traj) != cls(b->traj)) return cls(a->traj) < cls(b->traj);
+        return a->traj.objective < b->traj.objective;
+    });
     const Eval* winner = nullptr;
     std::optional<ReplayReport> winner_replay;
     double J_win = kInf;
+    int win_class = 2;
     for (const Eval* e : ranked) {
-        // Replay only what can still matter: beating the verified baseline beyond
-        // the tie tolerance needs J < J_base; improving on a verified winner by
-        // more than numerical noise needs J < J_win - tie (ranked ascending).
-        const double tie = tie_for(e->traj);
-        if (e->traj.objective >= J_base || (winner && e->traj.objective >= J_win - tie)) break;
+        const int c_class = cls(e->traj);
+        const bool slack = c_class == 1;
+        if (winner && c_class > win_class) break;  // a slack schedule never displaces a full one
+        if (!slack && c_class >= base_class && e->traj.objective >= J_base) break;
+        if (!slack && winner && c_class == win_class && e->traj.objective >= J_win) break;
         // Keep time for one replay plus the final rollout once something is verified.
-        if ((winner || baseline_usable) && remaining() < 1.2 * replay_cost + 1.0) {
+        if ((winner || baseline_usable) && remaining() < 1.2 * replay_cost + 0.2) {
             R.diagnostics.info("optimizer.deadline", "verification stopped at the wall-time budget", "optimizer");
             break;
         }
+        if (remaining() <= 0.0) break;
         SimSettings rs = S.rollout;
-        rs.max_wall_time = std::max(0.5, remaining());
+        rs.max_wall_time = remaining();
         const auto t0 = Clock::now();
         ReplayReport rep = replay(P, e->params, e->traj, S.replay, &rs);
         ++R.replays;
@@ -866,8 +1088,10 @@ OptimizationResult optimize(const Problem& P, const ProfileParams& baseline, con
         if (rep.accepted) {
             c.replay_objective = rep.replay.objective;
             c.note = "verified by replay";
-            if (rep.replay.objective < J_win) {
+            const int r_class = cls(rep.replay);
+            if (!winner || r_class < win_class || (r_class == win_class && rep.replay.objective < J_win)) {
                 J_win = rep.replay.objective;
+                win_class = r_class;
                 winner = e;
                 winner_replay = std::move(rep);
             }
@@ -877,16 +1101,26 @@ OptimizationResult optimize(const Problem& P, const ProfileParams& baseline, con
         R.candidates.push_back(std::move(c));
     }
 
-    auto detailed_rollout = [&](const ProfileParams& params) {
+    // Output rollout with samples, within the remaining budget; if it cannot
+    // finish, the verified rollout itself is returned (without dense samples).
+    auto detailed_rollout = [&](const Eval& e) {
         SimSettings detailed = S.rollout;
         detailed.record_samples = true;
-        return simulate(P, params, detailed);
+        detailed.max_wall_time = std::max(0.05, remaining());
+        Trajectory t = simulate(P, e.params, detailed);
+        if (t.status == RunStatus::TimeLimit && e.traj.reached_gate()) {
+            R.diagnostics.info("optimizer.deadline", "no time left for the detailed output rollout; returning the "
+                                                     "verified search rollout", "optimizer");
+            return e.traj;
+        }
+        return t;
     };
-    const bool improves = winner && (!baseline_usable || J_win < J_base - tie_for(winner->traj));
+    const bool improves = winner && (!baseline_usable || win_class < base_class ||
+                                     (win_class == base_class && J_win < J_base - tie_for(winner->traj)));
     if (improves) {
         R.outcome = OptimizationOutcome::VerifiedFeasible;
         R.best = winner->params;
-        R.trajectory = detailed_rollout(winner->params);
+        R.trajectory = detailed_rollout(*winner);
         R.replay = std::move(winner_replay);
         R.replay_objective = J_win;
         std::ostringstream os;
@@ -898,7 +1132,7 @@ OptimizationResult optimize(const Problem& P, const ProfileParams& baseline, con
     if (baseline_usable) {
         R.outcome = OptimizationOutcome::VerifiedFeasible;
         R.best = baseline;
-        R.trajectory = detailed_rollout(baseline);
+        R.trajectory = detailed_rollout(Eval{baseline, R.baseline});
         R.replay = std::move(baseline_replay);
         R.replay_objective = J_base;
         std::ostringstream os;
@@ -934,5 +1168,7 @@ OptimizationResult optimize(const Problem& P, const ProfileParams& baseline, con
     }
     return finish();
 }
+
+}  // namespace
 
 }  // namespace strangetide

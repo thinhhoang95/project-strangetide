@@ -16,15 +16,38 @@
   - climb, if below the cruise level;
   - otherwise cruise.
 - Climb constraints: before the TOD, the most restrictive "at or below" window ahead caps the climb (`ClimbCapture` levels there). The climb resumes once its fix is passed; "at or below" windows after the TOD are descent constraints.
-- Holds:
-  - HM/HF and timed holds are flown level at the entry altitude. A TOD inside the hold waits for the exit, and the profile resumes there.
-  - An HA hold climbs or descends in the pattern: a descent stops at the top of its window, and the hold exits at the first passage within it.
+- Holds (`enter_hold`, at the hold fix or for a start inside the pattern, `initial.in_hold`):
+  - HM/HF and timed holds are flown level at the entry altitude. A TOD inside the hold waits for the exit.
+  - An HA hold climbs or descends in the pattern to its window (20 ft inside the nearest bound). Its window is a target only inside its own pattern.
+  - An HA hold exits at the first passage where every window is met with the margin check's own tolerance. Reaching the lap limit unmet is a hard `hold.termination.<leg>` failure.
+  - The route profile resumes at the exit passage. A hold is found from the next route crossing, so a merged IF in between does not hide it.
   - Each lap logs its passage. Margins: `hold.exit_time` and `procedure.hold_speed`.
+- Speed persistence:
+  - crossings behind a mid-route start still apply their persisting limits and clearances;
+  - a cap is dropped only when another in the same basis dominates both of its branches.
+- The configuration sequence passes over steps already satisfied (flaps or gear out at the start), so it never retracts.
+- Margin records: a constraint that changes unit (a CAS/Mach bound across the crossover) gets its own record `<id> [<unit>]`, so a tolerance is never applied in the wrong unit.
 - Drag management ("DRAG REQUIRED"):
   - demand is the maximum, over every upper window through the gate, of the gradient needed (including clean deceleration energy) relative to the clean idle gradient;
   - on at 1.10x, off at 0.95x;
   - also released at level-off and by a conflicting flap selection.
 - Crossings record where they happened (`lat_deg`, `lon_deg`) and `miss_distance`: from the fix for passages and gates, cross-track for fly-by bisectors. A `passage.<leg>` margin checks it against the leg corridor or `GateSpec::passage_tolerance`.
+  - An explicit gate passage tolerance is geographic: distance from the fix, even at a fly-by.
+- `GateSpec::landing` (default true) applies the MLW check; a partial end in flight sets it false.
+- Projection seed: each stage is projected from the last committed station extrapolated at the ground speed.
+- Replay's interior search records every sample, including margins inactive at the step's start.
+- Restriction checks at each crossing:
+  - each restriction is a box in its own basis, met within its tolerance (the margin record's `tolerance`);
+  - a speed restriction is checked against the bound in force at the crossing altitude (CAS below the crossover, Mach above), in that unit;
+  - a miss logs an FMS alert with the shortfall: `UNABLE RTA B: 5.0 s late`, `UNABLE ALT X: 420 ft high`, `UNABLE SPD X: 12.0 kt fast`.
+- Hard vs soft (`Problem::soft`, `SoftConstraintPolicy`):
+  - RTA, altitude and speed restrictions (legs, end, persisting limits) may be declared soft. A soft margin is `satisfied()` even when missed, so `feasible()` means every hard constraint is met; `met()` / `all_met()` mean no slack.
+  - Each miss s (beyond tolerance; Mach counts × 600 kt) adds `w (s² + a s)` kg to `objective` (`penalty`) and an entry to `unable`.
+  - Physics, masses, placards, buffet, reserve and the corridor are always hard.
+- Speed rules:
+  - `envelope.speed_limit` uses max(250 kt, Vmin clean + 10 kt) and logs when the limit is raised;
+  - persisting caps keep CAS/Mach pairs and are cleared by `clears_speed_limits`;
+  - `persist_all_speed_limits` or a leg's `speed_persists` extends persistence beyond procedures.
 - Run status: `reached_gate`, `fuel_exhausted`, `time_limit`, `no_progress`, `invalid_initial_state`, `integration_failure`.
   - Adaptive steps below 1e-4 s, or with a non-finite error estimate, stop the run with `integration.step`; a rejected state is never committed.
   - `SimSettings::max_wall_time` stops a run at a wall-clock deadline (`time_limit`).
@@ -37,6 +60,12 @@
 - `replay(problem, profile, candidate, tol, &rollout)`:
   - uses the same behaviour settings as the rollout, only the numerics change (Dormand-Prince, `rel_tol`, `max_step`, quarter-step interior search with parabolic extrema);
   - compares crossing identities one to one, in order;
+  - requires each soft constraint's shortfall to agree (1 s, 50 ft, 2 kt) when the candidate carries slack;
   - reports `resolution` and a `verification_note` (a sampled check, not an interval bound).
+- `RolloutCache(problem, settings)`: prefix reuse for the optimizer's search.
+  - Rollouts that differ only in `tod_station` / `decel_station` (with the same set of climb constraints before the TOD) fly the identical trajectory up to their first decision station.
+  - The cache snapshots the whole engine at committed steps along that prefix (every 15 NM) and resumes a new rollout from the latest snapshot strictly before its decision station. Exact repeats return the stored result.
+  - Results equal uncached rollouts exactly (`tests/test_performance.cpp`); `stats()` reports the reuse.
+  - The engine owns copies of its profile and settings; `start` / `loop(hook)` / `finish` expose committed steps.
 - `make_initial_state`: explicit diagnostics for impossible initial states.
 - `format_utc` / `parse_utc`.

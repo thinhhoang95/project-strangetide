@@ -20,10 +20,21 @@
     - `altitude_datum`: inferred from the transition altitude;
     - `vertical_speed` and `heading` are optional.
   - profile: anything absent comes from `plan_vertical_profile` (optimizer).
+  - constraints:
+    - `rta` on a leg or by fix: `"at 06:30Z"`, `"at 06:30Z ±15 s"`, `"at or after ..."`, `"between ... and ..."`, or `{at [, tolerance]}`, `{at_or_after}`, `{at_or_before}`, `{earliest, latest}`;
+    - `rta_tolerance` (default 30 s) and `altitude_tolerance` (default 100 ft) for AT forms;
+    - leg `speed` accepts CAS/Mach pairs; leg `clear_speed` and `speed_persists`;
+    - `speed_persistence`: `procedures` (default), `all` or `none`;
+    - `speed_limit`: `{ias, below}` or `"none"`;
+    - `constraints`: `{"soft": ["rta","altitude","speed"], "weights": {"rta": {"w","a"}, ...}}` (hard vs soft, see [simulator](simulator.md)).
 - Without `compile.design_ground_speed`, one prediction rollout sizes each fix's turn from its predicted ground speed (×1.1 + 10 kt), as an FMS does (`compile.predicted_speed`).
-- `auto_flap_detent`: the cleanest detent with a feasible initial state and the minimum operating speed at least 5 kt below the initial speed.
-- `plan_fuel`: two baseline rollouts give the burn to the end; fuel = burn + 5 % + final reserve + gate-to-landing burn, capped by capacity and MTOW.
+- `auto_flap_detent`: the cleanest detent with the minimum operating speed at least 5 kt below the initial speed, else the cleanest feasible one (-1: none, an error). It is redone at the planned fuel.
+- `plan_fuel`: baseline rollouts give the burn to the end; fuel = burn + 5 % + final reserve + gate-to-landing burn. A fuel-limited run is retried at capacity; insufficient capacity or a failed baseline is reported (`initial.fuel_plan`).
+- End checks: landing mass and stowed speedbrake apply when the end requires a configuration (an approach gate), unless `landing` / `speedbrake_retracted` say otherwise. `"end": "FIX"` takes the fix's last occurrence (a hold there is included).
+- Turn sizing: a route that does not fit at the default design speed is retried at 200/160/130 kt; predicted sizing can tighten turns as well as widen them; a failing re-size keeps the first sizing.
+- `speed_limit.below` is compared on QNH (a flight level is converted).
 - Examples:
   - [vvts_n500_baom1s.json](../../data/scenarios/vvts_n500_baom1s.json);
   - [sgn_han_b738.json](../../data/scenarios/sgn_han_b738.json) (`tests/test_sgn_han.cpp`);
-  - partial runs in friendly form: [partial_descent.json](../../data/scenarios/partial_descent.json), [partial_climb.json](../../data/scenarios/partial_climb.json), [partial_hold.json](../../data/scenarios/partial_hold.json), [partial_two_points.json](../../data/scenarios/partial_two_points.json).
+  - partial runs in friendly form: [partial_descent.json](../../data/scenarios/partial_descent.json), [partial_climb.json](../../data/scenarios/partial_climb.json), [partial_hold.json](../../data/scenarios/partial_hold.json), [partial_two_points.json](../../data/scenarios/partial_two_points.json);
+  - constraint forms and hard vs soft: [constraints_forms.json](../../data/scenarios/constraints_forms.json), [constraints_soft_rta.json](../../data/scenarios/constraints_soft_rta.json), [constraints_soft_altitude.json](../../data/scenarios/constraints_soft_altitude.json).

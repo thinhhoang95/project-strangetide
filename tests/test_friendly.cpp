@@ -120,8 +120,10 @@ TEST_CASE("Friendly altitude restrictions, one window per datum", "[friendly][re
     };
     const AltitudeWindow at = one("FL100");  // below the TA but written as a flight level
     CHECK(at.datum == AltitudeDatum::PressureAltitude);
-    CHECK_THAT(at.lower / units::ft, WithinAbs(9900, 1e-9));
-    CHECK_THAT(at.upper / units::ft, WithinAbs(10100, 1e-9));
+    CHECK(at.form() == ConstraintForm::At);  // the box collapses to h*, met within +/- 100 ft
+    CHECK_THAT(at.lower / units::ft, WithinAbs(10000, 1e-9));
+    CHECK_THAT(at.upper / units::ft, WithinAbs(10000, 1e-9));
+    CHECK_THAT(at.tolerance / units::ft, WithinAbs(100, 1e-9));
     const AltitudeWindow above = one("at or above 5000 ft");
     CHECK(above.datum == AltitudeDatum::Qnh);
     CHECK(above.altimeter_setting == c.qnh);
@@ -165,8 +167,10 @@ TEST_CASE("Friendly speed restrictions", "[friendly][restrictions]") {
     CHECK(w("at or above 200 kt").has_lower());
     CHECK_FALSE(w("min 200 kt").has_upper());
     const SpeedWindow at = w("at 250 kt");
-    CHECK_THAT(at.lower / units::kt, WithinAbs(245, 1e-9));
-    CHECK_THAT(at.upper / units::kt, WithinAbs(255, 1e-9));
+    CHECK(at.form() == ConstraintForm::At);
+    CHECK_THAT(at.lower / units::kt, WithinAbs(250, 1e-9));
+    CHECK_THAT(at.upper / units::kt, WithinAbs(250, 1e-9));
+    CHECK_THAT(at.tolerance / units::kt, WithinAbs(5, 1e-9));
     const SpeedWindow range = w("130-155 kt");
     CHECK_THAT(range.lower / units::kt, WithinAbs(130, 1e-9));
     CHECK_THAT(range.upper / units::kt, WithinAbs(155, 1e-9));

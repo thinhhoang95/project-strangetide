@@ -55,6 +55,7 @@ std::optional<TurnDirection> parse_turn(std::string_view text, Diagnostics& diag
 struct DatumContext {
     double transition_altitude = 11000 * units::ft;
     double qnh = 101325.0;
+    double at_tolerance = 100 * units::ft;  // an AT altitude is met within +/- this
 };
 // Fill in the datum of an altitude whose datum was not written; returns the
 // altimeter setting that goes with the datum.
@@ -71,5 +72,11 @@ std::optional<std::vector<AltitudeWindow>> parse_altitude_window(std::string_vie
 //   "at or above 200 kt", "above 200 kt", "min 200 kt", "at 250 kt" (+/-5 kt, +/-0.01 Mach),
 //   "between 200 and 250 kt", "200-250 kt", "at or below M0.78"
 std::optional<SpeedWindow> parse_speed_window(std::string_view text, Diagnostics& diags, std::string_view where);
+// Required time of arrival in the four FMS forms (elapsed seconds from the epoch):
+//   "at 06:30Z" (+/- at_tolerance), "at 06:30:00Z +/- 15 s", "at or after 06:28Z" /
+//   "not before", "at or before 06:32Z" / "not after", "between 06:28Z and 06:32Z";
+//   times of day, ISO 8601 stamps, or elapsed durations ("1380 s").
+std::optional<TimeWindow> parse_time_window(std::string_view text, double epoch_unix, double at_tolerance,
+                                            Diagnostics& diags, std::string_view where);
 
 }  // namespace strangetide::friendly

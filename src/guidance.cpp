@@ -86,6 +86,18 @@ double min_operating_cas(const StageContext& ctx, const AircraftModel& ac) {
     return airdata::cas_from_tas(airdata::tas_from_eas(vmin_eas, ctx.air.rho), ctx.air.p, ctx.air.T);
 }
 
+double min_clean_cas(const StageContext& ctx, const AircraftModel& ac) {
+    if (ac.flaps.empty()) return 0.0;
+    const double vmin_eas = ac.flaps.front().min_speed_ratio * ac.stall_eas(ctx.mass, 0.0, 1.0);
+    return airdata::cas_from_tas(airdata::tas_from_eas(vmin_eas, ctx.air.rho), ctx.air.p, ctx.air.T);
+}
+
+double effective_speed_limit_cas(const StageContext& ctx, const AircraftModel& ac, const ProfileParams& prof) {
+    if (prof.speed_limit_ias <= 0) return kInf;
+    return std::max(to_cas(ctx, ac, prof.speed_limit_ias, airdata::SpeedBasis::IAS),
+                    min_clean_cas(ctx, ac) + 10.0 * units::kt);
+}
+
 double speed_target_cas(const StageContext& ctx, double station, const GuidanceState& gs, const GuidanceInputs& in) {
     const AircraftModel& ac = *in.aircraft;
     const ProfileParams& prof = *in.profile;
@@ -94,8 +106,11 @@ double speed_target_cas(const StageContext& ctx, double station, const GuidanceS
     if (!gs.descent_started) {
         // Climb schedule while climbing and while levelled at a climb constraint.
         const bool climbing = gs.mode == VerticalMode::Climb || gs.mode == VerticalMode::AltitudeHold;
+        // Cruise holds Mach above the crossover; below it the CAS schedule caps the
+        // speed (a low-altitude cruise at M0.78 would otherwise run to VMO).
         target = climbing ? std::min(prof.climb_cas, airdata::cas_from_mach(prof.climb_mach, p))
-                          : airdata::cas_from_mach(prof.cruise_mach, p);
+                          : std::min(airdata::cas_from_mach(prof.cruise_mach, p),
+                                     std::max(prof.climb_cas, prof.descent_cas));
     } else {
         target = std::min(prof.descent_cas, airdata::cas_from_mach(prof.descent_mach, p));
     }
@@ -121,6 +136,16 @@ double speed_target_cas(const StageContext& ctx, double station, const GuidanceS
         }
     }
 
+    // Placards of the configuration already out (e.g. a start with flaps or gear
+    // extended, before the deceleration schedule has begun).
+    if (ctx.flap > 1e-9) {
+        const SpeedPlacard& vfe = ac.vfe_for_position(ctx.flap);
+        if (vfe.active()) target = std::min(target, to_cas(ctx, ac, vfe.value, vfe.basis) - prof.placard_margin);
+    }
+    if (ctx.gear > 1e-9 && ac.vle.active()) {
+        target = std::min(target, to_cas(ctx, ac, ac.vle.value, ac.vle.basis) - prof.placard_margin);
+    }
+
     // Procedure speed limit of the current segment (e.g. maximum holding speed).
     if (in.route) {
         const RouteSegment& seg = in.route->segments()[static_cast<std::size_t>(in.route->segment_at(station))];
@@ -130,7 +155,8 @@ double speed_target_cas(const StageContext& ctx, double station, const GuidanceS
     }
 
     for (const GuidanceState::SpeedCap& cap : gs.persistent_caps) {
-        target = std::min(target, to_cas(ctx, ac, cap.value, cap.basis) - 2.0 * units::kt);
+        const SpeedBound b = cap.at(p);
+        target = std::min(target, to_cas(ctx, ac, b.value, b.basis) - 2.0 * units::kt);
     }
 
     // Plan decelerations so speed restrictions ahead are met at their crossings.
@@ -141,8 +167,12 @@ double speed_target_cas(const StageContext& ctx, double station, const GuidanceS
     const double cas_rate = in.gains.speed_constraint_decel * ctx.air.cas / std::max(ctx.V, 30.0);
     const double lead = gspeed / in.gains.k_speed;
     for (const SpeedConstraintAhead& c : in.speed_constraints) {
-        if (!c.window.has_upper() || c.station < station - 1.0) continue;
-        const double vlim = to_cas(ctx, ac, c.window.upper, c.window.basis) - 3.0 * units::kt;
+        if (c.station < station - 1.0) continue;
+        const auto upper = c.window.upper_at(p);  // CAS below the crossover, Mach above
+        if (!upper) continue;
+        // An AT restriction aims at its value; a box aims 3 kt inside its top.
+        const double inside = c.window.form() == ConstraintForm::At ? 0.0 : 3.0 * units::kt;
+        const double vlim = to_cas(ctx, ac, upper->value, upper->basis) - inside;
         const double dist = std::max(0.0, c.station - station - lead);
         target = std::min(target, vlim + cas_rate * dist / gspeed);
     }
@@ -157,12 +187,41 @@ double speed_target_cas(const StageContext& ctx, double station, const GuidanceS
         const double h_qnh = atmosphere::baro_altitude(p, in.qnh);
         const double band = gs.descent_started ? 3000.0 * units::ft : 0.0;
         if (h_qnh < prof.speed_limit_altitude + band) {
-            target = std::min(target, to_cas(ctx, ac, prof.speed_limit_ias - 5.0 * units::kt, airdata::SpeedBasis::IAS));
+            // max(250 kt, Vmin clean + 10 kt); the target stays 5 kt inside it and
+            // never below the configuration's minimum speed floor.
+            target = std::min(target, std::max(effective_speed_limit_cas(ctx, ac, prof) - 5.0 * units::kt,
+                                               min_operating_cas(ctx, ac) + 3.0 * units::kt));
         }
     }
 
     target = std::min(target, to_cas(ctx, ac, ac.vmo.value, ac.vmo.basis) - 5.0 * units::kt);
     target = std::min(target, airdata::cas_from_mach(ac.mmo.value - 0.01, p));
+
+    // A minimum speed at the next restriction (within 20 NM): aim 1 kt inside it
+    // when every maximum in force allows that (without the tracking buffers the
+    // maxima use otherwise), so a narrow feasible band stays reachable.
+    for (const SpeedConstraintAhead& c : in.speed_constraints) {
+        if (c.station < station - 1.0) continue;
+        if (c.station - station > 20 * units::nm) break;
+        const auto lo = c.window.lower_at(p);
+        if (!lo) break;
+        double cap = std::min(to_cas(ctx, ac, ac.vmo.value, ac.vmo.basis) - 1.0 * units::kt,
+                              airdata::cas_from_mach(ac.mmo.value - 0.002, p));
+        if (const auto up = c.window.upper_at(p)) cap = std::min(cap, to_cas(ctx, ac, up->value, up->basis) - 0.5 * units::kt);
+        for (const GuidanceState::SpeedCap& cp : gs.persistent_caps) {
+            const SpeedBound b = cp.at(p);
+            cap = std::min(cap, to_cas(ctx, ac, b.value, b.basis) - 0.5 * units::kt);
+        }
+        if (prof.speed_limit_ias > 0 && atmosphere::baro_altitude(p, in.qnh) < prof.speed_limit_altitude) {
+            cap = std::min(cap, effective_speed_limit_cas(ctx, ac, prof) - 0.5 * units::kt);
+        }
+        if (in.route) {
+            const RouteSegment& seg = in.route->segments()[static_cast<std::size_t>(in.route->segment_at(station))];
+            if (seg.speed_limit_ias < 1e100) cap = std::min(cap, to_cas(ctx, ac, seg.speed_limit_ias, airdata::SpeedBasis::IAS));
+        }
+        target = std::max(target, std::min(to_cas(ctx, ac, lo->value, lo->basis) + 1.0 * units::kt, cap));
+        break;
+    }
     return target;
 }
 

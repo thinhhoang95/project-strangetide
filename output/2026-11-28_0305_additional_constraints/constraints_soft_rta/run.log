@@ -1,0 +1,103 @@
+info [compile.predicted_speed] fix transitions sized from the predicted ground speed at each fix (at compile)
+info [profile.vnav] level start: cruise at the initial level 35000 ft; TOD 104.975 NM before the end (at profile)
+scenario: Constraints: an RTA no envelope speed can make, declared soft (UNABLE RTA)
+legs:
+  IF SYNA (LEG 0 SYNA)
+  TF SYNB (LEG 1 SYNB)
+  TF SYNG (LEG 2 SYNG)
+baseline: FL350 M0.780, descent 280 kt, TOD 105.0 NM before gate, decel 30.0 NM before gate, config F1>F2>GEAR>F3>FULL
+status reached_gate, hard constraints satisfied, 1 soft miss(es)
+  ETA 2026-11-27T06:55:57.248Z (+3357.2 s), fuel 1378.3 kg, objective 52524.0
+  RK4 (event-aligned): 1200 steps, 4976 RHS evaluations, 11 event localizations, 30.9 ms wall
+  model SYN-TWIN-1@0.1.0, weather scenario-column-weather/1
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+SYNA             0.0  2026-11-27T06:00:00.000Z     FL350    264.4   0.780    424.6     64000  0.00
+SYNB          1421.3  2026-11-27T06:23:41.259Z     FL350    264.4   0.780    416.5     63198  0.00
+SYNG          3357.2  2026-11-27T06:55:57.248Z      2700    140.0   0.229    133.3     62622  4.00
+constraint                              margin  unit         t [s]  leg
+rta.LEG 1 SYNB                         -221.26  s           1421.3  LEG 1 SYNB   <-- UNABLE (soft)
+envelope.vmo                             68.21  kt          2025.1  LEG 2 SYNG
+envelope.mmo                            0.0399  Mach        1449.3  LEG 2 SYNG
+envelope.min_speed                       14.11  kt          3190.0  LEG 2 SYNG
+envelope.lift                            0.844  g           3182.0  LEG 2 SYNG
+envelope.buffet                          0.421  g           1408.0  LEG 2 SYNG
+envelope.buffet_reserve                  0.173  g              0.0  LEG 1 SYNB
+envelope.bank                            11.95  deg         1408.0  LEG 2 SYNG
+envelope.bank_available                  12.50  deg         1408.0  LEG 2 SYNG
+envelope.load                            0.924  g           2849.2  LEG 2 SYNG
+envelope.ceiling                        4800.0  ft             0.0  LEG 1 SYNB
+route.corridor                           0.987  NM          1453.3  LEG 2 SYNG
+passage.LEG 0 SYNA                       1.000  NM             0.0  LEG 0 SYNA
+passage.LEG 1 SYNB                       1.000  NM          1421.3  LEG 1 SYNB
+envelope.vfe                              4.46  kt          2850.7  LEG 2 SYNG
+envelope.speed_limit                     34.88  kt          2788.9  LEG 2 SYNG
+config.speedbrake_flap                   1.218  detent      2854.7  LEG 2 SYNG
+envelope.vlo_extend                      54.00  kt          2849.2  LEG 2 SYNG
+envelope.vle                             84.46  kt          2850.7  LEG 2 SYNG
+passage.LEG 2 SYNG                       1.000  NM          3357.2  LEG 2 SYNG
+gate.altitude                              0.0  ft          3357.2  LEG 2 SYNG
+gate.speed                               10.00  kt          3357.2  LEG 2 SYNG
+gate.flap                                0.000  detent      3357.2  LEG 2 SYNG
+gate.gear                                0.000  fraction    3357.2  LEG 2 SYNG
+gate.speedbrake                         -0.000  fraction    3357.2  LEG 2 SYNG
+fuel.reserve                            5271.7  kg          3357.2  LEG 2 SYNG
+mass.landing                            3528.3  kg          3357.2  LEG 2 SYNG
+  wrote output/2026-11-28_0305_additional_constraints/constraints_soft_rta\baseline.csv and .json
+outcome: verified_with_slack - verified candidate: fuel 1300.3 kg, replayed objective 36928.5 (verified baseline 52513.5); UNABLE: [UNABLE RTA SYNB: 183.8 s late]
+rollouts 955, wall 27.93 s
+baseline: feasible (replay-verified), objective 52524.0
+accepted: FL350 M0.800, descent 280 kt, TOD 96.7 NM before gate, decel 3.8 NM before gate, config F1>F2>F3>GEAR>FULL
+  UNABLE RTA SYNB: 183.8 s late
+soft-constraint penalty 35624.1 kg
+replay: accepted (accepted), max crossing-time error 0.039 s, fuel error 0.01 kg, replay wall 148.3 ms
+candidates:
+  M0.74 seq 0                feasible   J=95597.1 rta margin -302.2 s
+  M0.77 seq 0                feasible   J=61710.7 rta margin -240.9 s
+  M0.8 seq 0                 feasible   J=36928.2 rta margin -183.9 s
+  refine M0.785              feasible   J=48171.3 rta margin -211.6 s
+  M0.8 seq 1                 feasible   J=36924.4 rta margin -183.9 s
+  M0.8 seq 2                 feasible   J=36928.2 rta margin -183.9 s
+  M0.8 seq 3                 feasible   J=36933.0 rta margin -183.9 s
+  verified by replay         feasible   J=36924.4 rta margin -183.9 s
+info [optimizer.relaxed] no verified schedule meets every constraint (search_exhausted: search exhausted without a verified solution); soft constraints relaxed (at optimizer)
+status reached_gate, hard constraints satisfied, 1 soft miss(es)
+  ETA 2026-11-27T06:51:38.999Z (+3099.0 s), fuel 1300.3 kg, objective 36924.4
+  RK4 (event-aligned): 1071 steps, 4448 RHS evaluations, 13 event localizations, 25.5 ms wall
+  model SYN-TWIN-1@0.1.0, weather scenario-column-weather/1
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+SYNA             0.0  2026-11-27T06:00:00.000Z     FL350    264.4   0.780    424.6     64000  0.00
+SYNB          1383.9  2026-11-27T06:23:03.860Z     FL350    271.9   0.800    428.1     63185  0.00
+SYNG          3099.0  2026-11-27T06:51:38.999Z      2925    155.0   0.254    149.2     62700  4.00
+constraint                              margin  unit         t [s]  leg
+rta.LEG 1 SYNB                         -183.86  s           1383.9  LEG 1 SYNB   <-- UNABLE (soft)
+envelope.vmo                             68.22  kt          2015.8  LEG 2 SYNG
+envelope.mmo                            0.0199  Mach        1411.9  LEG 2 SYNG
+envelope.min_speed                        3.41  kt          3018.8  LEG 2 SYNG
+envelope.lift                            0.752  g           3018.8  LEG 2 SYNG
+envelope.buffet                          0.407  g           1376.0  LEG 2 SYNG
+envelope.buffet_reserve                  0.166  g             52.0  LEG 1 SYNB
+envelope.bank                            11.08  deg         1376.0  LEG 2 SYNG
+envelope.bank_available                  11.63  deg         1376.0  LEG 2 SYNG
+envelope.load                            0.934  g           3020.0  LEG 2 SYNG
+envelope.ceiling                        4800.0  ft             0.0  LEG 1 SYNB
+route.corridor                           0.985  NM          1368.0  LEG 2 SYNG
+passage.LEG 0 SYNA                       1.000  NM             0.0  LEG 0 SYNA
+passage.LEG 1 SYNB                       0.993  NM          1383.9  LEG 1 SYNB
+config.speedbrake_flap                   0.000  detent      3046.1  LEG 2 SYNG
+envelope.speed_limit                      1.36  kt          2679.4  LEG 2 SYNG
+envelope.vfe                              5.02  kt          3061.0  LEG 2 SYNG
+envelope.vlo_extend                      69.00  kt          3040.1  LEG 2 SYNG
+envelope.vle                            100.08  kt          3042.1  LEG 2 SYNG
+passage.LEG 2 SYNG                       1.000  NM          3099.0  LEG 2 SYNG
+gate.altitude                            224.6  ft          3099.0  LEG 2 SYNG
+gate.speed                               -0.02  kt          3099.0  LEG 2 SYNG
+gate.flap                                0.000  detent      3099.0  LEG 2 SYNG
+gate.gear                                0.000  fraction    3099.0  LEG 2 SYNG
+gate.speedbrake                         -0.000  fraction    3099.0  LEG 2 SYNG
+fuel.reserve                            5349.7  kg          3099.0  LEG 2 SYNG
+mass.landing                            3450.3  kg          3099.0  LEG 2 SYNG
+  wrote output/2026-11-28_0305_additional_constraints/constraints_soft_rta\optimized.csv and .json
+
+real	0m28.130s
+user	0m0.000s
+sys	0m0.030s

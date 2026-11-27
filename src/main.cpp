@@ -140,12 +140,14 @@ int cmd_fly(const Args& args) {
     if (args.has("optimize")) {
         const OptimizationResult r = optimize(sc->problem, sc->baseline, sc->optimizer);
         std::cout << optimization_report(r, sc->problem);
-        if (r.outcome == OptimizationOutcome::VerifiedFeasible) {
+        const bool verified = r.outcome == OptimizationOutcome::VerifiedFeasible ||
+                              r.outcome == OptimizationOutcome::VerifiedWithSlack;
+        if (verified) {
             std::cout << trajectory_summary(r.trajectory) << crossing_report(r.trajectory)
                       << margin_report(r.trajectory);
             write_outputs(args.get("out"), "optimized", r.trajectory, r.best, sc->problem);
         }
-        return r.outcome == OptimizationOutcome::VerifiedFeasible ? 0 : 3;
+        return r.outcome == OptimizationOutcome::VerifiedFeasible ? 0 : verified ? 4 : 3;
     }
     return t.feasible() ? 0 : 3;
 }

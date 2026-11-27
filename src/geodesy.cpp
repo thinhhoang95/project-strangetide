@@ -79,14 +79,13 @@ LatLon GeodesicPath::position(double s, double* azimuth_deg) const {
     return p;
 }
 
-void GeodesicPath::project(LatLon p, double& along, double& cross, double along_guess) const {
+void GeodesicPath::project(LatLon p, double& along, double& cross, double along_guess, double* azimuth_deg) const {
     // Iterate: from the foot point P(s), the inverse to p gives distance d and
     // azimuth b; the along-track error is d cos(b - a(s)). Converges in a few
     // steps for points within a few hundred km of the geodesic.
     double s = along_guess;
-    double d = 0, rel = 0;
+    double d = 0, rel = 0, azi = 0;
     for (int i = 0; i < 8; ++i) {
-        double azi = 0;
         const LatLon foot = position(s, &azi);
         const InverseResult inv = inverse(foot, p);
         d = inv.distance;
@@ -97,6 +96,8 @@ void GeodesicPath::project(LatLon p, double& along, double& cross, double along_
     }
     along = s;
     cross = d * std::sin(rel);
+    // The azimuth of the last foot point (within the 0.1 mm convergence step).
+    if (azimuth_deg) *azimuth_deg = azi;
 }
 
 LocalTangentPlane::LocalTangentPlane(LatLon origin)

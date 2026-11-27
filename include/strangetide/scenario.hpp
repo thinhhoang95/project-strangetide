@@ -40,14 +40,16 @@ struct Scenario {
 Scenario make_first_build_scenario(double headwind_kt);
 
 // The cleanest flap detent the initial state can fly: its minimum operating
-// speed at least 5 kt below the initial speed and VFE respected (FULL if none).
+// speed at least 5 kt below the initial speed and VFE respected; otherwise the
+// cleanest detent with a feasible initial state; -1 if none is feasible.
 int auto_flap_detent(const Problem& problem);
 
 // Fuel for a run whose fuel was not given: the baseline's burn to the end
 // (two rollouts, so the burn reflects the planned mass) plus 5 % contingency,
 // the final reserve and the declared gate-to-landing burn; capped by tank
 // capacity and MTOW.
-double plan_fuel(const Problem& problem, const ProfileParams& baseline, const SimSettings& rollout);
+double plan_fuel(const Problem& problem, const ProfileParams& baseline, const SimSettings& rollout,
+                 Diagnostics* diags = nullptr);
 
 std::optional<Scenario> load_scenario_file(const std::string& path, Diagnostics& diags);
 // JSON scenario "strangetide.scenario/1". Quantities are {"value", "unit"} or

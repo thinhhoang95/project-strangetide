@@ -1,0 +1,27 @@
+{
+  "schema": "strangetide.scenario/1",
+  "name": "Constraints: AT RTA with tolerance, AT altitude, CAS/Mach speed pair, persistence until cleared",
+  "epoch": "2026-11-27T06:00:00Z",
+  "aircraft": "synthetic",
+  "qnh": "1010 hPa",
+  "weather": {
+    "msl_pressure": "1010 hPa",
+    "isa_deviation": "5 K",
+    "wind": [
+      {"altitude": "0 ft", "from": "270", "speed": "16 kt"},
+      {"altitude": "10000 m", "from": "270", "speed": "40 kt"}
+    ]
+  },
+  "speed_persistence": "all",
+  "route": {
+    "legs": [
+      {"fix": "SYNA", "position": "13.4, 109.4"},
+      {"fix": "SYNB", "position": "11.4, 107.4", "rta": "at 06:24:00Z +/- 30 s", "speed": "at or below 290 kt/M0.76"},
+      {"fix": "MIKE", "position": "11.4, 106.3", "altitude": "at 11000 ft", "speed": "at or below 250 kt"},
+      {"fix": "NOVA", "position": "11.4, 105.5", "clear_speed": true},
+      {"fix": "SYNG", "position": "11.4, 104.6", "corridor": "1 NM"}
+    ]
+  },
+  "initial": {"position": "SYNA", "altitude": "FL350", "speed": "M0.78", "zero_fuel_mass": "56 t", "fuel": "8 t"},
+  "end": {"fix": "SYNG", "altitude": "between 2700 ft and 3300 ft", "speed": "130-155 kt", "flap": "FULL", "gear_down": true}
+}

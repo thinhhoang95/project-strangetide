@@ -157,8 +157,17 @@ ProcLeg parse_leg(LegType type, const std::vector<std::string_view>& f, int line
     }
     if (flyover) leg.fly_over = code(flyover, "fly-over flag", 1) == 1;
     if (rnp && rnp < f.size()) {
+        // A blank RNP field means "procedure default"; anything else must be a
+        // positive number (a malformed value is never silently widened).
+        const std::string field(trim(f[rnp]));
         double v = 0;
-        if (to_double(f[rnp], v) && v > 0) leg.rnp_nm = v;
+        if (!field.empty()) {
+            if (to_double(field, v) && v > 0) {
+                leg.rnp_nm = v;
+            } else {
+                leg.problems.push_back("malformed RNP '" + field + "'");
+            }
+        }
     }
     return leg;
 }
@@ -411,10 +420,11 @@ std::vector<AltitudeWindow> altitude_windows_from_code(int code, double alt1_ft,
     std::vector<AltitudeWindow> out;
     switch (code) {
         case 0: break;
-        case 1: {  // at (published as a single value; flown within +/-100 ft modelling tolerance)
+        case 1: {  // AT: the box collapses to the published value, met within +/-100 ft
             AltitudeWindow w = make(alt1_ft);
-            w.lower = (alt1_ft - 100.0) * units::ft;
-            w.upper = (alt1_ft + 100.0) * units::ft;
+            w.lower = alt1_ft * units::ft;
+            w.upper = alt1_ft * units::ft;
+            w.tolerance = 100.0 * units::ft;
             w.published = "at " + label(alt1_ft) + " (+/-100 ft tolerance)";
             out.push_back(w);
             break;
@@ -738,7 +748,12 @@ struct Builder {
             }
             const Procedure* fin = pick(ProcKind::Final, "", "final approach");
             if (!fin) return false;
-            if (t && !t->legs.empty() && !fin->legs.empty() && t->legs.back().ident != fin->legs.front().ident) {
+            const bool joined_by_name =
+                t && !t->legs.empty() && !fin->legs.empty() && t->legs.back().ident == fin->legs.front().ident;
+            const bool joined_in_space = joined_by_name && t->legs.back().position && fin->legs.front().position &&
+                                         geo::inverse(*t->legs.back().position, *fin->legs.front().position).distance <
+                                             50.0;
+            if (t && !t->legs.empty() && !fin->legs.empty() && !(joined_by_name && joined_in_space)) {
                 diags.error("airac.approach", "approach transition " + req.approach_transition + " ends at " +
                                                   t->legs.back().ident + " but the final starts at " +
                                                   fin->legs.front().ident,

@@ -12,7 +12,14 @@
   5. Half-step Mach refinement; the other admissible sequences at the best Mach.
   6. Replay acceptance in rollout-objective order, chosen by *replayed* objective. Differences within `tie_tolerance` are ties and keep the verified baseline. A candidate that cannot beat the reference after replay is skipped.
   7. Fallbacks: the baseline (only if admissible), else the closest diagnostic result.
-- Outcomes: `verified_feasible`, `invalid_input`, `demonstrably_unreachable`, `search_exhausted`.
+- Every search rollout goes through a `RolloutCache`. Trials that move only the TOD or the deceleration onset resume from a snapshot on the shared climb/cruise prefix, and exact repeats are free. `OptimizationResult::cache` reports the counts.
+  - SGN-HAN: 53 s → 5.8 s for the same verified schedule.
+- Outcomes: `verified_feasible`, `verified_with_slack`, `invalid_input`, `demonstrably_unreachable`, `search_exhausted`.
+- Hard vs soft (when `Problem::soft` declares any kind):
+  - Pass 1 uses half the budget and treats every constraint as hard. If it verifies a schedule, the slack is exactly zero, just as an NLP with penalized slacks drives s to 0.
+  - Otherwise pass 2 relaxes the declared kinds: the objective includes the penalty, and the RTA search also runs when the best candidate is late or early. A soft RTA proven unreachable is flown with the least lateness instead of being reported unreachable.
+  - The result is `verified_with_slack`, with `unable` (FMS-style shortfalls) and the `optimizer.relaxed` diagnostic.
+- RTA windows use `earliest_met` / `latest_met`, which include the tolerance.
 - Result fields:
   - `replay_objective`, `baseline_replay_objective`, `tie_tolerance`;
   - `baseline_admissible`, `replays`;
@@ -22,8 +29,14 @@
   - `distance_lower_bound`: centreline minus corridor × swept angle on curves.
   - `earliest_arrival_bound`, `prove_rta_unreachable` (crossings up to the gate).
 - `estimate_tod_station`: backward estimate from the gate and every "at or below" restriction ahead (3 NM per 1000 ft, wind-corrected); the most restrictive wins.
+- Robustness (review 2):
+  - the RTA proof excludes hold laps a timed/HA exit can skip and kinked-joint corners, and uses max(0.05 s, the window's tolerance);
+  - every flown descent point (grid cells, walk steps, bisections) is a candidate; fully feasible grid points (best six) go to replay;
+  - the RTA bisection re-flies both bracket ends with the same stations, and the residual uses the owning (last) crossing;
+  - replay selection ranks schedules that meet everything ahead of schedules with slack, then by replayed objective; pruning is valid within a class and never applies to slack candidates;
+  - one absolute deadline covers both passes and the output rollout, which falls back to the verified search rollout.
 - Partial runs:
-  - `descent_required`: the end's altitude window lies below the cruise level. `configuration_required`: the end needs a flap detent or the gear.
+  - `descent_required`: the gate window or the end fix's own windows lie below the cruise level. `estimate_tod_station` aims at the end's level (in pressure altitude), skips restrictions behind the start, and steps over level holds. `configuration_required`: the end needs a flap detent or the gear.
   - When no descent is required, `solve_descent` flies with no TOD and searches only the deceleration onset (if a configuration is needed), scanning from the end.
   - `plan_vertical_profile` gives the default profile for a run that starts and ends in any phase:
     - the cruise level is FL350 (capped 2000 ft below the ceiling) and lowered until the climb and descent fit, but only for a climbing start (VS > +300 fpm); a level or descending start keeps its level;

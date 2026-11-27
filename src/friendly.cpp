@@ -24,6 +24,9 @@ std::string upper(std::string_view s) {
         if (uc == 0xC2 && i + 1 < out.size() && static_cast<unsigned char>(out[i + 1]) == 0xB0) {  // °
             clean += ' ';
             ++i;
+        } else if (uc == 0xC2 && i + 1 < out.size() && static_cast<unsigned char>(out[i + 1]) == 0xB1) {  // ±
+            clean += " +/- ";
+            ++i;
         } else if (uc >= 0x80) {
             clean += ' ';
         } else if (out[i] == '\'' || out[i] == '"') {
@@ -335,11 +338,23 @@ std::optional<double> parse_time(std::string_view text, double epoch_unix, Diagn
     if (!body.empty() && body.back() == 'Z') body.pop_back();
     const auto c1 = body.find(':');
     if (c1 != std::string::npos) {
-        h = std::atoi(body.substr(0, c1).c_str());
+        // Strict fields: digits for hours and minutes, a number for seconds.
+        auto digits = [](const std::string& f) {
+            return !f.empty() && f.size() <= 2 && f.find_first_not_of("0123456789") == std::string::npos;
+        };
         const auto c2 = body.find(':', c1 + 1);
-        m = std::atoi(body.substr(c1 + 1, c2 == std::string::npos ? std::string::npos : c2 - c1 - 1).c_str());
-        if (c2 != std::string::npos) sec = std::atof(body.substr(c2 + 1).c_str());
-        if (h >= 0 && h < 24 && m >= 0 && m < 60 && sec >= 0 && sec < 61) {
+        const std::string hf = trim(body.substr(0, c1));
+        const std::string mf = trim(body.substr(c1 + 1, c2 == std::string::npos ? std::string::npos : c2 - c1 - 1));
+        bool ok = digits(hf) && digits(mf);
+        if (ok) {
+            h = std::stoi(hf);
+            m = std::stoi(mf);
+        }
+        if (ok && c2 != std::string::npos) {
+            std::string rest;
+            ok = leading_number(trim(body.substr(c2 + 1)), sec, rest) && rest.empty();
+        }
+        if (ok && h >= 0 && h < 24 && m >= 0 && m < 60 && sec >= 0 && sec < 61) {
             const double midnight = std::floor(epoch_unix / 86400.0) * 86400.0;
             return midnight + h * 3600.0 + m * 60.0 + sec;
         }
@@ -452,14 +467,17 @@ std::optional<std::vector<AltitudeWindow>> parse_altitude_window(std::string_vie
     std::vector<AltitudeWindow> out;
     const std::string published = trim(upper(text));
     if (rel == Rel::Between) {
-        // A unit written only on the second bound applies to both ("5000-7000 ft").
+        // "1000-2000 m MSL", "5000-7000 ft QNH": the unit and datum words of the
+        // second bound apply to a bare first bound. A flight level does not lend
+        // its datum (the bare bound is then resolved on its own).
+        const bool lo_bare = lo_text.find_first_not_of("0123456789. ") == std::string::npos;
+        if (lo_bare && hi_text.rfind("FL", 0) != 0) {
+            double v = 0;
+            std::string rest;
+            if (leading_number(hi_text, v, rest) && !rest.empty()) lo_text += " " + rest;
+        }
         auto lo = one(lo_text), hi = one(hi_text);
         if (!lo || !hi) return std::nullopt;
-        const bool lo_bare = lo_text.find_first_not_of("0123456789. ") == std::string::npos;
-        if (lo_bare && !lo->datum_explicit && hi->datum_explicit) {
-            lo->datum = hi->datum;
-            lo->datum_explicit = true;
-        }
         if (lo->value > hi->value) std::swap(lo, hi);
         auto [wl, vl] = window(*lo);
         auto [wh, vh] = window(*hi);
@@ -482,9 +500,10 @@ std::optional<std::vector<AltitudeWindow>> parse_altitude_window(std::string_vie
     if (!a) return std::nullopt;
     auto [w, v] = window(*a);
     switch (rel) {
-        case Rel::At:
-            w.lower = v - 100.0 * units::ft;
-            w.upper = v + 100.0 * units::ft;
+        case Rel::At:  // the box collapses to h*, met within the AT tolerance
+            w.lower = v;
+            w.upper = v;
+            w.tolerance = c.at_tolerance;
             break;
         case Rel::AtOrAbove: w.lower = v; break;
         case Rel::AtOrBelow: w.upper = v; break;
@@ -507,11 +526,36 @@ std::optional<SpeedWindow> parse_speed_window(std::string_view text, Diagnostics
     } else if (take(s, "AT")) {
         rel = Rel::At;
     }
-    auto one = [&](const std::string& t) -> std::optional<Speed> {
+    // One bound: a speed, or a CAS/Mach pair "280 kt/M0.76" ("280/.76") whose
+    // Mach part applies above the pair's crossover altitude.
+    struct Bound {
+        Speed speed;
+        std::optional<double> mach;
+    };
+    auto one = [&](const std::string& t) -> std::optional<Bound> {
         Diagnostics local;
+        if (const auto slash = t.rfind('/'); slash != std::string::npos) {
+            const auto right = parse_speed(trim(t.substr(slash + 1)), local, where);
+            if (right && right->basis == airdata::SpeedBasis::Mach) {
+                const auto left = parse_speed(trim(t.substr(0, slash)), local, where);
+                // FMS CAS/Mach pairs: the knots are CAS (a pair written in IAS is not supported).
+                if (left && left->basis != airdata::SpeedBasis::Mach) {
+                    Speed cas = *left;
+                    if (cas.basis == airdata::SpeedBasis::IAS) cas.basis = airdata::SpeedBasis::CAS;
+                    if (cas.basis != airdata::SpeedBasis::CAS) {
+                        fail(d, "friendly.speed_window", text, "a CAS/Mach pair (knots are CAS)", where);
+                        return std::nullopt;
+                    }
+                    return Bound{cas, right->value};
+                }
+            }
+        }
         auto sp = parse_speed(t, local, where);
-        if (!sp) fail(d, "friendly.speed_window", text, "a speed restriction", where);
-        return sp;
+        if (!sp) {
+            fail(d, "friendly.speed_window", text, "a speed restriction", where);
+            return std::nullopt;
+        }
+        return Bound{*sp, std::nullopt};
     };
     SpeedWindow w;
     w.published = trim(upper(text));
@@ -527,31 +571,118 @@ std::optional<SpeedWindow> parse_speed_window(std::string_view text, Diagnostics
         std::string a_full = a_text;
         double tmp = 0;
         std::string rest;
-        if (leading_number(a_text, tmp, rest) && rest.empty() && b->basis != airdata::SpeedBasis::Mach) {
-            a_full = a_text + " " + trim(b_text.substr(b_text.find_first_not_of("0123456789. ")));
+        if (leading_number(a_text, tmp, rest) && rest.empty() && b->speed.basis != airdata::SpeedBasis::Mach &&
+            !b->mach) {
+            const auto unit_at = b_text.find_first_not_of("0123456789. ");
+            if (unit_at != std::string::npos) a_full = a_text + " " + trim(b_text.substr(unit_at));
         }
         auto a = one(a_full);
         if (!a) return std::nullopt;
-        if (a->basis != b->basis) {
+        if (a->speed.basis != b->speed.basis || a->mach.has_value() != b->mach.has_value()) {
             fail(d, "friendly.speed_window", text, "a speed window with both bounds in one basis", where);
             return std::nullopt;
         }
-        w.basis = a->basis;
-        w.lower = std::min(a->value, b->value);
-        w.upper = std::max(a->value, b->value);
+        if (a->speed.value > b->speed.value) std::swap(a, b);
+        if (a->mach && *a->mach > *b->mach) {
+            fail(d, "friendly.speed_window", text, "a CAS/Mach window whose lower pair is below its upper pair", where);
+            return std::nullopt;
+        }
+        w.basis = a->speed.basis;
+        w.lower = a->speed.value;
+        w.upper = b->speed.value;
+        if (a->mach) {
+            w.mach_lower = *a->mach;
+            w.mach_upper = *b->mach;
+        }
         return w;
     }
     auto v = one(s);
     if (!v) return std::nullopt;
-    w.basis = v->basis;
-    const double tol = v->basis == airdata::SpeedBasis::Mach ? 0.01 : 5.0 * units::kt;
+    w.basis = v->speed.basis;
     switch (rel) {
-        case Rel::AtOrBelow: w.upper = v->value; break;
-        case Rel::AtOrAbove: w.lower = v->value; break;
-        case Rel::At:
-            w.lower = v->value - tol;
-            w.upper = v->value + tol;
+        case Rel::AtOrBelow:
+            w.upper = v->speed.value;
+            if (v->mach) w.mach_upper = *v->mach;
             break;
+        case Rel::AtOrAbove:
+            w.lower = v->speed.value;
+            if (v->mach) w.mach_lower = *v->mach;
+            break;
+        case Rel::At:  // the box collapses to the value, met within +/- 5 kt (0.01 Mach)
+            w.lower = w.upper = v->speed.value;
+            if (v->mach) w.mach_lower = w.mach_upper = *v->mach;
+            w.tolerance = v->speed.basis == airdata::SpeedBasis::Mach ? 0.01 : 5.0 * units::kt;
+            w.mach_tolerance = v->mach ? 0.01 : 0.0;  // only an AT pair has a Mach tolerance
+            break;
+        case Rel::Between: break;
+    }
+    return w;
+}
+
+std::optional<TimeWindow> parse_time_window(std::string_view text, double epoch_unix, double at_tolerance,
+                                            Diagnostics& d, std::string_view where) {
+    std::string s = trim(upper(text));
+    enum class Rel { At, AtOrAfter, AtOrBefore, Between } rel = Rel::At;
+    if (take(s, "AT OR AFTER") || take(s, "NOT BEFORE") || take(s, "AFTER")) {
+        rel = Rel::AtOrAfter;
+    } else if (take(s, "AT OR BEFORE") || take(s, "NOT AFTER") || take(s, "BEFORE")) {
+        rel = Rel::AtOrBefore;
+    } else if (take(s, "BETWEEN")) {
+        rel = Rel::Between;
+    } else {
+        take(s, "AT");
+    }
+    // A time of day ("06:30Z", ISO) is absolute; a duration ("1380 s") is elapsed.
+    auto when = [&](std::string t) -> std::optional<double> {
+        t = trim(t);
+        Diagnostics local;
+        if (t.find(':') != std::string::npos) {
+            const auto abs = parse_time(t, epoch_unix, local, where);
+            if (abs) return *abs - epoch_unix;
+        } else if (auto dur = parse_duration(t, local, where)) {
+            return *dur;
+        }
+        fail(d, "friendly.time_window", text, "a time (06:30Z, ISO 8601 or an elapsed duration)", where);
+        return std::nullopt;
+    };
+    TimeWindow w;
+    w.published = trim(upper(text));
+    if (rel == Rel::Between) {
+        const auto pos = s.find(" AND ");
+        if (pos == std::string::npos) {
+            fail(d, "friendly.time_window", text, "a 'between T1 and T2' window", where);
+            return std::nullopt;
+        }
+        const auto a = when(s.substr(0, pos)), b = when(s.substr(pos + 5));
+        if (!a || !b) return std::nullopt;
+        w.earliest = std::min(*a, *b);
+        w.latest = std::max(*a, *b);
+        return w;
+    }
+    // Optional "+/- 15 s" (or "±15 s", written as non-ASCII and normalized to a space).
+    double tol = at_tolerance;
+    for (std::string_view pm : {"+/-"}) {
+        if (const auto p = s.find(std::string(pm)); p != std::string::npos) {
+            Diagnostics local;
+            const auto t = parse_duration(trim(s.substr(p + pm.size())), local, where);
+            if (!t) {
+                fail(d, "friendly.time_window", text, "a tolerance such as '+/- 15 s'", where);
+                return std::nullopt;
+            }
+            tol = *t;
+            s = trim(s.substr(0, p));
+            break;
+        }
+    }
+    const auto t = when(s);
+    if (!t) return std::nullopt;
+    switch (rel) {
+        case Rel::At:
+            w.earliest = w.latest = *t;
+            w.tolerance = tol;
+            break;
+        case Rel::AtOrAfter: w.earliest = *t; break;
+        case Rel::AtOrBefore: w.latest = *t; break;
         case Rel::Between: break;
     }
     return w;

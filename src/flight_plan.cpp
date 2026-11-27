@@ -41,6 +41,44 @@ std::string_view to_string(AltitudeDatum datum) {
     return "?";
 }
 
+std::string_view to_string(ConstraintForm form) {
+    switch (form) {
+        case ConstraintForm::At: return "AT";
+        case ConstraintForm::AtOrAbove: return "AT OR ABOVE";
+        case ConstraintForm::AtOrBelow: return "AT OR BELOW";
+        case ConstraintForm::Between: return "BETWEEN";
+    }
+    return "?";
+}
+
+double crossover_pressure(double cas, double mach) {
+    if (!(mach > 0) || !(cas > 0)) return 0.0;  // no crossover: the CAS bound applies everywhere
+    // Impact pressure of the CAS (sea-level reference), and the static pressure
+    // at which that impact pressure corresponds to the Mach number (subsonic).
+    const double qc = phys::p0 * (std::pow(1.0 + 0.2 * (cas / phys::a0) * (cas / phys::a0), 3.5) - 1.0);
+    return qc / (std::pow(1.0 + 0.2 * mach * mach, 3.5) - 1.0);
+}
+
+std::optional<SpeedBound> SpeedWindow::lower_at(double p) const {
+    if (has_lower() && has_mach_lower() && basis != airdata::SpeedBasis::Mach &&
+        p <= crossover_pressure(lower, mach_lower)) {
+        return SpeedBound{mach_lower, airdata::SpeedBasis::Mach};
+    }
+    if (has_lower()) return SpeedBound{lower, basis};
+    if (has_mach_lower()) return SpeedBound{mach_lower, airdata::SpeedBasis::Mach};
+    return std::nullopt;
+}
+
+std::optional<SpeedBound> SpeedWindow::upper_at(double p) const {
+    if (has_upper() && has_mach_upper() && basis != airdata::SpeedBasis::Mach &&
+        p <= crossover_pressure(upper, mach_upper)) {
+        return SpeedBound{mach_upper, airdata::SpeedBasis::Mach};
+    }
+    if (has_upper()) return SpeedBound{upper, basis};
+    if (has_mach_upper()) return SpeedBound{mach_upper, airdata::SpeedBasis::Mach};
+    return std::nullopt;
+}
+
 }  // namespace strangetide
 
 namespace strangetide {
@@ -61,9 +99,31 @@ std::vector<const SpeedWindow*> speed_windows(const PlanLeg& leg) {
 
 namespace {
 
-bool same_reference(const AltitudeWindow& a, const AltitudeWindow& b) {
+// Windows intersect into one box only with the same reference and no
+// tolerance. Windows with a tolerance (AT forms) stay separate checks, each with
+// its own tolerance; together they are met exactly on the intersection of their
+// effective intervals, which must not be empty.
+bool same_datum(const AltitudeWindow& a, const AltitudeWindow& b) {
     if (a.datum != b.datum) return false;
     return a.datum != AltitudeDatum::Qnh || std::abs(a.altimeter_setting - b.altimeter_setting) < 0.5;
+}
+
+bool same_basis(const SpeedWindow& a, const SpeedWindow& b) {
+    return a.basis == b.basis && !a.has_mach_lower() && !a.has_mach_upper() && !b.has_mach_lower() &&
+           !b.has_mach_upper();
+}
+
+template <typename W>
+bool overlap(const W& a, const W& b) {
+    return std::max(a.lower - a.tolerance, b.lower - b.tolerance) <= std::min(a.upper + a.tolerance, b.upper + b.tolerance);
+}
+
+template <typename W>
+bool contradiction(const W& a, const W& b, Diagnostics& diags, const std::string& where, const char* what) {
+    diags.error("plan.contradictory_restrictions",
+                std::string("contradictory ") + what + " restrictions '" + a.published + "' and '" + b.published + "'",
+                where);
+    return false;
 }
 
 template <typename W>
@@ -71,13 +131,7 @@ bool intersect_into(W& into, const W& w, Diagnostics& diags, const std::string& 
     W merged = into;
     merged.lower = std::max(into.lower, w.lower);
     merged.upper = std::min(into.upper, w.upper);
-    if (merged.lower > merged.upper) {
-        diags.error("plan.contradictory_restrictions",
-                    std::string("contradictory ") + what + " restrictions '" + into.published + "' and '" + w.published +
-                        "'",
-                    where);
-        return false;
-    }
+    if (merged.lower > merged.upper) return contradiction(into, w, diags, where, what);
     if (!w.published.empty() && w.published != into.published) {
         merged.published = into.published.empty() ? w.published : into.published + "; " + w.published;
     }
@@ -85,31 +139,50 @@ bool intersect_into(W& into, const W& w, Diagnostics& diags, const std::string& 
     return true;
 }
 
-}  // namespace
-
-bool add_altitude_window(PlanLeg& leg, const AltitudeWindow& w, Diagnostics& diags) {
-    if (!leg.altitude) {
-        leg.altitude = w;
+template <typename W, typename Same>
+bool add_window(std::optional<W>& primary, std::vector<W>& extras, const W& w, Same same, Diagnostics& diags,
+                const std::string& where, const char* what) {
+    if (!primary) {
+        primary = w;
         return true;
     }
-    if (same_reference(*leg.altitude, w)) return intersect_into(*leg.altitude, w, diags, leg.id, "altitude");
-    for (auto& e : leg.extra_altitudes) {
-        if (same_reference(e, w)) return intersect_into(e, w, diags, leg.id, "altitude");
+    std::vector<W*> all = {&*primary};
+    for (auto& e : extras) all.push_back(&e);
+    for (W* e : all) {
+        if (!same(*e, w)) continue;
+        if (e->tolerance == 0 && w.tolerance == 0) return intersect_into(*e, w, diags, where, what);
+        if (!overlap(*e, w)) return contradiction(*e, w, diags, where, what);
     }
-    leg.extra_altitudes.push_back(w);
+    extras.push_back(w);
     return true;
 }
 
+}  // namespace
+
+bool add_altitude_window(PlanLeg& leg, const AltitudeWindow& w, Diagnostics& diags) {
+    return add_window(leg.altitude, leg.extra_altitudes, w, same_datum, diags, leg.id, "altitude");
+}
+
 bool add_speed_window(PlanLeg& leg, const SpeedWindow& w, Diagnostics& diags) {
-    if (!leg.speed) {
-        leg.speed = w;
+    return add_window(leg.speed, leg.extra_speeds, w, same_basis, diags, leg.id, "speed");
+}
+
+bool add_time_window(PlanLeg& leg, const TimeWindow& w, Diagnostics& diags) {
+    if (!leg.rta) {
+        leg.rta = w;
         return true;
     }
-    if (leg.speed->basis == w.basis) return intersect_into(*leg.speed, w, diags, leg.id, "speed");
-    for (auto& e : leg.extra_speeds) {
-        if (e.basis == w.basis) return intersect_into(e, w, diags, leg.id, "speed");
+    // Both must hold: intersect the effective intervals (tolerances included).
+    TimeWindow merged;
+    merged.earliest = std::max(leg.rta->earliest_met(), w.earliest_met());
+    merged.latest = std::min(leg.rta->latest_met(), w.latest_met());
+    merged.published = leg.rta->published + "; " + w.published;
+    if (merged.has_earliest() && merged.has_latest() && merged.earliest > merged.latest) {
+        diags.error("plan.contradictory_restrictions",
+                    "contradictory RTA windows '" + leg.rta->published + "' and '" + w.published + "'", leg.id);
+        return false;
     }
-    leg.extra_speeds.push_back(w);
+    leg.rta = merged;
     return true;
 }
 
@@ -117,19 +190,13 @@ bool merge_restrictions(PlanLeg& into, const PlanLeg& from, Diagnostics& diags) 
     bool ok = true;
     for (const AltitudeWindow* w : altitude_windows(from)) ok = add_altitude_window(into, *w, diags) && ok;
     for (const SpeedWindow* w : speed_windows(from)) ok = add_speed_window(into, *w, diags) && ok;
-    if (from.rta) {
-        if (!into.rta) {
-            into.rta = from.rta;
-        } else {
-            into.rta->earliest = std::max(into.rta->earliest, from.rta->earliest);
-            into.rta->latest = std::min(into.rta->latest, from.rta->latest);
-            if (into.rta->earliest > into.rta->latest) {
-                diags.error("plan.contradictory_restrictions", "contradictory RTA windows", into.id);
-                ok = false;
-            }
-        }
-    }
+    if (from.rta) ok = add_time_window(into, *from.rta, diags) && ok;
     if (!into.design_ground_speed) into.design_ground_speed = from.design_ground_speed;
+    // Containment and clearance actions at a join: the tighter corridor, and any
+    // speed-limit clearance or persistence of either leg.
+    into.corridor_half_width = std::min(into.corridor_half_width, from.corridor_half_width);
+    into.clears_speed_limits = into.clears_speed_limits || from.clears_speed_limits;
+    into.speed_persists = into.speed_persists || from.speed_persists;
     return ok;
 }
 

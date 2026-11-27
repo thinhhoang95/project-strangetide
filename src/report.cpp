@@ -52,7 +52,10 @@ std::string trajectory_summary(const Trajectory& t) {
     std::ostringstream os;
     os << "status " << to_string(t.status);
     if (!t.status_detail.empty() && t.status != RunStatus::ReachedGate) os << " (" << t.status_detail << ")";
-    os << ", " << (t.feasible() ? "all constraints satisfied" : std::to_string(t.violations().size()) + " violation(s)")
+    os << ", "
+       << (t.all_met()      ? std::string("all constraints satisfied")
+           : t.feasible() ? "hard constraints satisfied, " + std::to_string(t.unable.size()) + " soft miss(es)"
+                          : std::to_string(t.violations().size()) + " violation(s)")
        << "\n  ETA " << format_utc(t.epoch_unix + t.t_end) << " (+" << fixed(t.t_end, 1) << " s), fuel "
        << fixed(t.fuel_used, 1) << " kg, objective " << fixed(t.objective, 1) << "\n  " << t.integrator << ": "
        << t.steps << " steps, " << t.rhs_evaluations << " RHS evaluations, " << t.event_localizations
@@ -65,11 +68,11 @@ std::string margin_report(const Trajectory& t, bool only_violations) {
     std::vector<const MarginRecord*> rows;
     for (const auto& m : t.margins) {
         if (!m.evaluated) continue;
-        if (only_violations && m.satisfied()) continue;
+        if (only_violations && m.met()) continue;
         rows.push_back(&m);
     }
     std::stable_sort(rows.begin(), rows.end(), [](const MarginRecord* a, const MarginRecord* b) {
-        return a->satisfied() < b->satisfied();
+        return a->met() < b->met();
     });
     std::ostringstream os;
     os << std::left << std::setw(34) << "constraint" << std::right << std::setw(12) << "margin" << "  "
@@ -78,7 +81,7 @@ std::string margin_report(const Trajectory& t, bool only_violations) {
         os << std::left << std::setw(34) << m->id << std::right << std::setw(12)
            << fixed(m->margin, precision_for(m->unit)) << "  " << std::left << std::setw(8) << m->unit << std::right
            << std::setw(10) << fixed(m->t, 1) << "  " << std::left << m->leg_id
-           << (m->satisfied() ? "" : "   <-- VIOLATED") << "\n";
+           << (m->met() ? "" : m->soft ? "   <-- UNABLE (soft)" : "   <-- VIOLATED") << "\n";
     }
     return os.str();
 }
@@ -103,13 +106,20 @@ std::string crossing_report(const Trajectory& t) {
 std::string optimization_report(const OptimizationResult& r, const Problem& problem) {
     std::ostringstream os;
     os << "outcome: " << to_string(r.outcome) << " - " << r.reason << "\n";
-    os << "rollouts " << r.rollouts << ", wall " << fixed(r.wall_time, 2) << " s\n";
+    os << "rollouts " << r.rollouts << ", replays " << r.replays << ", wall " << fixed(r.wall_time, 2)
+       << " s; prefix cache: " << r.cache.prefix_hits << " resumed, " << r.cache.exact_hits << " repeated, "
+       << r.cache.misses << " from the start, "
+       << fixed(r.cache.skipped_time / std::max(1.0, r.cache.skipped_time + r.cache.flown_time) * 100.0, 0)
+       << " % of simulated time skipped\n";
     os << "baseline: " << (r.baseline.feasible() ? "feasible" : "infeasible")
        << (r.baseline_verified ? " (replay-verified)" : "") << ", objective " << fixed(r.baseline.objective, 1) << "\n";
-    if (r.outcome == OptimizationOutcome::VerifiedFeasible || r.outcome == OptimizationOutcome::SearchExhausted) {
-        os << (r.outcome == OptimizationOutcome::VerifiedFeasible ? "accepted: " : "closest (unaccepted): ")
-           << describe_profile(r.best, problem) << "\n";
+    const bool verified = r.outcome == OptimizationOutcome::VerifiedFeasible ||
+                          r.outcome == OptimizationOutcome::VerifiedWithSlack;
+    if (verified || r.outcome == OptimizationOutcome::SearchExhausted) {
+        os << (verified ? "accepted: " : "closest (unaccepted): ") << describe_profile(r.best, problem) << "\n";
     }
+    for (const std::string& u : r.unable) os << "  " << u << "\n";
+    if (r.trajectory.penalty > 0) os << "soft-constraint penalty " << fixed(r.trajectory.penalty, 1) << " kg\n";
     if (r.replay) {
         os << "replay: " << (r.replay->accepted ? "accepted" : "rejected") << " (" << r.replay->reason
            << "), max crossing-time error " << fixed(r.replay->max_crossing_time_error, 3) << " s, fuel error "
@@ -161,7 +171,9 @@ std::string trajectory_json(const Trajectory& t, const ProfileParams& profile, c
     j["objective"] = {{"total", t.objective},
                       {"fuel_kg", t.fuel_used},
                       {"time_s", t.t_end},
-                      {"time_cost_kg_per_s", problem.time_cost}};
+                      {"time_cost_kg_per_s", problem.time_cost},
+                      {"soft_penalty_kg", t.penalty}};
+    j["unable"] = t.unable;
     j["profile"] = {{"description", describe_profile(profile, problem)},
                     {"cruise_mach", profile.cruise_mach},
                     {"cruise_pressure_altitude_ft", profile.cruise_pressure_altitude / units::ft},
@@ -200,6 +212,9 @@ std::string trajectory_json(const Trajectory& t, const ProfileParams& profile, c
                            {"unit", m.unit},
                            {"t_s", m.t},
                            {"leg_id", m.leg_id},
+                           {"tolerance", m.tolerance},
+                           {"soft", m.soft},
+                           {"slack", m.slack()},
                            {"satisfied", m.satisfied()}});
     }
     j["margins"] = margins;

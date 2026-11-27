@@ -56,11 +56,31 @@ struct GateSpec {
     bool gear_down = false;
     bool speedbrake_retracted = true;
     std::optional<double> passage_tolerance;  // m: largest miss distance at the gate (default: the leg's corridor)
+    bool landing = true;  // an approach gate: the landing mass (MLW) is checked; false for a partial end in flight
 };
 
 struct ReserveSpec {
     double final_reserve = 1200.0;          // kg that must remain on landing
     double burn_gate_to_landing = 150.0;    // kg: declared remaining burn from the gate to touchdown
+};
+
+// Hard vs soft constraints, as an FMS distinguishes safety limits from ATC
+// requests that can become unachievable ("UNABLE RTA", "UNABLE NEXT ALT").
+// Physics, structural masses, placards (VMO/MMO/VFE/VLO/VLE), buffet, the
+// reserve floor and the route corridor are always hard. The kinds enabled here
+// may be missed: a miss s >= 0 (beyond the constraint's tolerance) costs
+// w (s^2 + a s) kg in the objective and is reported, instead of making the
+// trajectory infeasible. The optimizer first searches with every constraint
+// hard (so the slack is exactly zero whenever the plan is feasible) and relaxes
+// only if that finds nothing.
+struct SoftConstraintPolicy {
+    bool time = false;      // RTA windows (s)
+    bool altitude = false;  // leg and end altitude windows (ft)
+    bool speed = false;     // leg and end speed windows, persisting limits (kt; Mach counts x 600 kt)
+    double w_time = 1.0, a_time = 10.0;            // kg/s^2, s
+    double w_altitude = 0.01, a_altitude = 100.0;  // kg/ft^2, ft
+    double w_speed = 1.0, a_speed = 10.0;          // kg/kt^2, kt
+    [[nodiscard]] bool any() const { return time || altitude || speed; }
 };
 
 struct Problem {
@@ -74,7 +94,8 @@ struct Problem {
     ReserveSpec reserve;
     std::vector<ConfigSequence> config_sequences;
     ModelOptions model;
-    double time_cost = 0;  // c_t in kg/s: J = m0 - mf + c_t (tf - t0)
+    double time_cost = 0;  // c_t in kg/s: J = m0 - mf + c_t (tf - t0) (+ soft-constraint penalty)
+    SoftConstraintPolicy soft;
 };
 
 enum class IntegratorKind { RK4, DormandPrince45 };
@@ -140,8 +161,14 @@ struct MarginRecord {
     std::string leg_id;
     double tolerance = 0;  // a margin >= -tolerance counts as satisfied
     bool evaluated = false;
+    bool soft = false;     // a miss is a penalized slack, not an infeasibility (SoftConstraintPolicy)
 
-    [[nodiscard]] bool satisfied() const { return !evaluated || margin >= -tolerance; }
+    // Met in full (no slack).
+    [[nodiscard]] bool met() const { return !evaluated || margin >= -tolerance; }
+    // Acceptable: met, or soft.
+    [[nodiscard]] bool satisfied() const { return soft || met(); }
+    // Shortfall beyond the tolerance, in `unit` (0 when met).
+    [[nodiscard]] double slack() const { return met() ? 0.0 : -(margin + tolerance); }
 };
 
 enum class RunStatus { ReachedGate, FuelExhausted, TimeLimit, NoProgress, InvalidInitialState, IntegrationFailure };
@@ -160,7 +187,11 @@ struct Trajectory {
     double t_end = 0;
     double mass_start = 0, mass_end = 0;
     double fuel_used = 0;
-    double objective = 0;  // m0 - mf + c_t (tf - t0)
+    double objective = 0;  // m0 - mf + c_t (tf - t0) + penalty
+    double penalty = 0;    // soft-constraint penalty, kg (0 when every soft constraint is met)
+    // FMS-style messages for every missed soft constraint, with the shortfall:
+    // "UNABLE RTA SYNB: 38.0 s late", "UNABLE ALT WPT2: 420 ft high".
+    std::vector<std::string> unable;
 
     // Work counters
     long steps = 0;
@@ -173,7 +204,10 @@ struct Trajectory {
     std::string weather_version;
 
     [[nodiscard]] bool reached_gate() const { return status == RunStatus::ReachedGate; }
+    // Reached the end with every hard constraint met (soft ones may carry slack).
     [[nodiscard]] bool feasible() const;
+    // Feasible and every soft constraint met as well (zero slack).
+    [[nodiscard]] bool all_met() const;
     [[nodiscard]] const MarginRecord* worst_margin() const;  // most violated (or smallest) evaluated margin
     [[nodiscard]] const MarginRecord* margin(std::string_view id) const;
     [[nodiscard]] const CrossingRecord* crossing(std::string_view fix) const;
@@ -182,6 +216,39 @@ struct Trajectory {
 
 // Forward rollout of a schedule.
 Trajectory simulate(const Problem& problem, const ProfileParams& profile, const SimSettings& settings);
+
+// Prefix reuse across rollouts of one problem and one set of settings (the
+// optimizer's search). Rollouts whose schedules differ only in tod_station /
+// decel_station fly the identical trajectory (same steps, same events) up to
+// the first of those stations, as long as the set of climb constraints (the
+// "at or below" windows before the TOD) is the same. The cache keeps engine
+// snapshots at committed steps along such prefixes and resumes a new rollout
+// from the latest snapshot strictly before its first decision station; an
+// exact repeat returns the stored result. Results equal uncached rollouts.
+class RolloutCache {
+public:
+    RolloutCache(const Problem& problem, const SimSettings& settings, double spacing = 15 * units::nm,
+                 std::size_t max_families = 48);
+    ~RolloutCache();
+    RolloutCache(const RolloutCache&) = delete;
+    RolloutCache& operator=(const RolloutCache&) = delete;
+
+    // `max_wall_time` overrides the settings' wall-clock limit for this rollout.
+    Trajectory simulate(const ProfileParams& profile, double max_wall_time = kInf);
+
+    struct Stats {
+        long exact_hits = 0;      // identical schedule: stored result returned
+        long prefix_hits = 0;     // resumed from a snapshot
+        long misses = 0;          // flown from the start
+        double skipped_time = 0;  // s of simulated flight not re-integrated
+        double flown_time = 0;    // s of simulated flight integrated
+    };
+    [[nodiscard]] const Stats& stats() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
 
 // Replay: re-integrate the same schedule with an independent, tighter method
 // and interior-extremum search; acceptance requires every margin and agreement
@@ -192,6 +259,10 @@ struct ReplayTolerances {
     double fuel_absolute = 5.0;   // kg floor for short segments
     double rel_tol = 1e-9;        // Dormand-Prince relative tolerance
     double max_step = 4.0;        // s; interior samples every max_step / 4
+    // Agreement of each soft constraint's shortfall (when the candidate carries slack).
+    double slack_time = 1.0;      // s
+    double slack_altitude = 50.0; // ft
+    double slack_speed = 2.0;     // kt (Mach x 600)
 };
 
 struct ReplayReport {
