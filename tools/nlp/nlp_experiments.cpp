@@ -1550,10 +1550,11 @@ int cmd_start_sweep(const Args& a) {
             rec["start_mode"] = std::string(to_string(s0.mode));
 
             if (!spec) {
+                const NlpResult ur = unsupported_result(d, {}, fb);
                 const double wall_s = now() - w0;
                 const std::string code = d.first_error() ? d.first_error()->code : std::string("nlp.spec");
-                const std::string reason = d.first_error() ? d.first_error()->message : d.to_string();
-                const std::string outcome = "unsupported";
+                const std::string reason = d.first_error() ? d.first_error()->message : ur.reason;
+                const std::string outcome(to_string(ur.outcome));
                 ++n_unsupported;
                 if (wall_s >= 1.0) ++n_slow_unsup;
                 rec["outcome"] = outcome;
@@ -1561,14 +1562,14 @@ int cmd_start_sweep(const Args& a) {
                 rec["reason"] = reason;
                 rec["iterations"] = 0;
                 rec["wall_s"] = wall_s;
-                rec["improved"] = false;
-                rec["fallback"] = fb != nullptr;
+                rec["improved"] = ur.improved;
+                rec["fallback"] = ur.fallback;
                 rows.push_back(rec);
                 md << "| " << name << " | " << sp.kind << " | " << fmt(actual_t0, 1) << " | " << state_str
-                   << " | unsupported | 0 | " << fmt(wall_s, 3) << " | fallback | - | - | " << code << ": " << reason
-                   << " |\n";
+                   << " | " << outcome << " | 0 | " << fmt(wall_s, 3) << " | " << (ur.fallback ? "fallback" : "none")
+                   << " | - | - | " << code << ": " << reason << " |\n";
                 std::cout << "  " << std::setw(18) << std::left << sp.kind << std::right << " t0=" << std::setw(6)
-                          << fmt(actual_t0, 1) << " s -> unsupported (" << fmt(wall_s, 3) << " s) " << code << ": "
+                          << fmt(actual_t0, 1) << " s -> " << outcome << " (" << fmt(wall_s, 3) << " s) " << code << ": "
                           << reason << "\n"
                           << std::flush;
                 continue;
@@ -1584,7 +1585,10 @@ int cmd_start_sweep(const Args& a) {
             const int iters = total_iterations(r);
             const std::string outcome(to_string(r.outcome));
             if (r.outcome == NlpOutcome::Verified) ++n_verified;
-            else if (r.outcome == NlpOutcome::Unverified) ++n_unverified;
+            else if (r.outcome == NlpOutcome::Unsupported) {
+                ++n_unsupported;
+                if (wall_s >= 1.0) ++n_slow_unsup;
+            } else if (r.outcome == NlpOutcome::Unverified) ++n_unverified;
             else ++n_failed;
 
             json pids = json::array();

@@ -117,9 +117,10 @@ struct NlpSolveStats {
 };
 
 enum class NlpOutcome {
-    Verified,    // the solver converged and replay accepted the iterate
-    Unverified,  // the solver returned an iterate that replay rejected: never reported as the solution
-    Failed,      // the solver failed (or the problem could not be built)
+    Verified,     // the solver converged and replay accepted the iterate
+    Unverified,   // the solver returned an iterate that replay rejected: never reported as the solution
+    Unsupported,  // the phase derivation rejected the structure (no Ipopt solve attempted)
+    Failed,       // the solver failed (or the problem could not be built)
 };
 std::string_view to_string(NlpOutcome outcome);
 
@@ -234,5 +235,11 @@ struct ArrivalOptions {
 NlpResult solve_arrival(const Problem& problem, const ProfileParams& profile, ArrivalSpec spec, const WarmStart& init,
                         bool warm, const NlpSettings& settings, const ArrivalOptions& options = {},
                         const Trajectory* fallback = nullptr);
+
+// Construct an explicit Unsupported result when derive_arrival_spec rejects the
+// structure (no Ipopt solve). Keeps a verified fallback when provided, else
+// attaches the explicit non-trajectory (never a default vacuously feasible one).
+NlpResult unsupported_result(const Diagnostics& diagnostics, const std::string& reason = {},
+                             const Trajectory* fallback = nullptr);
 
 }  // namespace strangetide::nlp

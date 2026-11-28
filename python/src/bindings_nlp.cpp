@@ -46,20 +46,25 @@ struct NlpRefineOptions {
     double start_time = std::numeric_limits<double>::quiet_NaN();
 };
 
-NlpResult failed(std::string reason) {
-    NlpResult r;
-    r.outcome = NlpOutcome::Failed;
-    r.reason = std::move(reason);
-    return r;
-}
-
 NlpResult nlp_refine(const Problem& problem, const OptimizationResult& native, const OptimizerSettings& optimizer,
                      const NlpRefineOptions& o) {
+    // A verified native result (with or without soft-constraint slack) is the
+    // fallback; replay ranks a zero-slack trajectory ahead of one with slack.
+    const bool verified = native.outcome == OptimizationOutcome::VerifiedFeasible ||
+                          native.outcome == OptimizationOutcome::VerifiedWithSlack;
+    const Trajectory* fallback = verified ? &native.trajectory : nullptr;
+
     SimSettings rollout = optimizer.rollout;
     rollout.record_samples = true;
     rollout.sample_interval = 1.0;
     const Trajectory dense = simulate(problem, native.best, rollout);
-    if (!dense.reached_gate()) return failed("the native schedule's dense rollout did not reach the gate");
+    if (!dense.reached_gate()) {
+        Diagnostics d;
+        d.error("nlp.spec.native", "the native schedule's dense rollout did not reach the gate", "nlp_refine");
+        NlpResult r = nlp::unsupported_result(d, "the native schedule's dense rollout did not reach the gate", fallback);
+        r.outcome = NlpOutcome::Failed;
+        return r;
+    }
 
     nlp::SpecOptions so;
     so.start_time = o.start_time;
@@ -68,8 +73,8 @@ NlpResult nlp_refine(const Problem& problem, const OptimizationResult& native, c
     Diagnostics d;
     const auto spec = nlp::derive_arrival_spec(problem, native.best, dense, so, d);
     if (!spec) {
-        NlpResult r = failed("no arrival phase sequence: " + d.to_string());
-        r.diagnostics = d;
+        NlpResult r = nlp::unsupported_result(d, {}, fallback);
+        if (d.contains("nlp.spec.native")) r.outcome = NlpOutcome::Failed;
         return r;
     }
     const nlp::WarmStart guess = nlp::guess_from_trajectory(problem, *spec, dense);
@@ -81,11 +86,6 @@ NlpResult nlp_refine(const Problem& problem, const OptimizationResult& native, c
     s.transcription = o.hermite_simpson ? nlp::Transcription::HermiteSimpson : nlp::Transcription::MultipleShooting;
     nlp::ArrivalOptions ao;
     ao.refine_rounds = o.refine_rounds;
-    // A verified native result (with or without soft-constraint slack) is the
-    // fallback; replay ranks a zero-slack trajectory ahead of one with slack.
-    const bool verified = native.outcome == OptimizationOutcome::VerifiedFeasible ||
-                          native.outcome == OptimizationOutcome::VerifiedWithSlack;
-    const Trajectory* fallback = verified ? &native.trajectory : nullptr;
     return nlp::solve_arrival(problem, native.best, *spec, guess, false, s, ao, fallback);
 }
 
@@ -95,6 +95,7 @@ void register_nlp(nb::module_& m) {
     nb::enum_<NlpOutcome>(m, "NlpOutcome")
         .value("Verified", NlpOutcome::Verified)
         .value("Unverified", NlpOutcome::Unverified)
+        .value("Unsupported", NlpOutcome::Unsupported)
         .value("Failed", NlpOutcome::Failed);
 
     nb::class_<NlpRefineOptions>(m, "NlpRefineOptions")

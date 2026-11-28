@@ -24,6 +24,7 @@ std::string_view to_string(NlpOutcome o) {
     switch (o) {
         case NlpOutcome::Verified: return "verified";
         case NlpOutcome::Unverified: return "unverified";
+        case NlpOutcome::Unsupported: return "unsupported";
         case NlpOutcome::Failed: return "failed";
     }
     return "?";
@@ -1399,6 +1400,29 @@ Trajectory no_trajectory(const ArrivalSpec& spec, const std::string& reason) {
 
 }  // namespace
 
+NlpResult unsupported_result(const Diagnostics& diagnostics, const std::string& reason, const Trajectory* fallback) {
+    NlpResult res;
+    res.outcome = NlpOutcome::Unsupported;
+    res.diagnostics = diagnostics;
+    if (!reason.empty()) {
+        res.reason = reason;
+    } else if (const Diagnostic* err = diagnostics.first_error()) {
+        res.reason = err->code + ": " + err->message;
+    } else {
+        res.reason = diagnostics.to_string();
+    }
+    const Trajectory* fb = fallback && fallback->feasible() ? fallback : nullptr;
+    if (fallback && !fb) {
+        res.diagnostics.warning("nlp.fallback.infeasible",
+                                "the fallback trajectory is not feasible: it is neither returned nor compared against",
+                                "unsupported_result");
+    }
+    res.fallback = fb != nullptr;
+    res.trajectory = fb ? *fb : no_trajectory(res.spec, res.reason);
+    res.wall_time = 0.0;
+    return res;
+}
+
 NlpResult solve_arrival(const Problem& problem, const ProfileParams& profile, ArrivalSpec spec, const WarmStart& init,
                         bool warm, const NlpSettings& settings, const ArrivalOptions& options,
                         const Trajectory* fallback) {
@@ -1410,6 +1434,15 @@ NlpResult solve_arrival(const Problem& problem, const ProfileParams& profile, Ar
         res.diagnostics.warning("nlp.fallback.infeasible",
                                 "the fallback trajectory is not feasible: it is neither returned nor compared against",
                                 "solve_arrival");
+    }
+    if (spec.phases.empty()) {
+        res.spec = std::move(spec);
+        res.outcome = NlpOutcome::Failed;
+        res.reason = "empty arrival spec (no phases)";
+        res.fallback = fb != nullptr;
+        res.trajectory = fb ? *fb : no_trajectory(res.spec, res.reason);
+        res.wall_time = now() - t0;
+        return res;
     }
     WarmStart start = init;
     bool use_warm = warm;

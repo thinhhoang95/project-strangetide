@@ -160,6 +160,11 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
 
     // Start.
     double t_start = opt.start_time;
+    if (!std::isnan(t_start) && (!std::isfinite(t_start) || t_start < native.t_start - 1e-6)) {
+        diags.error("nlp.spec.unsupported_start",
+                    "start_time must be finite and at or after the native trajectory start", where);
+        return std::nullopt;
+    }
     if (std::isnan(t_start)) {
         t_start = 0;
         for (const EventRecord& e : native.events) {
@@ -196,17 +201,39 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
             }
         }
     }
+    double t_gate = native.t_end;
+    for (const CrossingRecord& c : native.crossings) {
+        if (c.leg_index == spec.gate_leg && c.kind != CrossingKind::HoldPassage) t_gate = c.t;
+    }
+    if (t_start >= t_gate - opt.min_steady) {
+        diags.error("nlp.spec.unsupported_start",
+                    "start_time lies at or too close to the gate (less than min_steady remaining)", where);
+        return std::nullopt;
+    }
     const TrajectorySample s0 = sample_at(native, t_start);
+    if (s0.station >= spec.gate_station - 1.0) {
+        diags.error("nlp.spec.unsupported_start", "initial station is already at or past the gate", where);
+        return std::nullopt;
+    }
+    // Retracting flaps or gear after the NLP start is not modelled.
+    {
+        double prev_flap = s0.flap, prev_gear = s0.gear;
+        for (const TrajectorySample& s : native.samples) {
+            if (s.t <= t_start + 1e-9) continue;
+            if (s.flap < prev_flap - 1e-3 || s.gear < prev_gear - 1e-3) {
+                diags.error("nlp.spec.unsupported_start",
+                            "flap or gear retraction after the NLP start is not modelled", where);
+                return std::nullopt;
+            }
+            prev_flap = std::max(prev_flap, s.flap);
+            prev_gear = std::max(prev_gear, s.gear);
+        }
+    }
     spec.t0 = t_start;
     spec.x0 = {s0.station, s0.h_ell, s0.tas, s0.mass};
     spec.flap0 = s0.flap;
     spec.gear0 = s0.gear;
     if (t_start > 0) spec.start_label = "T+" + std::to_string(static_cast<long>(std::lround(t_start)));
-
-    double t_gate = native.t_end;
-    for (const CrossingRecord& c : native.crossings) {
-        if (c.leg_index == spec.gate_leg && c.kind != CrossingKind::HoldPassage) t_gate = c.t;
-    }
 
     // ---- boundary items ----
     std::vector<Item> items;
@@ -421,6 +448,21 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
     enum class Mode { Cruise, Descent };
     Mode mode = tod_before_start ? Mode::Descent : Mode::Cruise;
     bool holding = false;
+    // Fail fast on structurally unrepresentable starts before Ipopt runs.
+    if (!tod_before_start) {
+        if (s0.mode == VerticalMode::Climb ||
+            s0.pressure_altitude < prof.cruise_pressure_altitude - 50.0 * units::ft ||
+            (s0.pressure_altitude < prof.cruise_pressure_altitude - 15.0 * units::ft && s0.gamma_deg > 0.3)) {
+            diags.error("nlp.spec.unsupported_start",
+                        "start lies in climb or below cruise pressure altitude (climb phase not modelled)", where);
+            return std::nullopt;
+        }
+        if (s0.pressure_altitude > prof.cruise_pressure_altitude + 100.0 * units::ft) {
+            diags.error("nlp.spec.unsupported_start",
+                        "start altitude lies above cruise pressure altitude before TOD", where);
+            return std::nullopt;
+        }
+    }
     double flap = s0.flap, gear = s0.gear;
     bool below_limit = prof.speed_limit_ias > 0 && s0.qnh_altitude < prof.speed_limit_altitude;
     // Persisting procedure caps, in their published basis (as the simulator keeps
