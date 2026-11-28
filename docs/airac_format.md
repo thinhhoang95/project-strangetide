@@ -41,7 +41,7 @@ transition. The qualifier is a runway (`07R`, `RW07R`, `07B` = both parallels),
 | TF, CF, FC, FD, PI | 1 | 2, 3 | 4 | 5 | 6, 7 | 8 | 9 | 10, 11, 12 | 13, 14 | 16 | 17 |
 | CD, VD | (blank) | (0, 0) | 4 | 5 | 6, 7 | 8 | 9 (DME) | 10, 11, 12 | 13, 14 | - | - |
 | DF | 1 | 2, 3 | 4 | 5 | - | - | - | 8, 9, 10 | 11, 12 | - | 15 |
-| RF | 1 | 2, 3 | 4 | 5 (arc centre fix) | 7 = radius | - | - | 8, 9, 10 | 11, 12 | - | - |
+| RF | 1 | 2, 3 | 4 | 5 (arc centre fix) | 7 = radius | - | - | 8, 9, 10 | 11, 12 | 14 | - |
 | FA, FM | 1 | 2, 3 | 4 | 5 | 6, 7 | 8 | - | 9, 10, 11 | 12, 13 | - | - |
 | AF | 1 (end fix) | 2, 3 | 4 | 5 (DME) | 6 = end radial, 7 = arc radius; 8 = boundary (start) radial | - | - | 9, 10, 11 | 12, 13 | - | - |
 | CA, VA | - | - | 1 | - | - | 2 | - | 3, 4, 5 | 6, 7 | - | - |
@@ -51,7 +51,8 @@ transition. The qualifier is a runway (`07R`, `RW07R`, `07B` = both parallels),
 
 Courses, headings and radials (fields "course", "theta", "boundary") are
 **magnetic**; the builder converts them to true (below). Field 16 of TF/CF is a
-fix role: 1 = IF/IAF, 2 = FAF, 3 = MAPt. Some airports append a trailing RNP
+fix role: 1 = IF/IAF, 2 = FAF, 3 = MAPt (field 14 on RF: 208 of the 1,230 FINAL RF
+legs carry one, 3 of them a MAPt; DF, AF, FA and FM records have no role field). Some airports append a trailing RNP
 value (`0.1`). The layouts were verified over every procedure file:
 
 | Inference | Evidence |

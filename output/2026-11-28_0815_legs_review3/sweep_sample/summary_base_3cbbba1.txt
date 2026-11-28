@@ -1,0 +1,67 @@
+airports 500, cases 8849, compiled 8581 (97.0 %), build failures 58; wall 12.0 s, compile 0.6 s
+
+kind,cases,compiled,percent
+APPROACH,3174,3097,97.6
+APPROACH+MA,3174,3041,95.8
+SID,1439,1383,96.1
+STAR,1062,1060,99.8
+
+leg_type,legs,in_compiled_cases,percent,first_error_here
+AF,1064,986,92.7,31
+CA,2311,2215,95.8,0
+CD,159,154,96.9,0
+CF,10950,10406,95.0,82
+CI,694,651,93.8,17
+CR,73,63,86.3,8
+DF,2776,2717,97.9,1
+FA,457,411,89.9,22
+FC,358,329,91.9,0
+FD,668,600,89.8,0
+FM,166,165,99.4,0
+HA,7,7,100.0,0
+HF,482,474,98.3,0
+HM,2227,2148,96.5,3
+IF,8941,8715,97.5,2
+PI,112,101,90.2,6
+RF,372,349,93.8,5
+TF,16844,16691,99.1,19
+VA,389,380,97.7,0
+VD,10,10,100.0,0
+VI,497,432,86.9,14
+VM,288,287,99.7,0
+
+failure (first error @ leg type),count,example
+plan.transition_fit @CF,76,"DAUE APP S36.MNA1: leg 2 (CF FS36, APPTR S36.MNA1 #3 FS36) is 35.6847 m long but its transitions need 531.626 m"
+airac.approach @-,58,"EFSI APP I32-Y.PSJ1: approach transition PSJ1 ends at PSJ but the final starts at CI32Y"
+plan.af_radius @AF,22,"OIBV STAR LAM1P 29: leg 3 (AF D063O, STAR LAM1P[29] #3 D063O): published arc radius 15.0 NM but the fix is 13.9 NM from LVA"
+plan.transition_fit @FA,22,"LTAF SID KEME1B RW23: leg 3 (FA ADA, SID KEME1B[23] #3 ADA) is 370.4 m long but its transitions need 509.697 m"
+plan.transition_fit @TF,15,"CYHI APP N06.HI: leg 4 (TF HI, FINAL N06 #3 HI) is 1190.64 m long but its transitions need 2918.47 m"
+plan.transition_fit @VI,14,"KGSB SID GSB4 RW08: leg 1 (VI , SID GSB4[08] #1) is 439.114 m long but its transitions need 2533.71 m"
+plan.transition_fit @CI,9,"EGLL SID BPK7G RW27L: leg 2 (CI , SID BPK7G[27L] #2) is 267.1 m long but its transitions need 297.285 m"
+plan.termination_unreachable @CR,8,"EGLL APP I27L.BIG: leg 2 (CR , APPTR I27L.BIG #2): the course from 51.4,-0.2 never reaches radial 301.0 (true) of BIG within 120.0 NM"
+plan.rf_tangent @CF,6,"KTWF SID SNAKO3 RW30.SAMAN: RF join at SNAKO is not tangent (course change -90.063 deg)"
+plan.transition_fit @PI,6,"KGUY APP N18.DHT: leg 2 (PI GUY, APPTR N18.DHT #3 GUY) is 53.3468 m long but its transitions need 4474.28 m"
+plan.af_join @AF,5,"LTAJ SID KOZA1B RW28: no fly-by turn of radius 0.493686 to 1.97475 NM fits the DME arc join at D265G"
+plan.rf_radius @RF,5,"NZQN SID DOVM3A RW05: leg 13 (RF REDOL, SID DOVM3A[05] #13 REDOL): start and end fixes are 9924.37 m and 9899.05 m from the arc centre"
+plan.af_join @CI,4,"MMAS SID ANIL1B RW36: no fly-by turn of radius 0.558539 to 2.23416 NM fits the DME arc join at (INTC)"
+plan.geometry_gap @AF,4,"GMFO APP D13.ADRER: path gap of 137.633 m between 'hold' and 'arc' segments near D287P"
+plan.intercept @CI,4,"MMAS SID ALIPA1 RW18: leg 3 (CI , SID ALIPA1[18] #3): the course never intercepts the next leg"
+plan.rf_tangent @TF,4,"NZWD APP T07T.ZWD: RF join at FARIG is not tangent (course change 14.8003 deg)"
+plan.hold_fix @HM,3,"SULS APP D26-Z.MEXIM: leg 8 (HM RENOM, FINAL D26-Z #8 RENOM) holds at RENOM but the route arrives at (INTC)"
+plan.transition_fit @IF,2,"KYNG APP I32.ACO: leg 3 (IF UNERE, FINAL I32 #1 UNERE) is 1419.81 m long but its transitions need 1585.28 m"
+plan.transition_fit @DF,1,"OITR SID BONA1A RW03: leg 4 (DF UMH, SID BONA1A[03] #4 UMH) is 370.219 m long but its transitions need 1312.23 m"
+
+warning,count
+airac.join,130
+plan.af_end,9
+plan.af_join_radius,306
+plan.af_start,27
+plan.cf_intercept,1170
+plan.direct_turn,15
+plan.flyby_turn,84
+plan.intercept_heading,47
+plan.leg_start,71
+plan.manual_termination,454
+plan.pi_limit,28
+plan.termination_met,10
+plan.transition_radius,496

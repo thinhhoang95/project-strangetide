@@ -26,3 +26,4 @@ strangetide fly data/scenarios/sid_vvts_xoba1p.json --optimize --out output/2026
 - **Margins:** all met. `leg.termination` -0.002 NM (tolerance 0.1 NM); `leg.heading` 1.8 deg on the short VA and 3.7 deg on the VI (mean heading 3.2 and 1.3 deg off the published one: the drift changes while climbing through the veering wind); corridor 0.26 NM at D102J.
 - **Optimizer:** `verified_feasible`, the baseline (Mach and descent decisions do not change a climb that ends at FL150); 8 rollouts, 8 replays, 0.21 s. Replay accepted: crossing-time error 0.895 s, fuel error 0.48 kg; the replay meets the termination and heading margins as well.
 - Fuel 814.3 kg, 664.2 s.
+- **Rerun** after the review-3 leg fixes: [2026-11-28_0815_legs_review3/sid_vvts_xoba1p](../../2026-11-28_0815_legs_review3/sid_vvts_xoba1p/RESULTS.md) (small changes in the heading measurement and the two-sided `leg.termination`).

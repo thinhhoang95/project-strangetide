@@ -300,6 +300,40 @@ struct Reader {
         return v ? std::optional<double>(*v / units::deg) : std::nullopt;
     }
 
+    // A course or heading outside the path-terminator legs (hold inbound course,
+    // initial heading): "T" is true and "M" magnetic; an unsuffixed value is
+    // magnetic when the scenario or route declares a magnetic_variation (as on
+    // path-terminator legs), else true as before.
+    std::optional<double> declared_variation{};
+    std::optional<double> course_deg(const json& parent, const char* key, const std::string& ctx) {
+        const json* j = find(parent, key, ctx, true, "course");
+        if (!j) return std::nullopt;
+        if (!j->is_string() && !j->is_number()) return angle_deg(parent, key, ctx);
+        double deg = 0;
+        bool magnetic = declared_variation.has_value();
+        if (j->is_number()) {
+            deg = j->get<double>();
+        } else {
+            const std::string text = j->get<std::string>();
+            std::string up;
+            for (char ch : text) {
+                if (ch != ' ') up += static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+            }
+            const auto c = friendly::parse_course(text, d, ctx + "." + key);
+            if (!c) return std::nullopt;
+            deg = c->deg;
+            const bool explicit_magnetic = !up.empty() && (up.back() == 'M' || up.find("MAG") != std::string::npos);
+            if (!c->magnetic) magnetic = false;
+            else if (explicit_magnetic) magnetic = true;
+            if (explicit_magnetic && !declared_variation) {
+                d.warning("schema.magnetic_variation",
+                          std::string(key) + " is magnetic but no magnetic_variation is declared; taken as true",
+                          ctx + "." + key);
+            }
+        }
+        return geo::wrap360(deg + (magnetic ? declared_variation.value_or(0.0) : 0.0));
+    }
+
     std::optional<double> distance(const json& parent, const char* key, const std::string& ctx) {
         const json* j = find(parent, key, ctx, true, "distance");
         if (!j) return std::nullopt;
@@ -468,7 +502,7 @@ struct Reader {
         hl.corridor_half_width = at.corridor_half_width;
         hl.source = "user hold";
         HoldSpec hs;
-        if (auto c = angle_deg(h, "inbound_course", ctx)) {
+        if (auto c = course_deg(h, "inbound_course", ctx)) {
             hs.inbound_course_deg = *c;
         } else if (prev) {  // FMS default: the course of the leg arriving at the fix
             hs.inbound_course_deg = geo::inverse(prev->fix, at.fix).azi2_deg;
@@ -760,6 +794,9 @@ struct PathLegReader {
         const bool manual = lj.contains("manual") || until == "vectors" || until == "manual";
         const bool altitude = !until.empty() && !intercept && !manual;
         if (lj.value("direct", false)) return LegType::DF;
+        if (lj.contains("radius") || lj.contains("arc")) return LegType::AF;
+        if (lj.contains("pt_course")) return LegType::PI;
+        if (course && manual) return LegType::FM;  // a course to a manual termination starts at a fix
         if (heading) {
             if (lj.contains("dme")) return LegType::VD;
             if (lj.contains("radial")) return LegType::VR;
@@ -1047,6 +1084,14 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         p.weather = cw;
     }
 
+    // A scenario- or route-level magnetic variation (unsuffixed courses, headings
+    // and radials are then magnetic everywhere).
+    {
+        PathLegReader mv{rd, root, r};
+        if (auto v = mv.variation(r, "route")) rd.declared_variation = v;
+        else if (auto v2 = mv.variation(root, "scenario")) rd.declared_variation = v2;
+    }
+
     // Route
     FlightPlan plan;
     if (!root.contains("route") || !root["route"].is_object()) {
@@ -1103,8 +1148,24 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
                                                                            : " " + leg.fix_ident);
             if (lj.contains("position")) {
                 if (auto pos = rd.position(lj["position"], ctx + ".position", nullptr)) leg.fix = *pos;
-            } else if (lj.contains("lat") || has_fix) {
+            } else if (lj.contains("lat") || lj.contains("lon")) {
                 leg.fix = {lj.value("lat", 0.0), lj.value("lon", 0.0)};
+            } else if (has_fix) {
+                // A fix already on the route, by identifier (never a silent 0,0).
+                bool found = false;
+                for (auto it = plan.legs.rbegin(); it != plan.legs.rend() && lj.contains("fix"); ++it) {
+                    if (it->fix_ident == leg.fix_ident &&
+                        (ends_at_fix(it->type) || starts_at_fix(it->type) || it->type == LegType::PI)) {
+                        leg.fix = it->fix;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    d.error("schema.position",
+                            "leg " + leg.fix_ident + " needs a position, or the identifier of a fix earlier on the route",
+                            ctx);
+                }
             }
             leg.fly_over = lj.value("fly_over", false);
             leg.source = "user";
@@ -1281,7 +1342,7 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
             p.initial.speed_basis = s->basis;
         }
         if (auto v = rd.vertical_speed(in, "vertical_speed", "initial")) p.initial.vertical_speed = *v;
-        if (auto v = rd.angle_deg(in, "heading", "initial")) p.initial.heading_deg = *v;
+        if (auto v = rd.course_deg(in, "heading", "initial")) p.initial.heading_deg = *v;
         const AircraftModel& acm = p.aircraft;
         if (auto v = rd.q(in, "zero_fuel_mass", Dimension::Mass, "initial", true)) {
             p.initial.zero_fuel_mass = *v;
@@ -1487,8 +1548,78 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         }
         return moved;
     };
+    // Resolution rollouts after the first are cut 2 minutes after the last
+    // conditional leg: the flight up to it is the same rollout.
+    int last_conditional = -1;
+    for (std::size_t k = 0; k < plan.legs.size(); ++k) {
+        if (has_altitude_termination(plan.legs[k].type) || is_heading_leg(plan.legs[k].type)) {
+            last_conditional = static_cast<int>(k);
+        }
+    }
+    double t_last_conditional = kInf;
+    auto prediction = [&](bool full) {
+        auto seen = [&](const Trajectory& t) {
+            for (const CrossingRecord& c : t.crossings) {
+                if (c.leg_index == last_conditional) {
+                    t_last_conditional = c.t;
+                    return true;
+                }
+            }
+            return false;
+        };
+        if (!full && std::isfinite(t_last_conditional)) {
+            SimSettings cut = sc.optimizer.rollout;
+            cut.max_duration = std::min(cut.max_duration, t_last_conditional + 120.0);
+            Trajectory t = simulate(p, base, cut);
+            if (seen(t)) return t;
+        }
+        Trajectory t = simulate(p, base, sc.optimizer.rollout);
+        seen(t);
+        return t;
+    };
+    struct Resolution {
+        int rollouts = 0;
+        bool converged = false;
+        double worst_nm = 0, worst_drift = 0;
+        int resolved = 0;
+        std::string status;
+    };
+    // Fly, move each termination to where it happened, recompile: until nothing
+    // moves beyond the tolerances or the rollout budget is spent.
+    auto iterate = [&](Resolution& rs, int budget) {
+        while (!rs.converged && rs.rollouts < budget) {
+            const Trajectory t = prediction(false);
+            ++rs.rollouts;
+            rs.status = std::string(to_string(t.status));
+            if (!resolve_terminations(t, rs.worst_nm, rs.worst_drift, rs.resolved)) {
+                rs.converged = true;
+                break;
+            }
+            Diagnostics attempt;
+            auto again = compile_plan(plan, co, attempt);
+            if (!again) {
+                d.warning("compile.termination", "the route with the resolved terminations does not compile: " +
+                                                     (attempt.first_error() ? attempt.first_error()->message : ""),
+                          "compile");
+                return;
+            }
+            p.route = std::move(*again);
+            if (in.contains("position")) {
+                if (auto pos = rd.position(in["position"], "initial.position", &p.route.plan())) p.initial.position = *pos;
+            }
+            plan_vertical();
+        }
+    };
+    // When the fuel is to be planned, resolve at the planned mass, not at the
+    // provisional half tank (the climb gradient, and so every altitude
+    // termination, depends on it).
+    if (conditional && !fuel_given) {
+        p.initial.fuel = plan_fuel(p, base, sc.optimizer.rollout, nullptr);
+        if (flap_name == "auto") choose_flap(false);
+    }
+    Resolution rs;
     if (!design_speed_given || conditional) {
-        Trajectory pred = simulate(p, base, sc.optimizer.rollout);
+        Trajectory pred = prediction(true);
         bool changed = false;
         double worst_nm = 0, worst_drift = 0;
         int resolved = 0;
@@ -1537,48 +1668,13 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
         }
         if (conditional) {
             // Fixed point: fly, move each termination to where it happened, recompile.
-            int rollouts = 1;
-            bool converged = !changed;
-            while (sized && !converged && rollouts < kMaxResolution) {
-                pred = simulate(p, base, sc.optimizer.rollout);
-                ++rollouts;
-                if (!resolve_terminations(pred, worst_nm, worst_drift, resolved)) {
-                    converged = true;
-                    break;
-                }
-                Diagnostics attempt;
-                sized = compile_plan(plan, co, attempt);
-                if (!sized) {
-                    d.warning("compile.termination", "the route with the resolved terminations does not compile: " +
-                                                         (attempt.first_error() ? attempt.first_error()->message : ""),
-                              "compile");
-                    break;
-                }
-                p.route = std::move(*sized);
-                if (in.contains("position")) {
-                    if (auto pos = rd.position(in["position"], "initial.position", &p.route.plan())) {
-                        p.initial.position = *pos;
-                    }
-                }
-                plan_vertical();
-            }
-            std::ostringstream os;
-            os.setf(std::ios::fixed);
-            os.precision(3);
-            os << resolved << " conditional terminations (altitude, heading drift) resolved by " << rollouts
-               << " prediction rollout(s); last change " << worst_nm << " NM, " << worst_drift << " deg drift";
-            if (resolved == 0) {
-                d.warning("compile.termination", "no conditional termination was reached by the prediction rollout ("
-                                                     + std::string(to_string(pred.status)) + "); estimates kept",
-                          "compile");
-            } else if (converged) {
-                d.info("compile.termination", os.str(), "compile");
-            } else {
-                d.warning("compile.termination_not_converged", os.str() + " (tolerance " +
-                                                                    std::to_string(resolution_tol / units::nm) +
-                                                                    " NM, " + std::to_string(kDriftTol) + " deg)",
-                          "compile");
-            }
+            rs.rollouts = 1;
+            rs.converged = !changed;
+            rs.worst_nm = worst_nm;
+            rs.worst_drift = worst_drift;
+            rs.resolved = resolved;
+            rs.status = std::string(to_string(pred.status));
+            if (sized) iterate(rs, kMaxResolution);
         }
     }
     if (auto_cruise || !tod_dist) d.info("profile.vnav", vp.note, "profile");
@@ -1600,6 +1696,32 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
                    " kg (burn to the end + 5 %, final reserve, gate-to-landing burn)",
                "initial.fuel");
         if (flap_name == "auto") choose_flap(true);  // flaps reconciled with the planned mass
+        // The final plan differs a little from the provisional one: the
+        // terminations must still hold at the final mass.
+        if (conditional && rs.converged) {
+            rs.converged = false;
+            iterate(rs, rs.rollouts + 3);
+        }
+    }
+    if (conditional) {
+        std::ostringstream os;
+        os.setf(std::ios::fixed);
+        os.precision(3);
+        os << rs.resolved << " conditional terminations (altitude, heading drift) resolved by " << rs.rollouts
+           << " prediction rollout(s); last change " << rs.worst_nm << " NM, " << rs.worst_drift << " deg drift";
+        if (rs.resolved == 0) {
+            d.warning("compile.termination",
+                      "no conditional termination was reached by the prediction rollout (" + rs.status +
+                          "); estimates kept",
+                      "compile");
+        } else if (rs.converged) {
+            d.info("compile.termination", os.str(), "compile");
+        } else {
+            d.warning("compile.termination_not_converged", os.str() + " (tolerance " +
+                                                                std::to_string(resolution_tol / units::nm) + " NM, " +
+                                                                std::to_string(kDriftTol) + " deg)",
+                      "compile");
+        }
     }
     if (!failed() && root.contains("weather") && root["weather"].contains("grib")) {
         if (!check_gridded_flight(root["weather"], sc, d)) return std::nullopt;

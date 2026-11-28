@@ -42,6 +42,7 @@ add_executable(strangetide_tests
     test_warm_start.cpp
     test_platform.cpp
     test_leg_types.cpp
+    test_legs_review3.cpp
 )
 target_link_libraries(strangetide_tests PRIVATE
     strangetide_core strangetide_warnings strangetide_test_aec_encoder Catch2::Catch2WithMain)

@@ -304,6 +304,78 @@ std::optional<double> first_root(F&& f, double s_max, double step, double s_min 
     return std::nullopt;
 }
 
+// Root of f near an analytic seed: a bracket around the seed is widened until
+// f changes sign (without a wrap jump larger than max_jump), then bisected to 1 cm.
+template <typename F>
+std::optional<double> refine_root(F&& f, double seed, double s_min, double s_max, double h0,
+                                  double max_jump = kInf) {
+    if (!std::isfinite(seed) || seed < s_min - 1.0 || seed > s_max + 1.0) return std::nullopt;
+    seed = std::clamp(seed, s_min, s_max);
+    auto changes = [&](double fa, double fb) {
+        return std::isfinite(fa) && std::isfinite(fb) && (fa == 0.0 || fb == 0.0 || (fa < 0.0) != (fb < 0.0)) &&
+               std::abs(fb - fa) <= max_jump;
+    };
+    for (double h = std::max(h0, 0.01); h < 64.0 * std::max(h0, 0.01) + 1.0; h *= 2.0) {
+        double a = std::max(s_min, seed - h), b = std::min(s_max, seed + h);
+        double fa = f(a), fb = f(b);
+        if (!changes(fa, fb)) continue;
+        for (int it = 0; it < 80 && b - a > 0.01; ++it) {
+            const double m = 0.5 * (a + b);
+            const double fm = f(m);
+            if (fm == 0.0) return m;
+            if (changes(fa, fm)) {
+                b = m;
+                fb = fm;
+            } else if (changes(fm, fb)) {
+                a = m;
+                fa = fm;
+            } else {
+                return std::nullopt;
+            }
+        }
+        return 0.5 * (a + b);
+    }
+    return std::nullopt;
+}
+
+// Analytic seeds in the local plane at the origin of a ray (azimuth c, deg):
+// where it meets a circle (both roots, ascending) and a line through `point`
+// with azimuth `course` (t >= 0 along the line when `forward_only`: a radial).
+std::vector<double> plane_circle_roots(geo::LatLon origin, double c, geo::LatLon centre, double radius,
+                                       double* closest = nullptr) {
+    const geo::LocalTangentPlane ltp(origin);
+    const auto n = ltp.forward(centre);
+    const double ue = std::sin(c * units::deg), un = std::cos(c * units::deg);
+    const double un_dot = ue * n[0] + un * n[1];
+    if (closest) *closest = un_dot;
+    const double disc = un_dot * un_dot - (n[0] * n[0] + n[1] * n[1]) + radius * radius;
+    if (disc < 0.0) return {};
+    const double q = std::sqrt(disc);
+    return {un_dot - q, un_dot + q};
+}
+
+std::optional<double> plane_line_root(geo::LatLon origin, double c, geo::LatLon point, double course,
+                                      bool forward_only) {
+    const geo::LocalTangentPlane ltp(origin);
+    const auto p0 = ltp.forward(point);
+    // A second point on the line, so the direction includes the meridian convergence.
+    const double span = std::max(1000.0, std::hypot(p0[0], p0[1]));
+    const auto p1 = ltp.forward(along(point, course, span));
+    const V2 u{std::sin(c * units::deg), std::cos(c * units::deg)};
+    V2 w{p1[0] - p0[0], p1[1] - p0[1]};
+    const double wl = std::hypot(w[0], w[1]);
+    if (wl <= 0.0) return std::nullopt;
+    w = mul(1.0 / wl, w);
+    // s u = p0 + t w
+    const double den = cross2(u, w);
+    if (std::abs(den) < 1e-9) return std::nullopt;  // parallel
+    const V2 p{p0[0], p0[1]};
+    const double s = cross2(p, w) / den;
+    const double t = cross2(p, u) / den;
+    if (forward_only && t < 0.0) return std::nullopt;
+    return s;
+}
+
 // A turn of radius r from (p, h_in) to the course h_out in direction sigma
 // (+1 right): a geodesic circle starting tangent to h_in.
 struct TurnArc {
@@ -645,6 +717,40 @@ std::string fmt1(double v) {
     return os.str();
 }
 
+// Along-course distance from a fly-over fix to where its transition (overfly,
+// turn through turn + intercept, intercept, turn back) rejoins the outbound
+// course: the trim it takes from the outbound leg. Same geometry as the
+// fly-over transition, with the intercept angle reduced if it overshoots.
+double flyover_rejoin(double in_az_deg, double out_az_deg, double radius, double beta) {
+    const double sigma = geo::wrap180(out_az_deg - in_az_deg) >= 0.0 ? 1.0 : -1.0;
+    const double a_in = in_az_deg * units::deg;
+    const double a_out = out_az_deg * units::deg;
+    auto nsig = [&](double az) { return mul(sigma, right_normal(az)); };
+    const V2 c1 = mul(radius, nsig(a_in));
+    const V2 d_out = dir(a_out);
+    auto geometry = [&](double b, double& lambda) {
+        const double a_int = a_out + sigma * b;
+        const V2 e1 = sub(c1, mul(radius, nsig(a_int)));
+        const V2 kvec = sub(add(mul(-radius, nsig(a_out)), mul(radius, nsig(a_int))), e1);
+        const V2 d_int = dir(a_int);
+        const double tdist = -cross2(d_int, kvec) / cross2(d_int, d_out);
+        lambda = dot2(d_int, add(mul(tdist, d_out), kvec));
+        return tdist;
+    };
+    double lambda = 0;
+    double tdist = geometry(beta, lambda);
+    if (lambda < 0.0) {
+        double lo = 1e-4, hi = beta;
+        for (int it = 0; it < 60; ++it) {
+            const double mid = 0.5 * (lo + hi);
+            geometry(mid, lambda);
+            if (lambda > 0.0) lo = mid; else hi = mid;
+        }
+        tdist = geometry(lo, lambda);
+    }
+    return std::isfinite(tdist) ? std::max(tdist, 0.0) : 0.0;
+}
+
 // Resolves plan legs, in order, into nodes and base legs (see route.hpp).
 class Resolver {
 public:
@@ -906,6 +1012,61 @@ private:
     // Ray from the current node along course c.
     geo::GeodesicPath ray(double c) const { return geo::GeodesicPath::between(here(), along(here(), c, opt_.max_intercept_range)); }
 
+    // Where the ray (from the current node, azimuth c) first meets a circle, a
+    // radial or a course line: the exact plane intersection seeds a bracket
+    // refined on the ellipsoid (so grazing chords and courses that pass close to
+    // the station are found); a 0.1 NM march remains the fallback.
+    std::optional<double> ray_circle(const geo::GeodesicPath& r, geo::LatLon o, double c, geo::LatLon centre,
+                                     double radius) const {
+        const double s_max = opt_.max_intercept_range;
+        auto f = [&](double s) { return geo::inverse(centre, r.position(s)).distance - radius; };
+        double closest = 0;
+        const std::vector<double> roots = plane_circle_roots(o, c, centre, radius, &closest);
+        const double chord = roots.size() == 2 ? roots[1] - roots[0] : 0.0;
+        for (double s0 : roots) {
+            if (s0 < 1.0) continue;
+            if (auto s = refine_root(f, s0, 1.0, s_max, std::clamp(0.25 * chord, 0.5, 20.0))) return s;
+        }
+        if (closest > 1.0 && closest < s_max && f(closest) <= 0.0) {
+            // Touching in the plane's error: the entry lies just before the closest approach.
+            for (double h = 1.0; h < 2000.0; h *= 2.0) {
+                const double a = std::max(1.0, closest - h);
+                if (f(a) > 0.0) {
+                    if (auto s = refine_root(f, 0.5 * (a + closest), a, closest, 0.5 * (closest - a))) return s;
+                    break;
+                }
+                if (a <= 1.0) break;
+            }
+        }
+        return first_root(f, s_max, 0.1 * units::nm);
+    }
+
+    std::optional<double> ray_radial(const geo::GeodesicPath& r, geo::LatLon o, double c, geo::LatLon station,
+                                     double radial) const {
+        const double s_max = opt_.max_intercept_range;
+        auto f = [&](double s) { return geo::wrap180(geo::inverse(station, r.position(s)).azi1_deg - radial); };
+        if (const auto s0 = plane_line_root(o, c, station, radial, true); s0 && *s0 > 1.0 && *s0 < s_max) {
+            const double dn = geo::inverse(station, r.position(*s0)).distance;
+            if (auto s = refine_root(f, *s0, 1.0, s_max, std::clamp(0.1 * dn, 0.5, 200.0), 90.0)) return s;
+        }
+        return first_root(f, s_max, 0.1 * units::nm, 1.0, 90.0);
+    }
+
+    std::optional<double> ray_line(const geo::GeodesicPath& r, geo::LatLon o, double c, geo::LatLon point,
+                                   double course) const {
+        const double s_max = opt_.max_intercept_range;
+        const CourseLine line = CourseLine::through(point, course, s_max);
+        auto f = [&](double s) {
+            double a = 0, x = 0;
+            line.locate(r.position(s), a, x);
+            return x;
+        };
+        if (const auto s0 = plane_line_root(o, c, point, course, false); s0 && *s0 > 1.0 && *s0 < s_max) {
+            if (auto s = refine_root(f, *s0, 1.0, s_max, 20.0)) return s;
+        }
+        return first_root(f, s_max, 0.25 * units::nm);
+    }
+
     bool unreachable(int i, const std::string& what) {
         const PlanLeg& leg = legs_[static_cast<std::size_t>(i)];
         diags_.error("plan.termination_unreachable",
@@ -1145,13 +1306,7 @@ private:
             if ((x1 > 0) != (x0 > 0) || std::abs(x1) < 1.0) return false;  // the turn crosses the course
         }
         const geo::GeodesicPath r = geo::GeodesicPath::between(s, along(s, h_int, opt_.max_intercept_range));
-        const auto root = first_root(
-            [&](double d) {
-                double a = 0, x = 0;
-                line.locate(r.position(d), a, x);
-                return x;
-            },
-            opt_.max_intercept_range, 0.25 * units::nm);
+        const auto root = ray_line(r, s, h_int, fix, c);
         if (!root) return false;
         const geo::LatLon ip = r.position(*root);
         double ai = 0, xi = 0;
@@ -1217,8 +1372,23 @@ private:
         if (!to_start_fix(i)) return false;
         const auto c = course_of(i);
         if (!c) return false;
+        // After the turn onto the course (which displaces the aircraft from the
+        // fix), the rest of the distance is flown on the course itself: the end
+        // is the remaining along-track distance ahead, never a point back on the
+        // published line (that would kink the leg off its course).
         depart(i, *c);
-        return finish(i, along(leg.fix, *c, *leg.path.leg_distance), true);
+        const double d = *leg.path.leg_distance;
+        const CourseLine line = CourseLine::through(leg.fix, *c, opt_.max_intercept_range);
+        double a = 0, x = 0;
+        line.locate(here(), a, x);
+        if (a > d - opt_.min_conditional_length) {
+            diags_.warning("plan.termination_met", describe(leg, i) + ": already " + fmt1(a / units::nm) +
+                                                       " NM along the course from " + leg.fix_ident +
+                                                       "; the leg ends at once", leg.id);
+            return finish(i, along(here(), *c, opt_.min_conditional_length), true);
+        }
+        if (std::abs(x) <= 1.0) return finish(i, along(leg.fix, *c, d), true);
+        return finish(i, along(here(), *c, d - a), true);
     }
 
     bool add_dme(int i) {
@@ -1234,8 +1404,7 @@ private:
         const geo::GeodesicPath r = ray(*c);
         const geo::LatLon nav = *leg.path.navaid;
         const double d = *leg.path.dme_distance;
-        const auto root = first_root([&](double s) { return geo::inverse(nav, r.position(s)).distance - d; },
-                                     opt_.max_intercept_range, 0.1 * units::nm);
+        const auto root = ray_circle(r, here(), *c, nav, d);
         if (!root) {
             // Already beyond the distance on an outbound course (or inside it
             // inbound): the termination is met at once.
@@ -1264,9 +1433,7 @@ private:
         const geo::GeodesicPath r = ray(*c);
         const geo::LatLon nav = *leg.path.navaid;
         const double radial = *leg.path.radial_deg;
-        const auto root = first_root(
-            [&](double s) { return geo::wrap180(geo::inverse(nav, r.position(s)).azi1_deg - radial); },
-            opt_.max_intercept_range, 0.1 * units::nm, 1.0, 90.0);
+        const auto root = ray_radial(r, here(), *c, nav, radial);
         if (!root) return unreachable(i, "radial " + fmt1(radial) + " (true) of " + leg.path.navaid_ident);
         return finish(i, r.position(*root), true);
     }
@@ -1277,6 +1444,7 @@ private:
         geo::LatLon point;  // a point on the course line, or the circle centre
         double course = 0;  // line azimuth at `point`
         double radius = 0;
+        bool before_point = false;  // the line ends at `point` (a CF's fix): intercept before it
     };
     std::optional<Target> intercept_target(int i) const {
         auto line_of = [&](std::size_t j) -> std::optional<Target> {
@@ -1284,7 +1452,7 @@ private:
             switch (n.type) {
                 case LegType::CF: case LegType::FA: case LegType::FC: case LegType::FD: case LegType::FM:
                     if (!n.path.course_deg) return std::nullopt;
-                    return Target{false, n.fix, *n.path.course_deg, 0};
+                    return Target{false, n.fix, *n.path.course_deg, 0, n.type == LegType::CF};
                 case LegType::AF:
                     if (!n.path.navaid) return std::nullopt;
                     return Target{true, *n.path.navaid, 0, geo::inverse(*n.path.navaid, n.fix).distance};
@@ -1298,7 +1466,9 @@ private:
         if (j >= legs_.size()) return std::nullopt;
         if (legs_[j].type == LegType::IF && j + 1 < legs_.size()) {
             const PlanLeg& n = legs_[j + 1];
-            if (n.type == LegType::TF) return Target{false, legs_[j].fix, geo::inverse(legs_[j].fix, n.fix).azi1_deg, 0};
+            if (n.type == LegType::TF) {
+                return Target{false, legs_[j].fix, geo::inverse(legs_[j].fix, n.fix).azi1_deg, 0, true};
+            }
             if (auto t = line_of(j + 1)) return t;
             return std::nullopt;
         }
@@ -1308,19 +1478,44 @@ private:
     // Fly course c from the current node to the target (a crossing for leg i).
     bool to_target(int i, double c, const Target& tg, bool retried = false) {
         const geo::GeodesicPath r = ray(c);
-        std::optional<double> root;
-        if (tg.circle) {
-            root = first_root([&](double s) { return geo::inverse(tg.point, r.position(s)).distance - tg.radius; },
-                              opt_.max_intercept_range, 0.1 * units::nm);
-        } else {
+        const std::optional<double> root =
+            tg.circle ? ray_circle(r, here(), c, tg.point, tg.radius) : ray_line(r, here(), c, tg.point, tg.course);
+        if (root && tg.before_point) {
+            // The intercept must come before the fix the intercepted course ends
+            // at; otherwise end here and let the next leg join its course (an
+            // intercept or turn-straight-turn path) instead of flying back to it.
             const CourseLine line = CourseLine::through(tg.point, tg.course, opt_.max_intercept_range);
-            root = first_root(
-                [&](double s) {
-                    double a = 0, x = 0;
-                    line.locate(r.position(s), a, x);
-                    return x;
-                },
-                opt_.max_intercept_range, 0.25 * units::nm);
+            double a = 0, x = 0;
+            line.locate(r.position(*root), a, x);
+            const double turn = std::abs(geo::wrap180(tg.course - c));
+            const double room = radius_for(legs_[static_cast<std::size_t>(i)]) * std::tan(0.5 * std::min(turn, 120.0) *
+                                                                                           units::deg) +
+                                0.05 * units::nm;
+            // The early end keeps room for the transition onto this leg at its
+            // start (a fly-by, a fly-over rejoin, or the fillet off a DME arc);
+            // if even that reaches the intercept, the leg is flown to it as
+            // published.
+            double keep = opt_.min_conditional_length;
+            if (const auto h = heading(); h && std::abs(geo::wrap180(c - *h)) > 1.0) {
+                const double start_turn = std::abs(geo::wrap180(c - *h));
+                const double r_start = radius_for(nodes.back().carrier);
+                const bool after_dme_arc = !base.empty() && base.back().dme_arc;
+                const bool start_overfly = !after_dme_arc && (nodes.back().carrier.fly_over || base.empty() ||
+                                                              base.back().arc || start_turn > opt_.max_flyby_turn_deg);
+                const double trim = start_overfly
+                                        ? flyover_rejoin(*h, c, r_start, opt_.flyover_intercept)
+                                        : 1.3 * r_start * std::tan(0.5 * std::min(start_turn, 120.0) * units::deg);
+                keep = std::max(keep, 1.1 * trim + 0.1 * units::nm);
+            }
+            if (a > -room && keep < *root - 0.1 * units::nm) {
+                const PlanLeg& leg = legs_[static_cast<std::size_t>(i)];
+                diags_.warning("plan.intercept_past_fix",
+                               describe(leg, i) + ": the course meets the next leg's course " +
+                                   fmt1((a + room) / units::nm) + " NM too late (at or past its fix); the leg ends "
+                                   "here and the next leg joins its course",
+                               leg.id);
+                return finish(i, along(here(), c, keep), true);
+            }
         }
         if (!root && !tg.circle && !retried) {
             // Already past the course (or diverging): turn to an intercept
@@ -1414,6 +1609,10 @@ private:
                 a.radius = r0.distance;
                 a.theta0 = r0.azi1_deg;
                 a.sweep = sweep_between(r0.azi1_deg, r1.azi1_deg, sigma);
+                if (std::abs(a.sweep) < 1.0) {
+                    diags_.error("plan.rf_degenerate", describe(leg, i) + " sweeps less than 1 deg", leg.id);
+                    return false;
+                }
                 const geo::DirectResult e = geo::direct(nav, a.theta0 + a.sweep, a.radius);
                 a.end = e.point;
                 a.end_az = e.azi2_deg + 90.0 * sigma;
@@ -1473,8 +1672,9 @@ private:
         const double r = radius_for(leg);
         const double d_pt = opt_.pi_leg_time * leg.design_ground_speed.value_or(opt_.design_ground_speed);
         const double limit = leg.path.pt_limit.value_or(10.0 * units::nm);
-        Target tg{false, fix, geo::wrap360(c_out + 180.0), 0};
+        Target tg{false, fix, geo::wrap360(c_out + 180.0), 0, true};
         if (const auto t = intercept_target(i); t && !t->circle) tg = *t;
+        const CourseLine outbound = CourseLine::through(fix, c_out, opt_.max_intercept_range);
         // Outbound distance: published (from the fix), reduced to keep the far
         // end of the 180-degree turn within the limit.
         double d_out = leg.path.leg_distance.value_or(5.0 * units::nm);
@@ -1493,7 +1693,7 @@ private:
                 }
                 if (push) own_turn(a, i);
                 p = a.end;
-                hh = course;
+                hh = a.end_az;
             };
             auto straight = [&](double len) -> bool {
                 const geo::LatLon q = along(p, hh, len);
@@ -1505,9 +1705,33 @@ private:
                 p = q;
                 return true;
             };
-            turn_to(c_out, sgn(geo::wrap180(c_out - hh)));  // overfly the fix, the shorter way outbound
-            const double done = geo::inverse(fix, p).distance;
-            if (!straight(std::max(0.2 * units::nm, d1 - done))) return std::nullopt;
+            // Overfly the fix and turn outbound: the shorter way, except on a
+            // course reversal (arriving on the inbound course), which turns toward
+            // the manoeuvring side (the 45-degree leg's side) so the turn's
+            // displacement lands there: a turn sigma displaces by -sigma relative
+            // to the new course, hence -sigma45.
+            const double delta = geo::wrap180(c_out - hh);
+            turn_to(c_out, std::abs(delta) > 150.0 ? -sigma45 : sgn(delta));
+            // Displaced to the unprotected side (an arrival from the manoeuvring
+            // side turning the shorter way): rejoin the outbound course with a
+            // 45-degree intercept first, stopping short of the line by the
+            // second turn's own displacement r (1 - cos 45).
+            double a_out = 0, x_out = 0;
+            outbound.locate(p, a_out, x_out);
+            if (std::abs(x_out) > 30.0 && sgn(x_out) != sigma45) {
+                const double side = sgn(x_out);
+                const double h_int = geo::wrap360(c_out - side * 45.0);
+                turn_to(h_int, -side);
+                outbound.locate(p, a_out, x_out);
+                const double run = (std::abs(x_out) - r * (1.0 - std::cos(45.0 * units::deg))) /
+                                   std::sin(45.0 * units::deg);
+                if (run > 1.0 && !straight(run)) return std::nullopt;
+                turn_to(c_out, side);
+                outbound.locate(p, a_out, x_out);
+            }
+            // Outbound progress is the along-track distance from the fix, not the
+            // turn's lateral displacement.
+            if (!straight(std::max(0.2 * units::nm, d1 - std::max(0.0, a_out)))) return std::nullopt;
             turn_to(c_pt, sigma45);
             if (!straight(d_pt)) return std::nullopt;
             turn_to(c_back, sigma180);
@@ -1642,7 +1866,15 @@ std::optional<CompiledRoute> compile_plan(const FlightPlan& plan, const CompileO
         }
         if ((leg.type == LegType::HM || leg.type == LegType::HA || leg.type == LegType::HF) && leg.hold) {
             const PlanLeg& prev = res.nodes.back().carrier;
-            if (geo::inverse(prev.fix, leg.fix).distance > 50.0) {
+            const double off = geo::inverse(prev.fix, leg.fix).distance;
+            if (off > 50.0 && off <= 0.1 * units::nm) {
+                // The route arrives within the merge distance of the hold fix (a
+                // short CF/DF merged into the previous fix): hold where it arrives.
+                diags.warning("plan.hold_fix_moved", describe(leg, i) + " is held " + fmt1(off) +
+                                                         " m from its published fix, where the route arrives",
+                              leg.id);
+                legs[static_cast<std::size_t>(i)].fix = prev.fix;
+            } else if (off > 50.0) {
                 diags.error("plan.hold_fix",
                             describe(leg, i) + " holds at " + leg.fix_ident + " but the route arrives at " +
                                 prev.fix_ident,
@@ -1737,9 +1969,22 @@ std::optional<CompiledRoute> compile_plan(const FlightPlan& plan, const CompileO
                     const bool constructed = in.arc && !in.dme_arc && in.role && std::string(in.role) != "rf";
                     if (!(constructed && !out.arc)) {
                         std::ostringstream os;
-                        os << "RF join at " << fix_leg.fix_ident << " is not tangent (course change " << delta
-                           << " deg)";
-                        diags.error("plan.rf_tangent", os.str(), fix_leg.id);
+                        if (out.dme_arc || in.dme_arc) {
+                            os << "DME arc join at " << fix_leg.fix_ident << " (course change " << delta
+                               << " deg) follows " << (hold_here ? "a hold" : in.arc ? "a turn or arc" : "a leg")
+                               << " and precedes " << (out.arc ? "a turn or arc" : "a leg")
+                               << "; only a straight leg can be filleted onto or off an arc";
+                            diags.error("plan.af_join", os.str(), fix_leg.id);
+                        } else if (out.arc && out.role && std::string(out.role) != "rf" && in.role &&
+                                   std::string(in.role) != "rf") {
+                            os << "consecutive constructed turns at " << fix_leg.fix_ident << " are not tangent (course "
+                               << "change " << delta << " deg)";
+                            diags.error("plan.turn_tangent", os.str(), fix_leg.id);
+                        } else {
+                            os << "RF join at " << fix_leg.fix_ident << " is not tangent (course change " << delta
+                               << " deg)";
+                            diags.error("plan.rf_tangent", os.str(), fix_leg.id);
+                        }
                         return std::nullopt;
                     }
                 } else {
@@ -1747,18 +1992,33 @@ std::optional<CompiledRoute> compile_plan(const FlightPlan& plan, const CompileO
                 }
             }
             if (std::abs(delta) < opt.min_turn_deg) continue;
-            const double sigma = sgn(delta);
-            const double turn = std::abs(delta);
+            double sigma = sgn(delta);
+            double turn = std::abs(delta);
+            // A published turn direction onto the next leg (at its start) against the
+            // shorter way: the long way round, as a fly-over.
+            bool published_long = false;
+            if (in.leg_index != out.leg_index && !hold_here) {
+                const TurnDirection td = legs[static_cast<std::size_t>(out.leg_index)].turn;
+                if (td != TurnDirection::None && turn > 10.0 && (td == TurnDirection::Right) != (delta > 0)) {
+                    sigma = td == TurnDirection::Right ? 1.0 : -1.0;
+                    turn = 360.0 - turn;
+                    published_long = true;
+                    std::ostringstream os;
+                    os << "turn at " << fix_leg.fix_ident << " flown " << (sigma > 0 ? "right" : "left")
+                       << " as published (" << turn << " deg, the long way)";
+                    pass_diags.info("plan.published_turn", os.str(), fix_leg.id);
+                }
+            }
             Transition& t = tx[k];
             const double radius = radius_for(fix_leg) * radius_scale[k + 1];
-            if (!fix_leg.fly_over && !hold_here && !in.arc && turn > opt.max_flyby_turn_deg) {
+            if (!fix_leg.fly_over && !hold_here && !in.arc && !published_long && turn > opt.max_flyby_turn_deg) {
                 // Beyond the fly-by limit an FMS overflies the fix instead.
                 std::ostringstream os;
                 os << "fly-by turn of " << turn << " deg at " << fix_leg.fix_ident << " exceeds "
                    << opt.max_flyby_turn_deg << " deg; flown as a fly-over";
                 pass_diags.warning("plan.flyby_turn", os.str(), fix_leg.id);
             }
-            if (!fix_leg.fly_over && !hold_here && !in.arc && turn <= opt.max_flyby_turn_deg) {
+            if (!fix_leg.fly_over && !hold_here && !in.arc && !published_long && turn <= opt.max_flyby_turn_deg) {
                 const double d = radius * std::tan(0.5 * turn * units::deg);
                 in.trim_end = d;
                 out.trim_start = d;
@@ -1956,6 +2216,17 @@ std::optional<CompiledRoute> compile_plan(const FlightPlan& plan, const CompileO
                << route.segments_[i].role << "' segments near " << leg.fix_ident;
             diags.error("plan.geometry_gap", os.str(), leg.id);
             return std::nullopt;
+        }
+        const RouteSegment& a = route.segments_[i - 1];
+        const RouteSegment& b = route.segments_[i];
+        const double jump = geo::wrap180(route.point_at(b.s_start + 1e-3).azimuth_deg -
+                                         route.point_at(a.s_end - 1e-3).azimuth_deg);
+        if (std::abs(jump) > opt.rf_tangent_tolerance_deg) {
+            const PlanLeg& leg = legs[static_cast<std::size_t>(b.leg_index)];
+            std::ostringstream os;
+            os << "course jumps " << jump << " deg between '" << a.role << "' and '" << b.role << "' segments near "
+               << leg.fix_ident;
+            diags.warning("plan.heading_jump", os.str(), leg.id);
         }
     }
     return route;

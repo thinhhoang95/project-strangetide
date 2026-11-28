@@ -10,27 +10,31 @@
     - ICAO holding speed by altitude (230/240/265 kt); radius from TAS + 30 kt;
     - leg length from the leg time (60/90 s) or the leg distance;
     - the exit is a fly-over on the inbound course;
+    - a hold fix reached within 0.1 NM (a merged short leg) is moved onto that position (warning `plan.hold_fix_moved`);
     - a plan that starts at the hold fix enters it on its inbound course.
 - Path terminators beyond TF/RF (`PlanLeg::path`, true degrees). A `Resolver` builds, leg by leg from where the previous one ended (a node with a heading), the base legs and inner nodes; transitions are then added as for TF:
   - CF: fix to fix when the start lies within `course_alignment_deg` (5) of the course; otherwise a turn to course ± `intercept_angle_deg` (45), the intercept (inner node `(INTC)`, fly-by) and the course to the fix; if that cannot happen before the fix, the shortest Dubins path arriving on course (published first-turn direction), else direct.
   - DF: a geodesic after a fly-by fix; after a fly-over or conditional end, a turn (published or shorter direction) until the tangent passes through the fix; a fix inside the turn circle is reached with the shortest Dubins path.
   - FA/FC/FD/FM start at their fix: within 0.1 NM it is the start; already passed along the course: the course is intercepted ahead; else direct to it (overflown).
+  - FC: after the turn onto the course (displaced from the fix), the remaining along-course distance is flown on the course itself.
   - CA/VA/FA (altitude) and FM/VM (manual): a straight on the course for `path.resolved_length` (first estimate: `start_altitude_estimate`, `climb_gradient_estimate` 700 ft/NM) or `manual_length` / `manual_time` × design speed / `manual_termination_distance` (5 NM, warning). The compiled plan records the length used.
-  - FD/CD/VD: to the DME distance (first root along the geodesic); already beyond it outbound: ends at once (warning).
+  - FD/CD/VD: to the DME distance; already beyond it outbound: ends at once (warning).
   - CR/VR: to the radial.
-  - CI/VI: to the next leg's course line (CF/FA/FC/FD/FM, or the leg after an IF) or DME/RF circle; a course that never intercepts it is replaced by a 45-degree intercept heading (warning); nothing to intercept: a manual termination.
+  - Roots (DME circle, radial, course line) are seeded analytically in the local plane and refined on the ellipsoid by bracketing and bisection (radials: with a wrap-jump guard); the 0.1 NM march is only the fallback. Grazing circles and radials passing near the station are found.
+  - CI/VI: to the next leg's course line (CF/FA/FC/FD/FM, or the leg after an IF) or DME/RF circle; a course that never intercepts it is replaced by a 45-degree intercept heading (warning); nothing to intercept: a manual termination. An intercept at or past the CF fix (or the IF of an IF+TF) ends the leg early, keeping room for its start transition (fly-by, fly-over rejoin or arc fillet), and the next leg joins its course (warning `plan.intercept_past_fix`).
   - AF: geodesic circle around the DME station through the end fix; a start up to `af_radius_tolerance` (0.3 NM) off the arc is moved onto it (or, after a turn, the arc keeps the start's distance). Non-tangent joins get fly-by fillets (line-circle tangent turns, verified for direction continuity), tighter down to 25 % of the design radius when the line is short (warning).
-  - PI: overfly the fix, outbound for the published distance, the 45-degree leg for `pi_leg_time` (60 s), the 180-degree turn the published way, and the intercept of the inbound course; the outbound distance shrinks to stay within the "remain within" limit (warning if still beyond).
+  - PI: overfly the fix, turn onto the outbound course toward the protected side (the 45-degree leg's side), outbound for the published distance measured along the course from the fix, the 45-degree leg for `pi_leg_time` (60 s), the 180-degree turn the published way, and the intercept of the inbound course before the fix. Displaced to the unprotected side by the overfly turn: a 45-degree return onto the outbound course first. The outbound distance shrinks to stay within the "remain within" limit (warning if still beyond).
   - Heading legs are flown as the ground track heading + `path.drift_deg` (exact in a constant wind).
   - Conditional terminations (altitude, DME, radial, manual) are flown over: the next leg starts with its own turn. Intercepts are fly-by unless steeper than the fly-by limit.
   - Termination names, as an FMS shows them: `(1500)`, `(FL070)`, `(TSH D4.3)`, `(AKI R340)`, `(INTC)`, `(VECTORS)`, `(FIX+4.4)`.
   - A TF shorter than 50 m, or a CF/DF shorter than 0.1 NM with compatible restrictions, merges into the previous fix (`plan.zero_length`).
   - An IF after a leg that does not end at a fix is joined direct (`plan.join`).
+- A published turn direction (`PlanLeg::turn`) opposite to the shorter turn by more than 10 degrees is flown the long way, as a fly-over (info `plan.published_turn`).
 - Each transition is sized from its fix leg's `design_ground_speed` (default `CompileOptions::design_ground_speed`); the scenario loader fills these from predicted ground speeds.
   - A leg too short for its transitions has them flown tighter (down to 35 % of the design radius, warning `plan.transition_radius`) before `plan.transition_fit` is reported.
   - A fly-by turn beyond `max_flyby_turn_deg` (120) is flown over (warning `plan.flyby_turn`).
-- Coincident IF joins merge restrictions (`merge_restrictions`). A joint-gap check runs at the end of compilation.
-- Explicit diagnostics: unsupported leg (hold without a hold specification, unknown type), unresolved discontinuity, degenerate leg, transition fit, RF radius and tangency, AF radius and join, unreachable termination, intercept, hold fix, polar operation.
+- Coincident IF joins merge restrictions (`merge_restrictions`). A joint-gap check runs at the end of compilation, with a course-continuity warning at each joint (`plan.heading_jump`; seen at the exit of a hold at the plan's first fix, which has no exit transition).
+- Explicit diagnostics: unsupported leg (hold without a hold specification, unknown type), unresolved discontinuity, degenerate leg, transition fit, RF radius and tangency (`plan.rf_tangent`), AF radius, sweep and join (`plan.af_join`: an arc after a hold, a turn or another arc), non-tangent consecutive constructed turns (`plan.turn_tangent`), unreachable termination, intercept, hold fix, polar operation.
 - `CompiledRoute`:
   - stations; segments (geodesic or geodesic-circle arc, with role and `speed_limit_ias`); crossings with the leg's resolved end `position`
   - segment roles: `leg`, `rf`, `arc` (AF), `turn` (constructed turn), `intercept`, `pt` (procedure turn), `fly-by`, `fly-over`, `hold-entry`, `hold`
