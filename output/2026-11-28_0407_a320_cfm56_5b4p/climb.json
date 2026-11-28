@@ -1,0 +1,34 @@
+{
+  "schema": "strangetide.scenario/1",
+  "name": "A320-214 verification - climb",
+  "epoch": "2026-11-27T06:00:00Z",
+  "aircraft": "../../data/aircraft/a320_cfm56_5b4p.json",
+  "qnh": "1010 hPa",
+  "route": {
+    "legs": [
+      {
+        "fix": "SYNG",
+        "position": "11.4, 104.6"
+      },
+      {
+        "fix": "CLB1",
+        "position": "11.6, 105.4",
+        "altitude": "at or below FL150"
+      },
+      {
+        "fix": "SYNB",
+        "position": "11.4, 107.4"
+      },
+      {
+        "fix": "SYNA",
+        "position": "13.4, 109.4"
+      }
+    ]
+  },
+  "initial": {
+    "altitude": "5000 ft",
+    "speed": "240 kt",
+    "vertical_speed": "+2000 fpm"
+  },
+  "end": "SYNA"
+}

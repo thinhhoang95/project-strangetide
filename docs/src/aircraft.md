@@ -1,5 +1,7 @@
 # aircraft
 
+- [A321-231 with IAE V2533-A5 engines](a321_v2533_a5.md) is available as a file-backed model.
+
 - `AircraftModel` holds:
   - geometry and masses (OEW, MZFW, MLW, MTOW, fuel)
   - per-detent shifted polar, C_Lmax, minimum-speed ratio, structural limit, travel times and IAS calibration
@@ -17,4 +19,6 @@
   - OpenAP geometry, masses and clean polar.
   - ICAO LTO fuel-flow fit with a Mach factor.
   - Nine flap detents with their placards.
+- `B738-FIDEL@1.0.0` is a file-backed 737-800W/CFM56-7B26 model. The [model notes](b737_800_fidel.md) cover scenario setup, sources and validation.
+- `A320-214-CFM56-5B4P@1.0.0` is a file-backed A320ceo model. The [model notes](a320_cfm56_5b4p.md) cover scenario setup, sources and validation.
 - `approach_sequences`: the admissible flap/gear/speedbrake orders by step name (`"1"`, `"GEAR"`, `"SB+"`, ...). Validated: names exist and flaps extend monotonically. VFE must not increase with extension (equal values allowed).

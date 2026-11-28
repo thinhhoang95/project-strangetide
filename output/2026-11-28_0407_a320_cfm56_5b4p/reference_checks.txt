@@ -1,0 +1,7 @@
+FULL reference speed at 66 t: 136.00 kt
+Max climb at FL350/M.80: 25.046 kN per engine
+Static ICAO checks (kg/s per engine): [0.104 0.312 0.935 1.132]
+Cruise (FL, Airbus kg/NM, model kg/NM, total kg/h):
+  310  4.820  4.824  2151
+  350  4.560  4.492  1968
+  390  4.320  4.323  1884

@@ -1,0 +1,57 @@
+{
+  "schema": "strangetide.scenario/1",
+  "name": "A321-231 verification - descent",
+  "epoch": "2026-11-27T06:00:00Z",
+  "aircraft": "../../data/aircraft/a321_v2533_a5.json",
+  "qnh": "1010 hPa",
+  "transition_altitude": "11000 ft",
+  "weather": {
+    "msl_pressure": "1010 hPa",
+    "isa_deviation": "5 K",
+    "wind": [
+      {
+        "altitude": "0 ft",
+        "from": "270",
+        "speed": "16 kt"
+      },
+      {
+        "altitude": "10000 m",
+        "from": "270",
+        "speed": "40 kt"
+      }
+    ]
+  },
+  "route": {
+    "legs": [
+      {
+        "fix": "SYNA",
+        "position": "N13 24.0 E109 24.0"
+      },
+      {
+        "fix": "SYNB",
+        "position": "11.4N 107.4E",
+        "speed": "at or below 280 kt"
+      },
+      {
+        "fix": "SYNG",
+        "position": "11.4, 104.6",
+        "corridor": "1 NM"
+      }
+    ]
+  },
+  "initial": {
+    "position": "12.6, 108.6",
+    "altitude": "FL240",
+    "speed": "290 kt",
+    "vertical_speed": "-1500 fpm",
+    "zero_fuel_mass": "66000 kg",
+    "fuel": "4500 kg"
+  },
+  "end": {
+    "fix": "SYNG",
+    "altitude": "between 2700 ft and 3300 ft",
+    "speed": "130-155 kt",
+    "flap": "FULL",
+    "gear_down": true
+  }
+}

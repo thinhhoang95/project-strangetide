@@ -1,0 +1,16 @@
+Internal ctest changing into directory: D:/project-strangetide/build/windows-release
+Test project D:/project-strangetide/build/windows-release
+    Start 22: Aircraft package JSON round trip
+1/5 Test #22: Aircraft package JSON round trip ...............................   Passed    0.02 sec
+    Start 23: Malformed units produce explicit diagnostics
+2/5 Test #23: Malformed units produce explicit diagnostics ...................   Passed    0.02 sec
+    Start 24: Physical validation catches inconsistent packages
+3/5 Test #24: Physical validation catches inconsistent packages ..............   Passed    0.02 sec
+    Start 25: Engine tables: per-engine lookup at actual thrust per engine
+4/5 Test #25: Engine tables: per-engine lookup at actual thrust per engine ...   Passed    0.01 sec
+    Start 63: Partial descent is optimized and replay-verified
+5/5 Test #63: Partial descent is optimized and replay-verified ...............   Passed    1.14 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Total Test time (real) =   1.30 sec

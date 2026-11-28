@@ -1,0 +1,8 @@
+ICAO static checks (kg/s per engine): [0.1363 0.3901 1.1447 1.426 ]
+CONF FULL reference proxy at 75.5 t: 140.00 kt
+Estimated max-climb thrust at FL350/M.78: 24.82 kN/engine
+Held-out checks against the flight-data regression (FL, mass t, Mach, reference kg/h, model kg/h):
+  350 62 0.70 2520 2489
+  350 70 0.74 2867 2848
+  350 77 0.76 3105 3098
+Mean absolute difference: 0.71%

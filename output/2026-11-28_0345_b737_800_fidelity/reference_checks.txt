@@ -1,0 +1,54 @@
+Flight idle Mach coefficient: -0.06499
+Fuel-flow coefficients: 0.73640, 0.04833, 1.94517, -0.52613
+
+Holdout cruise (kg/h/engine):
+FL, mass (t), Mach, Boeing, prior, fidelity
+350, 50, 0.71, 914, 887.0, 883.3
+350, 60, 0.763, 1088, 1097.6, 1061.1
+350, 65, 0.777, 1166, 1188.0, 1137.2
+350, 70, 0.787, 1244, 1275.7, 1219.4
+350, 75, 0.792, 1321, 1373.5, 1302.2
+Mean absolute percentage error: 2.45%, 2.34%
+
+Holdout AFM drag polar at M.79:
+CL, chart CD, prior, fidelity
+0.30, 0.02326, 0.02278, 0.02301
+0.40, 0.02598, 0.02572, 0.02562
+0.50, 0.02976, 0.02952, 0.02970
+0.55, 0.03224, 0.03174, 0.03264
+0.60, 0.03602, 0.03417, 0.03644
+0.65, 0.04004, 0.03683, 0.04135
+RMS coefficient error: 0.00155, 0.00061
+
+Holdout VREF at 55 t (kt):
+Flap, Boeing, prior, fidelity
+15, 143, 141.0, 143.0
+30, 136, 129.7, 135.8
+40, 128, 127.1, 129.0
+
+Clean descent (NM):
+Altitude interval (ft), Boeing, prior, fidelity
+15000–25000, 31, 35.9, 33.2
+25000–35000, 30, 34.2, 32.0
+19000–29000, 31, 36.1, 33.5
+31000–39000, 22, 24.3, 23.0
+
+Boeing 65 t buffet check at 37,800 ft and M.79 (g):
+Boeing, prior, fidelity
+1.40, 1.20, 1.40
+
+ICAO static LTO fuel flow (kg/s/engine):
+Thrust fraction, ICAO, prior, fidelity
+0.07, 0.113, 0.113, 0.113
+0.30, 0.338, 0.339, 0.338
+0.85, 0.999, 1.007, 0.999
+1.00, 1.221, 1.222, 1.221
+
+Max climb thrust (kN/engine):
+FL, Mach, prior, fidelity
+0, 0, 105.0, 105.3
+50, 0.38, 81.0, 68.0
+150, 0.54, 56.1, 43.3
+250, 0.66, 38.3, 34.1
+350, 0.8, 25.3, 26.5
+410, 0.78, 19.9, 21.5

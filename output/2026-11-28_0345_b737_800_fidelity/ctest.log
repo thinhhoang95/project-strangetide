@@ -1,0 +1,204 @@
+Internal ctest changing into directory: D:/project-strangetide/build/windows-release
+Test project D:/project-strangetide/build/windows-release
+      Start  1: FL350 ISA M0.78 air data fixture
+      Start  2: Inverse air data computed independently
+      Start  3: Standard atmosphere on both sides of the tropopause
+      Start  4: Altimeter setting and QNH altitude
+ 1/99 Test  #1: FL350 ISA M0.78 air data fixture .........................................................................   Passed    0.03 sec
+ 2/99 Test  #2: Inverse air data computed independently ..................................................................   Passed    0.02 sec
+      Start  5: Hydrostatic column with ISA deviation matches numerical integration
+      Start  6: IAS/CAS calibration is configuration specific
+ 3/99 Test  #3: Standard atmosphere on both sides of the tropopause ......................................................   Passed    0.04 sec
+      Start  7: QNH altitude at a far-from-standard setting matches the closed form
+ 4/99 Test  #4: Altimeter setting and QNH altitude .......................................................................   Passed    0.05 sec
+      Start  8: IAS from CAS inverts a steep calibration to well inside the placard margin
+ 5/99 Test  #5: Hydrostatic column with ISA deviation matches numerical integration ......................................   Passed    0.04 sec
+ 6/99 Test  #6: IAS/CAS calibration is configuration specific ............................................................   Passed    0.05 sec
+      Start  9: Constant-wind level turn fixture
+      Start 10: Transient pull-up shares one load factor
+ 7/99 Test  #7: QNH altitude at a far-from-standard setting matches the closed form ......................................   Passed    0.06 sec
+      Start 11: Descent deceleration force fixture
+ 8/99 Test  #8: IAS from CAS inverts a steep calibration to well inside the placard margin ...............................   Passed    0.07 sec
+      Start 12: Still-air energy identity
+ 9/99 Test  #9: Constant-wind level turn fixture .........................................................................   Passed    0.05 sec
+10/99 Test #10: Transient pull-up shares one load factor .................................................................   Passed    0.06 sec
+      Start 13: Analytic shear: all three projections of the material derivative
+      Start 14: Earth-frame transport terms make wings-level flight follow the geodesic
+11/99 Test #11: Descent deceleration force fixture .......................................................................   Passed    0.06 sec
+      Start 15: Buffet-infeasible wings-level state is reported
+12/99 Test #12: Still-air energy identity ................................................................................   Passed    0.07 sec
+13/99 Test #13: Analytic shear: all three projections of the material derivative .........................................   Passed    0.05 sec
+      Start 16: Linear wind field derivatives match finite differences away from the reference and across the dateline
+      Start 17: Actuator transit is physical, independent of the outer step
+14/99 Test #14: Earth-frame transport terms make wings-level flight follow the geodesic ..................................   Passed    0.06 sec
+      Start 18: Speed gate and spoiler/flap conflict resolve inside one outer step
+15/99 Test #15: Buffet-infeasible wings-level state is reported ..........................................................   Passed    0.07 sec
+16/99 Test #16: Linear wind field derivatives match finite differences away from the reference and across the dateline ...   Passed    0.04 sec
+      Start 19: IAS placard with nonzero calibration moves the extension event
+      Start 20: Speedbrake commanded and flap selected at the same instant: no wait, no deployment
+17/99 Test #17: Actuator transit is physical, independent of the outer step ..............................................   Passed    0.06 sec
+      Start 21: Synthetic aircraft passes physical validation
+18/99 Test #18: Speed gate and spoiler/flap conflict resolve inside one outer step .......................................   Passed    0.06 sec
+      Start 22: Aircraft package JSON round trip
+19/99 Test #20: Speedbrake commanded and flap selected at the same instant: no wait, no deployment .......................   Passed    0.04 sec
+20/99 Test #19: IAS placard with nonzero calibration moves the extension event ...........................................   Passed    0.06 sec
+      Start 23: Malformed units produce explicit diagnostics
+      Start 24: Physical validation catches inconsistent packages
+21/99 Test #21: Synthetic aircraft passes physical validation ............................................................   Passed    0.05 sec
+      Start 25: Engine tables: per-engine lookup at actual thrust per engine
+22/99 Test #22: Aircraft package JSON round trip .........................................................................   Passed    0.05 sec
+      Start 26: TF legs are WGS-84 geodesics
+23/99 Test #23: Malformed units produce explicit diagnostics .............................................................   Passed    0.04 sec
+24/99 Test #24: Physical validation catches inconsistent packages ........................................................   Passed    0.05 sec
+      Start 27: Fly-by transition geometry and bisector crossing
+      Start 28: Fly-over transition passes the fix and rejoins the course
+25/99 Test #25: Engine tables: per-engine lookup at actual thrust per engine .............................................   Passed    0.05 sec
+      Start 29: RF leg uses its published centre, radius and direction
+26/99 Test #26: TF legs are WGS-84 geodesics .............................................................................   Passed    0.06 sec
+27/99 Test #27: Fly-by transition geometry and bisector crossing .........................................................   Passed    0.04 sec
+      Start 30: Unsupported legs and discontinuities are diagnosed with their source id
+      Start 31: Dateline crossing is continuous
+28/99 Test #28: Fly-over transition passes the fix and rejoins the course ................................................   Passed    0.06 sec
+      Start 32: RF published radius must agree with the fixes and centre
+29/99 Test #29: RF leg uses its published centre, radius and direction ...................................................   Passed    0.05 sec
+30/99 Test #30: Unsupported legs and discontinuities are diagnosed with their source id ..................................   Passed    0.04 sec
+      Start 33: Coincident procedure joins keep and intersect both restrictions
+      Start 34: Altitude restriction codes keep their published basis
+31/99 Test #31: Dateline crossing is continuous ..........................................................................   Passed    0.08 sec
+      Start 35: A window straddling the transition altitude keeps one datum per bound
+32/99 Test #32: RF published radius must agree with the fixes and centre .................................................   Passed    0.08 sec
+33/99 Test #33: Coincident procedure joins keep and intersect both restrictions ..........................................   Passed    0.04 sec
+      Start 36: Procedure file parsing
+      Start 37: Route builder: airways both directions, STAR, approach, gate
+34/99 Test #34: Altitude restriction codes keep their published basis ....................................................   Passed    0.06 sec
+      Start 38: Real AIRAC cycle: N500 into VVTS via BAOM1S
+35/99 Test #35: A window straddling the transition altitude keeps one datum per bound ....................................   Passed    0.06 sec
+36/99 Test #36: Procedure file parsing ...................................................................................   Passed    0.04 sec
+      Start 39: First-build baseline reaches the gate with every margin satisfied
+      Start 40: Fuel flow integrates to the reported burn over a whole flight
+37/99 Test #37: Route builder: airways both directions, STAR, approach, gate .............................................   Passed    0.06 sec
+      Start 41: Event-aligned RK4 converges and agrees with adaptive Dormand-Prince
+38/99 Test #39: First-build baseline reaches the gate with every margin satisfied ........................................   Passed    0.03 sec
+      Start 42: Impossible initial states get explicit diagnostics
+39/99 Test #40: Fuel flow integrates to the reported burn over a whole flight ............................................   Passed    0.05 sec
+      Start 43: A violation between nodes is found by replay extremum search
+40/99 Test #42: Impossible initial states get explicit diagnostics .......................................................   Passed    0.03 sec
+      Start 44: Clock fixture: a 120 km leg at TAS 200 m/s is crossed at the simulated time
+41/99 Test #43: A violation between nodes is found by replay extremum search .............................................   Passed    0.03 sec
+      Start 45: Provably unreachable RTA uses a certified ground-speed bound
+42/99 Test #44: Clock fixture: a 120 km leg at TAS 200 m/s is crossed at the simulated time ..............................   Passed    0.03 sec
+      Start 46: Distance lower bound on a curved route accounts for the corridor
+43/99 Test #46: Distance lower bound on a curved route accounts for the corridor .........................................   Passed    0.02 sec
+      Start 47: UTC formatting round trip
+44/99 Test #47: UTC formatting round trip ................................................................................   Passed    0.01 sec
+      Start 48: Zero usable fuel terminates at the start without negative fuel
+45/99 Test #45: Provably unreachable RTA uses a certified ground-speed bound .............................................   Passed    0.09 sec
+      Start 49: Crossings record where they happened and enforce the passage tolerance
+46/99 Test #48: Zero usable fuel terminates at the start without negative fuel ...........................................   Passed    0.03 sec
+      Start 50: Integration failure is reported, never committed
+47/99 Test #41: Event-aligned RK4 converges and agrees with adaptive Dormand-Prince ......................................   Passed    0.22 sec
+      Start 51: First build target: verified candidate no worse than the feasible baseline
+48/99 Test #49: Crossings record where they happened and enforce the passage tolerance ...................................   Passed    0.04 sec
+      Start 52: First build target: headwind change makes the old schedule miss, re-plan recovers
+49/99 Test #50: Integration failure is reported, never committed .........................................................   Passed    0.05 sec
+      Start 53: Only admissible configuration sequences can be returned
+50/99 Test #38: Real AIRAC cycle: N500 into VVTS via BAOM1S ..............................................................   Passed    0.48 sec
+      Start 54: SGN-HAN B737-800: verified optimized trajectory is operationally plausible
+51/99 Test #53: Only admissible configuration sequences can be returned ..................................................   Passed    0.89 sec
+      Start 55: Friendly altitudes keep or infer their datum
+52/99 Test #55: Friendly altitudes keep or infer their datum .............................................................   Passed    0.01 sec
+      Start 56: Friendly speeds carry their basis
+53/99 Test #56: Friendly speeds carry their basis ........................................................................   Passed    0.01 sec
+      Start 57: Friendly vertical speeds, durations, times, distances and turns
+54/99 Test #57: Friendly vertical speeds, durations, times, distances and turns ..........................................   Passed    0.01 sec
+      Start 58: Friendly positions in decimal, degree-minute and ICAO forms
+55/99 Test #58: Friendly positions in decimal, degree-minute and ICAO forms ..............................................   Passed    0.01 sec
+      Start 59: Friendly altitude restrictions, one window per datum
+56/99 Test #59: Friendly altitude restrictions, one window per datum .....................................................   Passed    0.01 sec
+      Start 60: Friendly speed restrictions
+57/99 Test #60: Friendly speed restrictions ..............................................................................   Passed    0.01 sec
+      Start 61: JSON quantities accept a compact '<number> <unit>' string
+58/99 Test #61: JSON quantities accept a compact '<number> <unit>' string ................................................   Passed    0.01 sec
+      Start 62: Minimal initial state mid-route, already descending: auto TOD, planned mass and fuel
+59/99 Test #62: Minimal initial state mid-route, already descending: auto TOD, planned mass and fuel .....................   Passed    0.07 sec
+      Start 63: Partial descent is optimized and replay-verified
+60/99 Test #63: Partial descent is optimized and replay-verified .........................................................   Passed    1.16 sec
+      Start 64: Cruise start: the top of descent is computed and flown
+61/99 Test #64: Cruise start: the top of descent is computed and flown ...................................................   Passed    0.07 sec
+      Start 65: Short route with no cruise: the start is past the top of descent
+62/99 Test #65: Short route with no cruise: the start is past the top of descent .........................................   Passed    0.07 sec
+      Start 66: Climb to an end fix: climb constraint, automatic cruise level, no descent
+63/99 Test #66: Climb to an end fix: climb constraint, automatic cruise level, no descent ................................   Passed    0.05 sec
+      Start 67: End at an arbitrary position along the route
+64/99 Test #67: End at an arbitrary position along the route .............................................................   Passed    0.04 sec
+      Start 68: Between two arbitrary points, from climb into cruise
+65/99 Test #68: Between two arbitrary points, from climb into cruise .....................................................   Passed    0.04 sec
+      Start 69: Initial flap detent and datum are inferred from the initial state
+66/99 Test #69: Initial flap detent and datum are inferred from the initial state ........................................   Passed    0.06 sec
+      Start 70: Friendly scenario errors name the field
+67/99 Test #70: Friendly scenario errors name the field ..................................................................   Passed    0.02 sec
+      Start 71: Hold entries from every arrival direction are continuous
+68/99 Test #71: Hold entries from every arrival direction are continuous .................................................   Passed    0.01 sec
+      Start 72: HM hold: laps flown level at the entry altitude within the holding speed
+69/99 Test #72: HM hold: laps flown level at the entry altitude within the holding speed .................................   Passed    0.12 sec
+      Start 73: HA hold: descends in the pattern until its altitude, then leaves
+70/99 Test #73: HA hold: descends in the pattern until its altitude, then leaves .........................................   Passed    0.10 sec
+      Start 74: Timed hold: leaves at the first passage after the expected further clearance
+71/99 Test #74: Timed hold: leaves at the first passage after the expected further clearance .............................   Passed    0.09 sec
+      Start 75: Holds at a fix by identifier on any route
+72/99 Test #75: Holds at a fix by identifier on any route ................................................................   Passed    0.11 sec
+      Start 76: RTA in the four FMS forms with a tolerance
+73/99 Test #76: RTA in the four FMS forms with a tolerance ...............................................................   Passed    0.01 sec
+      Start 77: An AT RTA is met within its tolerance at the simulated crossing
+74/99 Test #77: An AT RTA is met within its tolerance at the simulated crossing ..........................................   Passed    0.03 sec
+      Start 78: An AT altitude is one box value met within +/- 100 ft
+75/99 Test #78: An AT altitude is one box value met within +/- 100 ft ....................................................   Passed    0.03 sec
+      Start 79: Speed restrictions: CAS below the crossover altitude, Mach above
+76/99 Test #79: Speed restrictions: CAS below the crossover altitude, Mach above .........................................   Passed    0.02 sec
+      Start 80: The 250 kt limit is raised to the minimum clean speed when that is higher
+77/99 Test #80: The 250 kt limit is raised to the minimum clean speed when that is higher ................................   Passed    0.03 sec
+      Start 81: A maximum speed persists until a fix clears it
+78/99 Test #81: A maximum speed persists until a fix clears it ...........................................................   Passed    0.03 sec
+      Start 82: Hard vs soft: an unreachable RTA is UNABLE with its exact shortfall
+79/99 Test #82: Hard vs soft: an unreachable RTA is UNABLE with its exact shortfall ......................................   Passed    0.06 sec
+      Start 83: Hard vs soft: a reachable plan carries exactly zero slack
+80/99 Test #83: Hard vs soft: a reachable plan carries exactly zero slack ................................................   Passed    0.03 sec
+      Start 84: Hard vs soft: an altitude that cannot be made is reported in feet
+81/99 Test #84: Hard vs soft: an altitude that cannot be made is reported in feet ........................................   Passed    0.04 sec
+      Start 85: Scenario JSON: constraint forms, tolerances, soft policy and speed rules
+82/99 Test #85: Scenario JSON: constraint forms, tolerances, soft policy and speed rules .................................   Passed    0.04 sec
+      Start 86: Prefix cache reproduces uncached rollouts exactly
+83/99 Test #86: Prefix cache reproduces uncached rollouts exactly ........................................................   Passed    0.55 sec
+      Start 87: Prefix cache keeps climb constraints that depend on the TOD apart
+84/99 Test #51: First build target: verified candidate no worse than the feasible baseline ...............................   Passed    4.55 sec
+      Start 88: A partial start keeps the speed limit persisting from a fix behind it
+85/99 Test #88: A partial start keeps the speed limit persisting from a fix behind it ....................................   Passed    0.02 sec
+      Start 89: Persisting CAS/Mach caps keep both branches and a stable unit
+86/99 Test #89: Persisting CAS/Mach caps keep both branches and a stable unit ............................................   Passed    0.03 sec
+      Start 90: The RTA proof does not count hold laps an early exit skips
+87/99 Test #87: Prefix cache keeps climb constraints that depend on the TOD apart ........................................   Passed    0.26 sec
+      Start 91: Window joins use effective intervals and keep AT checks separate
+88/99 Test #90: The RTA proof does not count hold laps an early exit skips ...............................................   Passed    0.03 sec
+      Start 92: Ending at a fix's coordinates keeps that fix and its restrictions
+89/99 Test #91: Window joins use effective intervals and keep AT checks separate .........................................   Passed    0.03 sec
+      Start 93: A climb constraint binds at the start and when resuming
+90/99 Test #92: Ending at a fix's coordinates keeps that fix and its restrictions ........................................   Passed    0.02 sec
+      Start 94: An end fix's own altitude restriction plans a descent
+91/99 Test #93: A climb constraint binds at the start and when resuming ..................................................   Passed    0.03 sec
+      Start 95: A minimum speed at a fix is targeted inside the 250 kt limit
+92/99 Test #94: An end fix's own altitude restriction plans a descent ....................................................   Passed    0.03 sec
+      Start 96: A start with flaps out never retracts them, and respects VFE
+93/99 Test #95: A minimum speed at a fix is targeted inside the 250 kt limit .............................................   Passed    0.02 sec
+      Start 97: Starting inside a hold flies it level
+94/99 Test #54: SGN-HAN B737-800: verified optimized trajectory is operationally plausible ...............................   Passed    4.57 sec
+      Start 98: Friendly ranges carry the unit to a bare first bound; malformed input is a diagnostic
+95/99 Test #96: A start with flaps out never retracts them, and respects VFE .............................................   Passed    0.04 sec
+      Start 99: Auto-flap falls back to the cleanest legal detent, never to FULL by default
+96/99 Test #98: Friendly ranges carry the unit to a bare first bound; malformed input is a diagnostic ....................   Passed    0.02 sec
+97/99 Test #99: Auto-flap falls back to the cleanest legal detent, never to FULL by default ..............................   Passed    0.02 sec
+98/99 Test #97: Starting inside a hold flies it level ....................................................................   Passed    0.10 sec
+99/99 Test #52: First build target: headwind change makes the old schedule miss, re-plan recovers ........................   Passed   13.60 sec
+
+100% tests passed, 0 tests failed out of 99
+
+Total Test time (real) =  14.61 sec

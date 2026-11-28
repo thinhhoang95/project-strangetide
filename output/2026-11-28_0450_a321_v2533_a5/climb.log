@@ -1,0 +1,78 @@
+info [compile.predicted_speed] fix transitions sized from the predicted ground speed at each fix (at compile)
+info [profile.vnav] cruise level FL350; no descent before the end (at profile)
+scenario: A321-231 verification - climb
+legs:
+  IF SYNG (LEG 0 SYNG)
+  TF CLB1 (LEG 1 CLB1) alt AT OR BELOW FL150
+  TF SYNB (LEG 2 SYNB)
+  TF SYNA (LEG 3 SYNA)
+baseline: FL350 M0.780, descent 280 kt, TOD none, decel none, config F1>F2>GEAR>F3>FULL
+status reached_gate, all constraints satisfied
+  ETA 2026-11-27T06:47:32.130Z (+2852.1 s), fuel 2940.3 kg, objective 2940.3
+  RK4 (event-aligned): 715 steps, 2920 RHS evaluations, 5 event localizations, 15.2 ms wall
+  model A321-231-V2533-A5@1.0.0, weather scenario-column-weather/1
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+SYNG             0.0  2026-11-27T06:00:00.000Z      5000    240.0   0.397    257.4     75000  0.00
+CLB1           519.6  2026-11-27T06:08:39.623Z     FL150    289.9   0.574    359.5     74360  0.00
+SYNB          1511.2  2026-11-27T06:25:11.176Z     FL350    264.4   0.780    449.8     73228  0.00
+SYNA          2852.1  2026-11-27T06:47:32.130Z     FL350    264.4   0.780    449.8     72060  0.00
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             58.04  kt           527.6  LEG 2 SYNB
+envelope.mmo                            0.0395  Mach        1191.6  LEG 2 SYNB
+envelope.min_speed                       19.90  kt             0.0  LEG 1 CLB1
+envelope.lift                            1.040  g              0.0  LEG 1 CLB1
+envelope.buffet                          0.322  g           1523.2  LEG 3 SYNA
+envelope.bank                            11.89  deg         1495.3  LEG 3 SYNA
+envelope.bank_available                  12.45  deg         1495.3  LEG 3 SYNA
+envelope.load                            1.300  g            519.6  LEG 2 SYNB
+envelope.ceiling                        4100.0  ft          1795.2  LEG 3 SYNA
+envelope.speed_limit                      7.25  kt            80.0  LEG 1 CLB1
+route.corridor                           0.983  NM          1547.2  LEG 3 SYNA
+passage.LEG 0 SYNG                       1.000  NM             0.0  LEG 0 SYNG
+passage.LEG 1 CLB1                       0.994  NM           519.6  LEG 1 CLB1
+alt.LEG 1 CLB1                             0.0  ft           519.6  LEG 1 CLB1
+envelope.buffet_reserve                  0.092  g           1507.3  LEG 3 SYNA
+passage.LEG 2 SYNB                       1.000  NM          1511.2  LEG 2 SYNB
+passage.LEG 3 SYNA                       1.000  NM          2852.1  LEG 3 SYNA
+fuel.reserve                            3709.7  kg          2852.1  LEG 3 SYNA
+outcome: verified_feasible - verified candidate: fuel 2886.97 kg, replayed objective 2886.83 (verified baseline 2940.21)
+rollouts 7, replays 2, wall 0.28 s; prefix cache: 0 resumed, 0 repeated, 6 from the start, 0 % of simulated time skipped
+baseline: feasible (replay-verified), objective 2940.3
+accepted: FL350 M0.740, descent 280 kt, TOD none, decel none, config F1>F2>GEAR>F3>FULL
+replay: accepted (accepted), max crossing-time error 0.122 s, fuel error 0.15 kg, replay wall 103.8 ms
+candidates:
+  M0.74 seq 0                feasible   J=2887.0
+  M0.77 seq 0                feasible   J=2925.6
+  M0.8 seq 0                 feasible   J=2968.4
+  refine M0.755              feasible   J=2905.0
+  M0.74 seq 1                feasible   J=2887.0
+  M0.74 seq 2                feasible   J=2887.0
+  verified by replay         feasible   J=2887.0
+status reached_gate, all constraints satisfied
+  ETA 2026-11-27T06:49:10.819Z (+2950.8 s), fuel 2887.0 kg, objective 2887.0
+  RK4 (event-aligned): 740 steps, 3020 RHS evaluations, 5 event localizations, 15.6 ms wall
+  model A321-231-V2533-A5@1.0.0, weather scenario-column-weather/1
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+SYNG             0.0  2026-11-27T06:00:00.000Z      5000    240.0   0.397    257.4     75000  0.00
+CLB1           519.6  2026-11-27T06:08:39.623Z     FL150    289.9   0.574    359.5     74360  0.00
+SYNB          1537.4  2026-11-27T06:25:37.382Z     FL350    249.6   0.740    426.7     73250  0.00
+SYNA          2950.8  2026-11-27T06:49:10.819Z     FL350    249.6   0.740    426.7     72113  0.00
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             58.04  kt           527.6  LEG 2 SYNB
+envelope.mmo                            0.0793  Mach        1007.6  LEG 2 SYNB
+envelope.min_speed                       19.90  kt             0.0  LEG 1 CLB1
+envelope.lift                            1.040  g              0.0  LEG 1 CLB1
+envelope.buffet                          0.301  g           1521.5  LEG 3 SYNA
+envelope.bank                            12.74  deg          519.6  LEG 2 SYNB
+envelope.bank_available                  13.29  deg          519.6  LEG 2 SYNB
+envelope.load                            1.300  g            519.6  LEG 2 SYNB
+envelope.ceiling                        4100.0  ft          1705.4  LEG 3 SYNA
+envelope.speed_limit                      7.25  kt            80.0  LEG 1 CLB1
+route.corridor                           0.991  NM           535.6  LEG 2 SYNB
+passage.LEG 0 SYNG                       1.000  NM             0.0  LEG 0 SYNG
+passage.LEG 1 CLB1                       0.994  NM           519.6  LEG 1 CLB1
+alt.LEG 1 CLB1                             0.0  ft           519.6  LEG 1 CLB1
+envelope.buffet_reserve                  0.057  g           1425.5  LEG 2 SYNB
+passage.LEG 2 SYNB                       0.999  NM          1537.4  LEG 2 SYNB
+passage.LEG 3 SYNA                       1.000  NM          2950.8  LEG 3 SYNA
+fuel.reserve                            3763.0  kg          2950.8  LEG 3 SYNA

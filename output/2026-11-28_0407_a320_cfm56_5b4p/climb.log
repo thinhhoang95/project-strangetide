@@ -1,0 +1,80 @@
+info [initial.default_mass] zero-fuel mass not given: OEW + 60 % of the maximum payload = 54540 kg (at initial.zero_fuel_mass)
+info [compile.predicted_speed] fix transitions sized from the predicted ground speed at each fix (at compile)
+info [profile.vnav] cruise level FL350; no descent before the end (at profile)
+info [initial.planned_fuel] fuel not given: planned 3634 kg (burn to the end + 5 %, final reserve, gate-to-landing burn) (at initial.fuel)
+scenario: A320-214 verification - climb
+legs:
+  IF SYNG (LEG 0 SYNG)
+  TF CLB1 (LEG 1 CLB1) alt AT OR BELOW FL150
+  TF SYNB (LEG 2 SYNB)
+  TF SYNA (LEG 3 SYNA)
+baseline: FL350 M0.780, descent 280 kt, TOD none, decel none, config F1>F2>GEAR>F3>FULL
+status reached_gate, all constraints satisfied
+  ETA 2026-11-27T06:47:15.861Z (+2835.9 s), fuel 2175.4 kg, objective 2175.4
+  RK4 (event-aligned): 712 steps, 2904 RHS evaluations, 5 event localizations, 6.7 ms wall
+  model A320-214-CFM56-5B4P@1.0.0, weather scenario-column-weather/1
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+SYNG             0.0  2026-11-27T06:00:00.000Z      5000    240.0   0.397    257.4     58174  0.00
+CLB1           515.9  2026-11-27T06:08:35.856Z     FL150    289.9   0.574    359.5     57688  0.00
+SYNB          1494.9  2026-11-27T06:24:54.902Z     FL350    264.4   0.780    449.7     56776  0.00
+SYNA          2835.9  2026-11-27T06:47:15.861Z     FL350    264.4   0.780    449.7     55999  0.00
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             54.47  kt           527.9  LEG 2 SYNB
+envelope.mmo                            0.0389  Mach         943.9  LEG 2 SYNB
+envelope.min_speed                       46.12  kt             0.0  LEG 1 CLB1
+envelope.lift                            1.588  g              0.0  LEG 1 CLB1
+envelope.buffet                          0.721  g           1483.9  LEG 3 SYNA
+envelope.bank                            11.98  deg         1487.9  LEG 3 SYNA
+envelope.bank_available                  12.54  deg         1487.9  LEG 3 SYNA
+envelope.load                            1.300  g              0.0  LEG 1 CLB1
+envelope.ceiling                        4800.0  ft          1359.9  LEG 2 SYNB
+envelope.speed_limit                      7.68  kt            16.0  LEG 1 CLB1
+route.corridor                           0.983  NM          1530.9  LEG 3 SYNA
+passage.LEG 0 SYNG                       1.000  NM             0.0  LEG 0 SYNG
+passage.LEG 1 CLB1                       1.000  NM           515.9  LEG 1 CLB1
+alt.LEG 1 CLB1                            -0.0  ft           515.9  LEG 1 CLB1
+envelope.buffet_reserve                  0.484  g           1071.9  LEG 2 SYNB
+passage.LEG 2 SYNB                       0.998  NM          1494.9  LEG 2 SYNB
+passage.LEG 3 SYNA                       1.000  NM          2835.9  LEG 3 SYNA
+fuel.reserve                             108.8  kg          2835.9  LEG 3 SYNA
+outcome: verified_feasible - verified candidate: fuel 2123.65 kg, replayed objective 2123.56 (verified baseline 2175.35)
+rollouts 7, replays 2, wall 0.16 s; prefix cache: 0 resumed, 0 repeated, 6 from the start, 0 % of simulated time skipped
+baseline: feasible (replay-verified), objective 2175.4
+accepted: FL350 M0.740, descent 280 kt, TOD none, decel none, config F1>F2>GEAR>F3>FULL
+replay: accepted (accepted), max crossing-time error 0.020 s, fuel error 0.09 kg, replay wall 52.3 ms
+candidates:
+  M0.74 seq 0                feasible   J=2123.7
+  M0.77 seq 0                feasible   J=2161.2
+  M0.8 seq 0                 feasible   J=2206.7
+  refine M0.755              feasible   J=2141.6
+  M0.74 seq 1                feasible   J=2123.7
+  M0.74 seq 2                feasible   J=2123.7
+  verified by replay         feasible   J=2123.7
+status reached_gate, all constraints satisfied
+  ETA 2026-11-27T06:49:03.404Z (+2943.4 s), fuel 2123.7 kg, objective 2123.7
+  RK4 (event-aligned): 738 steps, 3012 RHS evaluations, 5 event localizations, 6.5 ms wall
+  model A320-214-CFM56-5B4P@1.0.0, weather scenario-column-weather/1
+fix            t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+SYNG             0.0  2026-11-27T06:00:00.000Z      5000    240.0   0.397    257.4     58174  0.00
+CLB1           515.9  2026-11-27T06:08:35.856Z     FL150    289.9   0.574    359.5     57688  0.00
+SYNB          1530.0  2026-11-27T06:25:29.965Z     FL350    249.6   0.740    426.7     56803  0.00
+SYNA          2943.4  2026-11-27T06:49:03.404Z     FL350    249.6   0.740    426.7     56051  0.00
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             54.47  kt           527.9  LEG 2 SYNB
+envelope.mmo                            0.0787  Mach         847.9  LEG 2 SYNB
+envelope.min_speed                       46.12  kt             0.0  LEG 1 CLB1
+envelope.lift                            1.588  g              0.0  LEG 1 CLB1
+envelope.buffet                          0.690  g           1518.8  LEG 3 SYNA
+envelope.bank                            12.43  deg          515.9  LEG 2 SYNB
+envelope.bank_available                  12.99  deg          515.9  LEG 2 SYNB
+envelope.load                            1.300  g              0.0  LEG 1 CLB1
+envelope.ceiling                        4800.0  ft          1330.8  LEG 2 SYNB
+envelope.speed_limit                      7.68  kt            16.0  LEG 1 CLB1
+route.corridor                           0.984  NM          1506.8  LEG 3 SYNA
+passage.LEG 0 SYNG                       1.000  NM             0.0  LEG 0 SYNG
+passage.LEG 1 CLB1                       1.000  NM           515.9  LEG 1 CLB1
+alt.LEG 1 CLB1                            -0.0  ft           515.9  LEG 1 CLB1
+envelope.buffet_reserve                  0.441  g           1046.8  LEG 2 SYNB
+passage.LEG 2 SYNB                       0.996  NM          1530.0  LEG 2 SYNB
+passage.LEG 3 SYNA                       1.000  NM          2943.4  LEG 3 SYNA
+fuel.reserve                             160.5  kg          2943.4  LEG 3 SYNA
