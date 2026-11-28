@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <map>
 #include <set>
 #include <sstream>
@@ -69,11 +70,28 @@ std::shared_ptr<GriddedWeather> GriddedWeather::build(const std::vector<grib2::F
     const grib2::LatLonGrid* grid = nullptr;
     std::set<std::int64_t> references;
     int centre = -1;
-    bool duplicate_reported = false;
+    bool duplicate_reported = false, layer_reported = false, level_reported = false;
     for (const grib2::Field& f : fields) {
         if (f.level_type != 100) continue;
         static const std::set<std::string> wanted{"gh", "z", "t", "u", "v", "w", "wz"};
         if (!wanted.count(f.name)) continue;
+        if (f.level_type2 != 255) {  // a layer (e.g. 1000-500 hPa), not an isobaric level
+            if (!layer_reported) {
+                diags.warning("weather.layer", "field " + f.name + " is a layer between two fixed surfaces (types 100 and " +
+                                                   std::to_string(f.level_type2) + "), not an isobaric level: ignored",
+                              f.source);
+                layer_reported = true;
+            }
+            continue;
+        }
+        if (!(std::isfinite(f.level) && f.level > 0.0)) {
+            if (!level_reported) {
+                diags.warning("weather.level", "field " + f.name + " has a missing or non-positive isobaric level: ignored",
+                              f.source);
+                level_reported = true;
+            }
+            continue;
+        }
         if (!grid) {
             grid = &f.grid;
         } else if (!f.grid.same_as(*grid)) {
@@ -113,8 +131,6 @@ std::shared_ptr<GriddedWeather> GriddedWeather::build(const std::vector<grib2::F
     const std::vector<std::string> base{"t", "u", "v"};
     std::set<double> levels;
     bool first = true;
-    bool all_have_vertical = true;
-    std::string vertical_name;
     for (auto& [t, vars] : by_time) {
         const std::string hname = vars.count("gh") ? "gh" : (vars.count("z") ? "z" : "");
         if (hname.empty()) {
@@ -142,24 +158,47 @@ std::shared_ptr<GriddedWeather> GriddedWeather::build(const std::vector<grib2::F
                                   std::inserter(keep, keep.end()));
             levels = keep;
         }
-        const std::string vn = vars.count("wz") ? "wz" : (vars.count("w") ? "w" : "");
-        if (vn.empty()) all_have_vertical = false;
-        else vertical_name = vn;
     }
     if (levels.size() < 2) {
         diags.error("weather.levels", "fewer than two isobaric levels carry gh/z, t, u and v at every time", where);
         return nullptr;
     }
-    const bool use_vertical = options.vertical_wind && all_have_vertical;
-    if (options.vertical_wind && !all_have_vertical) {
-        diags.warning("weather.no_vertical_velocity",
-                      "vertical wind requested but not every time carries vertical velocity (w or wz); it is zero",
-                      where);
+    // Vertical velocity per time and level: wz (m/s) where present, else omega.
+    // It must cover every level used at every time, else it is left out
+    // entirely (a level without it would make a spurious shear).
+    auto vertical_field = [](const auto& vars, double p) -> std::pair<const grib2::Field*, bool> {
+        for (const bool geometric : {true, false}) {  // .second: geometric (wz), else omega (w)
+            const auto it = vars.find(geometric ? "wz" : "w");
+            if (it == vars.end()) continue;
+            const auto at = it->second.find(p);
+            if (at != it->second.end()) return {at->second, geometric};
+        }
+        return {nullptr, false};
+    };
+    bool use_vertical = options.vertical_wind;
+    if (use_vertical) {
+        int missing = 0;
+        std::string first_missing;
+        for (const auto& [t, vars] : by_time) {
+            for (double p : levels) {
+                if (vertical_field(vars, p).first) continue;
+                if (missing++ == 0) first_missing = std::to_string(p / 100.0) + " hPa at " + utc(static_cast<double>(t));
+            }
+        }
+        if (missing > 0) {
+            use_vertical = false;
+            diags.warning("weather.no_vertical_velocity",
+                          "vertical wind requested but vertical velocity (w or wz) is missing at " +
+                              std::to_string(missing) + " of " + std::to_string(levels.size() * by_time.size()) +
+                              " levels and times (first " + first_missing + "); it is zero everywhere",
+                          where);
+        }
     }
 
     auto w = std::make_shared<GriddedWeather>();
     w->geoid_ = options.geoid_undulation;
     w->levels_ = static_cast<int>(levels.size());
+    w->coverage_.grid = *grid;  // node() indexes with it, from the checks below on
     std::vector<double> pressures(levels.rbegin(), levels.rend());  // descending pressure
     for (double p : pressures) w->ln_p_.push_back(std::log(p));
     const int ni = grid->ni, nj = grid->nj;
@@ -177,8 +216,7 @@ std::shared_ptr<GriddedWeather> GriddedWeather::build(const std::vector<grib2::F
             const grib2::Field* ft = vars["t"].at(p);
             const grib2::Field* fu = vars["u"].at(p);
             const grib2::Field* fv = vars["v"].at(p);
-            const grib2::Field* fw = nullptr;
-            if (use_vertical && vars.count(vertical_name) && vars[vertical_name].count(p)) fw = vars[vertical_name].at(p);
+            const auto [fw, geometric_w] = use_vertical ? vertical_field(vars, p) : std::pair<const grib2::Field*, bool>{};
             for (int j = 0; j < nj; ++j) {
                 for (int i = 0; i < ni; ++i) {
                     float* c = w->data_.data() + ((ti * static_cast<std::size_t>(nj) + static_cast<std::size_t>(j)) *
@@ -193,7 +231,7 @@ std::shared_ptr<GriddedWeather> GriddedWeather::build(const std::vector<grib2::F
                     double wz = 0.0;
                     if (fw) {
                         const double raw = fw->at(i, j);
-                        wz = vertical_name == "wz" ? raw : -raw * kRd * T / (p * kG0);  // omega -> w
+                        wz = geometric_w ? raw : -raw * kRd * T / (p * kG0);  // omega -> w
                     }
                     if (!std::isfinite(z) || !std::isfinite(T) || !std::isfinite(u) || !std::isfinite(v) ||
                         !std::isfinite(wz)) {
@@ -201,6 +239,15 @@ std::shared_ptr<GriddedWeather> GriddedWeather::build(const std::vector<grib2::F
                                     "missing values at " + std::to_string(p / 100.0) + " hPa, " + utc(static_cast<double>(t)) +
                                         " (grid point " + std::to_string(i) + "," + std::to_string(j) +
                                         "): masked data is not supported",
+                                    where);
+                        return nullptr;
+                    }
+                    if (!(T > 0.0)) {
+                        diags.error("weather.bad_data", "temperature " + std::to_string(T) + " K at " +
+                                                            std::to_string(p / 100.0) + " hPa, " +
+                                                            utc(static_cast<double>(t)) + " (grid point " +
+                                                            std::to_string(i) + "," + std::to_string(j) +
+                                                            ") is not positive",
                                     where);
                         return nullptr;
                     }
@@ -217,7 +264,10 @@ std::shared_ptr<GriddedWeather> GriddedWeather::build(const std::vector<grib2::F
         ++ti;
     }
 
-    // Every column must rise with falling pressure.
+    // Every column must rise with falling pressure. Per column, the warmest
+    // standard-lapse extrapolation below the lowest level: T(0) + lapse Z(0) -
+    // lapse H.
+    w->max_bottom_ = -std::numeric_limits<double>::infinity();
     for (std::size_t t = 0; t < w->times_.size(); ++t) {
         for (int j = 0; j < nj; ++j) {
             for (int i = 0; i < ni; ++i) {
@@ -231,6 +281,7 @@ std::shared_ptr<GriddedWeather> GriddedWeather::build(const std::vector<grib2::F
                         return nullptr;
                     }
                 }
+                w->max_bottom_ = std::max(w->max_bottom_, static_cast<double>(c[1]) + kLapse * static_cast<double>(c[0]));
             }
         }
     }
@@ -238,7 +289,6 @@ std::shared_ptr<GriddedWeather> GriddedWeather::build(const std::vector<grib2::F
     Coverage& cov = w->coverage_;
     cov.t_first = w->times_.front();
     cov.t_last = w->times_.back();
-    cov.grid = *grid;
     cov.p_bottom = pressures.front();
     cov.p_top = pressures.back();
     cov.levels = w->levels_;
@@ -279,7 +329,15 @@ const float* GriddedWeather::node(std::size_t t, int i, int j) const {
                               static_cast<std::size_t>(levels_) * kStored;
 }
 
-void GriddedWeather::column(std::size_t t, int i, int j, double H, ColumnValue& out) const {
+double GriddedWeather::max_temperature_above(double h_msl_min) const {
+    // Below a column's lowest level T = T(0) - lapse (H - Z(0)), largest at the
+    // lowest H; a column whose lowest level lies below H_min stays under its
+    // node temperature. The 1e-6 K covers rounding.
+    const double H_min = atmosphere::geopotential_from_geometric(h_msl_min);
+    return std::max(max_temperature_, max_bottom_ - kLapse * H_min) + 1e-6;
+}
+
+void GriddedWeather::column(std::size_t t, int i, int j, double H, int& layer, ColumnValue& out) const {
     const float* c = node(t, i, j);
     const int n = levels_;
     auto Z = [&](int k) { return static_cast<double>(c[k * kStored]); };
@@ -309,12 +367,19 @@ void GriddedWeather::column(std::size_t t, int i, int j, double H, ColumnValue& 
         }
         return;
     }
-    int lo = 0, hi = n - 1;  // Z(lo) <= H < Z(hi)
-    while (hi - lo > 1) {
-        const int mid = (lo + hi) / 2;
-        if (Z(mid) <= H) lo = mid;
-        else hi = mid;
+    // Z(lo) <= H < Z(hi = lo + 1), a unique layer: the neighbouring column's
+    // usually holds; else a binary search.
+    int lo = layer, hi = layer + 1;
+    if (lo < 0 || hi >= n || !(Z(lo) <= H && H < Z(hi))) {
+        lo = 0;
+        hi = n - 1;
+        while (hi - lo > 1) {
+            const int mid = (lo + hi) / 2;
+            if (Z(mid) <= H) lo = mid;
+            else hi = mid;
+        }
     }
+    layer = lo;
     const double inv = 1.0 / (Z(hi) - Z(lo));
     const double f = (H - Z(lo)) * inv;
     for (int q = 1; q < kOut; ++q) {
@@ -371,9 +436,7 @@ void GriddedWeather::sample(double t_unix, double lat, double lon, double h_ell,
             a = (t_unix - times_[it]) / span;
             da = 1.0 / span;
         }
-    } else if (std::abs(t_unix - times_.front()) > 1e-6) {
-        clamped = true;  // a single time is used as a steady field
-    }
+    }  // a single time is a steady field: never clamped in time
 
     // Horizontal cell and weights.
     const double lat_deg = lat / units::deg;
@@ -425,13 +488,14 @@ void GriddedWeather::sample(double t_unix, double lat, double lon, double h_ell,
     const double bx[4] = {-(1 - fy), (1 - fy), -fy, fy};  // d b / d fx
     const double by[4] = {-(1 - fx), -fx, (1 - fx), fx};  // d b / d fy
     ColumnValue cv{};
+    int layer = -1;  // shared by the columns around one point
     const std::size_t slices = nt > 1 ? 2 : 1;
     for (std::size_t s = 0; s < slices; ++s) {
         const double wt = nt > 1 ? (s == 0 ? 1.0 - a : a) : 1.0;
         const double dwt = nt > 1 ? (s == 0 ? -da : da) : 0.0;
         if (wt == 0.0 && dwt == 0.0) continue;
         for (int c = 0; c < 4; ++c) {
-            column(it + s, corner_i[c], corner_j[c], H, cv);
+            column(it + s, corner_i[c], corner_j[c], H, layer, cv);
             for (int q = 0; q < kOut; ++q) {
                 val[q] += wt * b[c] * cv.v[q];
                 dval_dH[q] += wt * b[c] * cv.dH[q];

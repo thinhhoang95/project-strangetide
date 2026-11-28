@@ -15,12 +15,17 @@
 //
 // Values are returned in one canonical order whatever the scanning mode:
 // rows from south to north, each row from west to east (index j * ni + i).
+// A global grid whose last column repeats the first (Lo1 = Lo2, e.g. 0..360
+// in 1441 columns) loses the repeated column and becomes periodic.
 // Latitudes and longitudes are taken as WGS-84 geodetic coordinates; on a
 // regular lat/lon grid the u/v components are east/north whatever the
-// resolution-and-component flag says.
+// resolution-and-component flag says: flag table 3.3 bit 5 resolves them along
+// the grid's +i/+j (+x/+y) axes, which flag table 3.4 fixes as east and north
+// whatever the scanning direction.
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -63,7 +68,9 @@ struct Field {
     std::int64_t forecast_seconds = 0;  // lead time (section 4)
     [[nodiscard]] std::int64_t valid_time() const { return reference_time + forecast_seconds; }
     int level_type = 0;          // code table 4.5 (100 = isobaric surface)
-    double level = 0;            // value in the level type's unit (Pa for isobaric)
+    double level = 0;            // value in the level type's unit (Pa for isobaric); NaN if missing
+    int level_type2 = 255;       // second fixed surface: 255 = none, else the field is a layer
+    double level2 = std::numeric_limits<double>::quiet_NaN();  // its value (NaN if none)
     int product_template = 0;
     int packing_template = 0;
     int ensemble_member = -1;    // template 4.1
@@ -99,6 +106,7 @@ struct MessageInfo {
     std::string name;
     int level_type = 0;
     double level = 0;
+    int level_type2 = 255;
     std::int64_t reference_time = 0;
     std::int64_t forecast_seconds = 0;
     int grid_template = -1;

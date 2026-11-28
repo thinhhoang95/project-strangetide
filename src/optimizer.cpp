@@ -58,9 +58,11 @@ std::optional<double> ground_speed_bound(const Problem& P, std::string* reason) 
     if (gridded) {
         // Every sample interpolates its nodes convexly: no wind exceeds the largest
         // node wind. TAS at fixed CAS or Mach grows as p falls and T rises, so the
-        // ceiling pressure with the warmest node temperature (+15 K for the
-        // standard-lapse extrapolation below the lowest level) bounds it.
-        const double T = gridded->max_temperature() + 15.0;
+        // ceiling pressure with the warmest temperature any sample from 1000 m
+        // below MSL up can return (node temperatures and the standard-lapse
+        // extrapolation below each column's lowest level, as the column bound
+        // below starts at -1000 m) bounds it.
+        const double T = gridded->max_temperature_above(-1000.0);
         const double a = atmosphere::ambient_from_pT(p_ceiling, T).a;
         const double tas_vmo = vmo_cas < kInf ? airdata::tas_from_cas(vmo_cas, p_ceiling, T) : kInf;
         const double tas_mmo = mmo < kInf ? mmo * a : kInf;

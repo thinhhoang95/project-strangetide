@@ -38,3 +38,14 @@ strangetide grib data/weather/gfs_20261127_12z_f000.grib2 data/weather/gfs_20261
 - **Cost:** a gridded sample adds about 0.33 µs per RHS evaluation, about 13 %: 27.4 ms vs 24.6 ms per full rollout. The solve takes 4.34 s instead of 3.75 s.
 - **Vertical wind:** converting omega to w changes the result by 0.1 kg; vertical velocities are below 0.03 m/s along this route.
 - **Time interpolation:** holding the 12Z analysis steady barely changes the cruise. In the arrival, however, two procedure speed limits are missed by 1.0 kt and 0.1 kt at the 25 NM baseline deceleration. The optimizer then needs a 45 NM deceleration, which costs 164 kg. Arrival speed margins are sensitive to how the wind evolves over 2 h, so the forecast times matter.
+
+**Re-check after the review-3 weather fixes (2026-11-28, branch `fix/weather-review3`):**
+- The fixes cover the GRIB2 decoder edge cases, the gridded-weather validation, the certified temperature bound, and the scenario's check of the predicted flight against the forecast coverage.
+- Cases 2–5, and the VVTS profile of case 1, were rerun with the clang-cl Release CLI, built once from this branch and once from its base commit.
+- Every `baseline.csv` / `optimized.csv` and the profile are byte-identical between the two builds; the JSON files differ only in `wall_time_s`. A 2 M-sample checksum of `GriddedWeather::sample` along a GFS path is also bit-identical.
+- So the numbers above are unchanged by these fixes:
+  - none of these flights has an RTA, so the tighter certified ground-speed bound plays no part;
+  - every flight stays inside the grid and the forecast times, so the new load-time check passes silently;
+  - the steady case (one valid time) is no longer counted as clamped at every sample, which no artifact here reports.
+- The artifacts in this folder come from an earlier commit than that base (even the column reference differs from it), so they are kept as the record of that run and were not regenerated.
+- Decoder validation: the GFS 5.3 vs 5.0 difference (3.05e-5 K) and the ECMWF vs GFS statistics are unchanged; [the decoder feature map](../../docs/src/grib2.md) lists the synthetic coverage added since.

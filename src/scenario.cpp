@@ -638,6 +638,52 @@ bool attach_gridded_weather(const json& w, const std::string& base_dir, Problem&
     p.weather = std::move(gw);
     return true;
 }
+
+// Once the scenario is complete: the predicted flight (one baseline rollout)
+// must stay inside the grid and end inside the forecast times. The route was
+// checked when the weather was attached, but it moves afterwards (turns sized
+// from predicted speeds, resolved terminations, a mid-route start), and the
+// epoch check says nothing about the arrival. A single valid time is a steady
+// field: only its start is checked. Same "outside" policy.
+bool check_gridded_flight(const json& w, const Scenario& sc, Diagnostics& d) {
+    const auto* gw = dynamic_cast<const GriddedWeather*>(sc.problem.weather.get());
+    if (!gw) return true;
+    const std::string ctx = "weather.grib";
+    const bool clamp = w.value("outside", std::string("error")) == "clamp";
+    SimSettings s = sc.optimizer.rollout;
+    s.record_samples = true;
+    const Trajectory tr = simulate(sc.problem, sc.baseline, s);
+    const double epoch = sc.problem.epoch_unix;
+    int out_points = 0;
+    for (const TrajectorySample& q : tr.samples) {
+        if (!gw->covers(q.lat_deg, q.lon_deg)) ++out_points;
+    }
+    if (out_points > 0) {
+        const std::string msg = std::to_string(out_points) + " of " + std::to_string(tr.samples.size()) +
+                                " points of the predicted flight lie outside the weather grid";
+        if (!clamp) {
+            d.error("weather.coverage", msg + " (widen \"margin_deg\" or \"region\", or set \"outside\": \"clamp\")", ctx);
+            return false;
+        }
+        d.warning("weather.coverage", msg + "; edge values are held there", ctx);
+    }
+    const auto& cov = gw->coverage();
+    if (cov.times > 1 && !tr.samples.empty()) {
+        const double t0 = epoch + tr.samples.front().t, t1 = epoch + tr.t_end;
+        if (!gw->covers_time(t0) || !gw->covers_time(t1)) {
+            std::ostringstream os;
+            os << "the predicted flight (" << format_utc(t0) << " .. " << format_utc(t1)
+               << ") leaves the forecast valid times (" << format_utc(cov.t_first) << " .. " << format_utc(cov.t_last)
+               << ")";
+            if (!clamp) {
+                d.error("weather.coverage", os.str() + " (add forecast steps, or set \"outside\": \"clamp\")", ctx);
+                return false;
+            }
+            d.warning("weather.coverage", os.str() + "; the nearest time is held", ctx);
+        }
+    }
+    return true;
+}
 // Inline path terminators beyond TF/RF (ARINC 424): course, heading, DME,
 // radial, intercept, arc, procedure turn and manual-termination legs, in
 // friendly forms. Courses, headings and radials are magnetic unless written
@@ -1554,6 +1600,9 @@ std::optional<Scenario> parse_scenario_json(const std::string& text, const std::
                    " kg (burn to the end + 5 %, final reserve, gate-to-landing burn)",
                "initial.fuel");
         if (flap_name == "auto") choose_flap(true);  // flaps reconciled with the planned mass
+    }
+    if (!failed() && root.contains("weather") && root["weather"].contains("grib")) {
+        if (!check_gridded_flight(root["weather"], sc, d)) return std::nullopt;
     }
     if (failed()) return std::nullopt;
     return sc;

@@ -8,6 +8,18 @@ include(Catch)
 # The licensed AIRAC cycle used by the real-data tests (they skip without it).
 set(STRANGETIDE_AIRAC_DIR "${PROJECT_SOURCE_DIR}/airac/airac" CACHE PATH "AIRAC cycle directory for the real-data tests")
 
+# libaec's encoder, test-only: exact CCSDS (GRIB2 template 5.42) round trips in
+# test_grib2.cpp. The library itself links the decoder alone.
+add_library(strangetide_test_aec_encoder STATIC
+    ${libaec_SOURCE_DIR}/src/encode.c
+    ${libaec_SOURCE_DIR}/src/encode_accessors.c)
+target_include_directories(strangetide_test_aec_encoder PRIVATE ${libaec_SOURCE_DIR}/src)
+target_link_libraries(strangetide_test_aec_encoder PUBLIC strangetide::aec)
+set_target_properties(strangetide_test_aec_encoder PROPERTIES C_STANDARD 99)
+if(MSVC)
+    target_compile_definitions(strangetide_test_aec_encoder PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+
 add_executable(strangetide_tests
     test_airdata.cpp
     test_dynamics.cpp
@@ -32,7 +44,7 @@ add_executable(strangetide_tests
     test_leg_types.cpp
 )
 target_link_libraries(strangetide_tests PRIVATE
-    strangetide_core strangetide_warnings Catch2::Catch2WithMain)
+    strangetide_core strangetide_warnings strangetide_test_aec_encoder Catch2::Catch2WithMain)
 target_compile_definitions(strangetide_tests PRIVATE
     STRANGETIDE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
     STRANGETIDE_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
