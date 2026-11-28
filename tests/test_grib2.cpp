@@ -24,6 +24,7 @@
 #include <functional>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -46,7 +47,7 @@ std::vector<grib2::Field> read(const std::string& path, const grib2::ReadOptions
     return std::move(*f);
 }
 
-const grib2::Field& find(const std::vector<grib2::Field>& fs, const std::string& name, double level) {
+const grib2::Field& find(const std::vector<grib2::Field>& fs, std::string_view name, double level) {
     for (const auto& f : fs) {
         if (f.name == name && f.level == level) return f;
     }

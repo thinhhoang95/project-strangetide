@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <functional>
 #include <limits>
+#include <string_view>
 
 #include "strangetide/aircraft.hpp"
 #include "strangetide/airdata.hpp"
@@ -30,7 +31,7 @@ std::shared_ptr<GriddedWeather> gfs(const GriddedWeatherOptions& o = {}) {
     return w;
 }
 
-const grib2::Field& find(const std::vector<grib2::Field>& fs, const std::string& name, double level) {
+const grib2::Field& find(const std::vector<grib2::Field>& fs, std::string_view name, double level) {
     for (const auto& f : fs) {
         if (f.name == name && f.level == level) return f;
     }

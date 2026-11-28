@@ -1,6 +1,11 @@
 #include "strangetide/platform.hpp"
 
 #ifdef _WIN32
+// SetProcessInformation needs Windows 8 or later in the headers (MinGW defaults lower).
+#if !defined(_WIN32_WINNT) || _WIN32_WINNT < 0x0602
+#undef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00
+#endif
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif

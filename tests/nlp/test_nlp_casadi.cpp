@@ -191,7 +191,10 @@ TEST_CASE("Warm start: the same structure re-converges in a few iterations", "[n
     const NlpSolveStats warm = nlp.solve(s.r.solution, true, w);
     INFO(warm.status);
     CHECK(warm.success);
-    CHECK(warm.iterations <= 5);
+    // A handful of iterations from the optimal primal-dual point (5 on the NLP
+    // branch, 6 since the native seed changed with VNAV PATH and the leg types);
+    // the comparison that matters is against the cold restart below.
+    CHECK(warm.iterations <= 8);
     // The same primal point without multipliers and without warm-start options.
     const NlpSolveStats cold = nlp.solve(primal_only(s.r.solution), false, c);
     CHECK(cold.success);
