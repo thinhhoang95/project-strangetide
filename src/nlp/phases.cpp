@@ -136,6 +136,7 @@ struct Item {
     int leg = -1;
     // Transit
     double flap_a = 0, flap_b = 0, gear_a = 0, gear_b = 0, duration = 0;
+    bool pinned = false;  // already in progress at t_start (must not be shifted)
 };
 
 }  // namespace
@@ -304,7 +305,8 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
             }
             continue;
         }
-        const bool restricted = !altitude_windows(leg).empty() || !speed_windows(leg).empty() || leg.rta.has_value();
+        const bool has_alt_win = !altitude_windows(leg).empty() && !has_altitude_termination(leg.type);
+        const bool restricted = has_alt_win || !speed_windows(leg).empty() || leg.rta.has_value();
         const bool hold_next = hold_follows(c);
         if (hold_next) {
             items.push_back({Item::Type::HoldEntry, c.t, route_station(c), leg.fix_ident, c.leg_index});
@@ -331,7 +333,8 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
         }
     }
     // Configuration steps: each a sequence of single-detent transits, only when
-    // the gate requires configuration or the native trajectory configured.
+    // the gate requires configuration, the native trajectory configured, or a
+    // flap/gear transit is already in progress at t_start.
     {
         bool has_native_config = false;
         for (const EventRecord& e : native.events) {
@@ -340,12 +343,71 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
                 break;
             }
         }
-        const ConfigSequence* seq = (configuration_required(P) || has_native_config) && prof.config_sequence >= 0 &&
-                                            prof.config_sequence < static_cast<int>(P.config_sequences.size())
-                                        ? &P.config_sequences[static_cast<std::size_t>(prof.config_sequence)]
-                                        : nullptr;
+        const double flap_frac = s0.flap - std::floor(s0.flap + 1e-9);
+        const bool flap_in_transit = flap_frac > 1e-4 && flap_frac < 1.0 - 1e-4;
+        const bool gear_in_transit = s0.gear > 1e-4 && s0.gear < 1.0 - 1e-4;
+        const ConfigSequence* seq =
+            (configuration_required(P) || has_native_config || flap_in_transit || gear_in_transit) &&
+                    prof.config_sequence >= 0 && prof.config_sequence < static_cast<int>(P.config_sequences.size())
+                ? &P.config_sequences[static_cast<std::size_t>(prof.config_sequence)]
+                : nullptr;
         std::vector<Item> transits;
         double flap = s0.flap, gear = s0.gear;
+        double pinned_end = t_start;
+        // Complete any flap and/or gear transit already in progress at t_start
+        // immediately at its physical rate (no pause or backward detent jump).
+        if (flap_in_transit || gear_in_transit) {
+            const int k_next = flap_in_transit ? static_cast<int>(std::floor(s0.flap + 1e-9)) + 1
+                                               : static_cast<int>(std::lround(s0.flap));
+            if (flap_in_transit && (k_next < 0 || k_next >= ac.detent_count())) {
+                diags.error("nlp.spec.unsupported_start", "in-progress flap detent out of range", where);
+                return std::nullopt;
+            }
+            const double dt_flap =
+                flap_in_transit ? (static_cast<double>(k_next) - s0.flap) * ac.flaps[static_cast<std::size_t>(k_next)].extend_time
+                                : 0.0;
+            const double dt_gear = gear_in_transit ? (1.0 - s0.gear) * ac.gear_extend_time : 0.0;
+            const std::string fl_lbl =
+                flap_in_transit ? step_label(ConfigStep{ConfigStep::Kind::Flap, k_next}, ac) : std::string();
+            auto push_pinned = [&](double t0p, double dur, const std::string& lbl, double fa, double fb, double ga, double gb) {
+                Item it;
+                it.type = Item::Type::Transit;
+                it.t = t0p;
+                it.label = lbl;
+                it.flap_a = fa;
+                it.flap_b = fb;
+                it.gear_a = ga;
+                it.gear_b = gb;
+                it.duration = dur;
+                it.pinned = true;
+                transits.push_back(std::move(it));
+            };
+            if (flap_in_transit && gear_in_transit && std::abs(dt_flap - dt_gear) > 1e-3) {
+                if (dt_flap < dt_gear) {
+                    const double g_mid = std::clamp(s0.gear + dt_flap / ac.gear_extend_time, s0.gear, 1.0);
+                    push_pinned(t_start, dt_flap, fl_lbl + "+GEAR", s0.flap, static_cast<double>(k_next), s0.gear, g_mid);
+                    push_pinned(t_start + dt_flap, dt_gear - dt_flap, "GEAR", static_cast<double>(k_next),
+                                static_cast<double>(k_next), g_mid, 1.0);
+                } else {
+                    const double f_mid = std::clamp(
+                        s0.flap + dt_gear / ac.flaps[static_cast<std::size_t>(k_next)].extend_time, s0.flap,
+                        static_cast<double>(k_next));
+                    push_pinned(t_start, dt_gear, "GEAR+" + fl_lbl, s0.flap, f_mid, s0.gear, 1.0);
+                    push_pinned(t_start + dt_gear, dt_flap - dt_gear, fl_lbl, f_mid, static_cast<double>(k_next), 1.0, 1.0);
+                }
+            } else {
+                const double dt = std::max(dt_flap, dt_gear);
+                const double f_end = flap_in_transit ? static_cast<double>(k_next) : s0.flap;
+                const double g_end = gear_in_transit ? 1.0 : s0.gear;
+                const std::string lbl = flap_in_transit && gear_in_transit ? fl_lbl + "+GEAR"
+                                        : flap_in_transit                  ? fl_lbl
+                                                                           : std::string("GEAR");
+                push_pinned(t_start, dt, lbl, s0.flap, f_end, s0.gear, g_end);
+            }
+            if (flap_in_transit) flap = static_cast<double>(k_next);
+            if (gear_in_transit) gear = 1.0;
+            pinned_end = t_start + std::max(dt_flap, dt_gear);
+        }
         if (seq) {
             for (const ConfigStep& step : *seq) {
                 if (step.kind != ConfigStep::Kind::Flap && step.kind != ConfigStep::Kind::GearDown) continue;
@@ -399,10 +461,27 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
         auto straddles = [](const Item& it, const Item& other) {
             return other.t > it.t - 1e-6 && other.t < it.t + it.duration + 1e-6;
         };
+        for (const Item& it : transits) {
+            if (!it.pinned) continue;
+            for (const Item& other : items) {
+                if (other.t > it.t + 1e-6 && other.t < it.t + it.duration - 1e-6) {
+                    diags.error("nlp.spec.transits",
+                                "phase boundary " + other.label + " lies inside an in-progress configuration transit",
+                                where);
+                    return std::nullopt;
+                }
+            }
+        }
         double tail = 0;
-        for (const Item& it : transits) tail += it.duration + opt.min_steady;
+        for (const Item& it : transits) {
+            if (!it.pinned) tail += it.duration + opt.min_steady;
+        }
         double prev_end = t_start;
         for (Item& it : transits) {
+            if (it.pinned) {
+                prev_end = it.t + it.duration;
+                continue;
+            }
             if (std::isnan(it.t)) it.t = t_gate - opt.min_final - tail;
             it.t = std::max(it.t, prev_end + (prev_end > t_start ? opt.min_steady : 0.0));
             for (const Item& other : items) {
@@ -416,13 +495,19 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
         double limit = t_gate - opt.min_final;
         for (std::size_t i = transits.size(); i-- > 0;) {
             Item& it = transits[i];
+            if (it.pinned) continue;
             if (it.t + it.duration > limit) it.t = limit - it.duration;
             for (std::size_t j = items.size(); j-- > 0;) {
                 if (straddles(it, items[j])) it.t = items[j].t - it.duration - opt.min_steady;
             }
             limit = it.t - opt.min_steady;
         }
-        if (!transits.empty() && transits.front().t < t_start - 1e-6) {
+        const double unpinned_floor = pinned_end > t_start ? pinned_end + opt.min_steady : t_start;
+        bool transits_fit = pinned_end <= t_gate - opt.min_steady + 1e-6;
+        for (const Item& it : transits) {
+            if (!it.pinned && it.t < unpinned_floor - 1e-6) transits_fit = false;
+        }
+        if (!transits.empty() && !transits_fit) {
             diags.error("nlp.spec.transits",
                         "the configuration sequence does not fit between the start, the fixes and the gate "
                         "(with the final stabilized phase)",
@@ -447,9 +532,35 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
     // ---- phases ----
     enum class Mode { Cruise, Descent };
     Mode mode = tod_before_start ? Mode::Descent : Mode::Cruise;
+    // Detect a start inside a holding pattern (or right at its entry fix):
+    // either the first hold boundary ahead is a HoldExit (entry already passed
+    // at or before t_start), or the start lies on a hold segment whose exit is
+    // the gate itself.
     bool holding = false;
+    for (const Item& it : items) {
+        if (it.type == Item::Type::HoldEntry) break;
+        if (it.type == Item::Type::HoldExit) {
+            holding = true;
+            break;
+        }
+    }
+    {
+        const RouteSegment& seg0 = P.route.segments()[static_cast<std::size_t>(P.route.segment_at(s0.station))];
+        const bool on_hold_seg = (seg0.role == "hold" || seg0.role == "hold-entry") && s0.station < spec.gate_station - 1.0;
+        if (!holding && on_hold_seg && seg0.leg_index == spec.gate_leg) holding = true;
+        if (holding && seg0.leg_index >= 0) {
+            const PlanLeg& hleg = legs[static_cast<std::size_t>(seg0.leg_index)];
+            if (hleg.hold && hleg.hold->exit != HoldSpec::Exit::Laps) {
+                diags.error("nlp.spec.hold_exit",
+                            "hold at " + hleg.fix_ident +
+                                ": timed (EFC) and HA holds are not modelled by the NLP (the exit lap is decided in flight)",
+                            hleg.id);
+                return std::nullopt;
+            }
+        }
+    }
     // Fail fast on structurally unrepresentable starts before Ipopt runs.
-    if (!tod_before_start) {
+    if (!tod_before_start && !holding) {
         if (s0.mode == VerticalMode::Climb ||
             s0.pressure_altitude < prof.cruise_pressure_altitude - 50.0 * units::ft ||
             (s0.pressure_altitude < prof.cruise_pressure_altitude - 15.0 * units::ft && s0.gamma_deg > 0.3)) {
@@ -470,13 +581,6 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
     // within one basis the tighter cap wins, a CAS/Mach pair stays a pair.
     std::vector<GuidanceState::SpeedCap> persist;
     auto persist_at = [&](const PlanLeg& leg, int leg_index) { persist_speed_limits(persist, leg, leg_index, prof); };
-    // Crossings behind a mid-route start still apply their persisting limits (or
-    // clear them), as the simulator does at its start.
-    for (const RouteCrossing& rc : P.route.crossings()) {
-        if (rc.station >= s0.station - 1.0) break;
-        if (rc.kind == CrossingKind::HoldPassage) continue;
-        persist_at(legs[static_cast<std::size_t>(rc.leg_index)], rc.leg_index);
-    }
     std::string from = spec.start_label;
     double t_from = t_start, s_from = s0.station;
     std::set<std::string> used_ids;
@@ -487,6 +591,7 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
         const double flap_x = ph.config.flap_b;
         int n = 0;
         for (const AltitudeWindow* w : altitude_windows(leg)) {
+            if (prefix.empty() && has_altitude_termination(leg.type)) break;
             WindowSpec ws;
             ws.kind = WindowSpec::Kind::Altitude;
             ws.id = prefix.empty() ? "alt." + leg.id + (n ? "#" + std::to_string(n + 1) : std::string()) : prefix;
@@ -589,6 +694,49 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
             ph.end_windows.push_back(ws);
         }
     };
+
+    // Crossings behind or coincident with a mid-route start:
+    //  - strictly behind (< s0 - 1 m): persisting speed limits only;
+    //  - coincident with start ([s0 - 1 m, s0 + 1 m] and not emitted as a future
+    //    phase boundary): replay evaluates them at/immediately after t0, so apply
+    //    their persisting speed limits now and record any soft windows in
+    //    spec.start_windows so NLP shortfalls match replay.
+    {
+        auto in_future_items = [&](const RouteCrossing& rc) {
+            if (rc.leg_index == spec.gate_leg && rc.kind != CrossingKind::HoldPassage) return true;
+            for (const Item& it : items) {
+                if (it.type != Item::Type::Fix && it.type != Item::Type::HoldEntry && it.type != Item::Type::HoldExit) {
+                    continue;
+                }
+                const bool item_is_hold_exit = it.type == Item::Type::HoldExit;
+                const bool rc_is_hold = rc.kind == CrossingKind::HoldPassage;
+                if (item_is_hold_exit == rc_is_hold && it.leg == rc.leg_index && std::abs(it.s - rc.station) < 1.0) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        for (const RouteCrossing& rc : P.route.crossings()) {
+            if (rc.station > s0.station + 1.0) break;
+            if (rc.station < s0.station - 1.0) {
+                if (rc.kind != CrossingKind::HoldPassage) {
+                    persist_at(legs[static_cast<std::size_t>(rc.leg_index)], rc.leg_index);
+                }
+                continue;
+            }
+            if (in_future_items(rc)) continue;
+            const PlanLeg& leg = legs[static_cast<std::size_t>(rc.leg_index)];
+            if (rc.kind != CrossingKind::HoldPassage) persist_at(leg, rc.leg_index);
+            if (rc.kind == CrossingKind::HoldPassage && rc.hold_lap < rc.hold_laps) continue;
+            PhaseSpec tmp;
+            tmp.kind = PhaseKind::Cruise;  // zero altitude inset at the fixed start
+            tmp.config.flap_b = s0.flap;
+            add_windows(tmp, leg, "", t_start);
+            for (WindowSpec& ws : tmp.end_windows) {
+                if (ws.soft) spec.start_windows.push_back(std::move(ws));
+            }
+        }
+    }
 
     auto make_phase = [&](PhaseKind kind, const std::string& to, double t_to, double s_to) {
         PhaseSpec ph;
@@ -694,8 +842,18 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
             }
         }
         if (ph.kind == PhaseKind::Hold) {
-            const int seg = P.route.segment_at(0.5 * (ph.s_begin_guess + ph.s_end_guess));
-            const double lim = P.route.segments()[static_cast<std::size_t>(seg)].speed_limit_ias;
+            double lim = kInf;
+            const double slo = std::min(ph.s_begin_guess, ph.s_end_guess);
+            const double shi = std::max(ph.s_begin_guess, ph.s_end_guess);
+            for (const RouteSegment& seg : P.route.segments()) {
+                if (seg.s_end > slo + 1.0 && seg.s_start < shi - 1.0 && seg.speed_limit_ias < lim) {
+                    lim = seg.speed_limit_ias;
+                }
+            }
+            if (!(lim < 1e100)) {
+                const int seg = P.route.segment_at(0.5 * (ph.s_begin_guess + ph.s_end_guess));
+                lim = P.route.segments()[static_cast<std::size_t>(seg)].speed_limit_ias;
+            }
             if (lim < 1e100) {
                 SpeedCapSpec c;
                 c.id = "hold_speed";
@@ -789,9 +947,13 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
             ph.duration_lb = ph.duration_ub = ph.duration_guess;
         } else {
             // The stabilized phase before the gate (final configuration) has a
-            // minimum duration; a gate inside a transit would miss the
-            // configuration by any timing difference.
-            ph.duration_lb = ph.gate && (ph.kind == PhaseKind::Config) ? opt.min_final : opt.min_steady;
+            // minimum duration when preceded by a transit; a gate inside a transit
+            // would miss the configuration by any timing difference.
+            const bool has_prior_transit = std::any_of(
+                spec.phases.begin(), spec.phases.end(), [](const PhaseSpec& p) { return p.kind == PhaseKind::Transit; });
+            ph.duration_lb = ph.gate && (ph.kind == PhaseKind::Config)
+                                 ? (has_prior_transit ? opt.min_final : std::min(opt.min_final, ph.duration_guess))
+                                 : opt.min_steady;
             ph.duration_ub = 3.0 * ph.duration_guess + 900.0;
             ph.duration_guess = std::max(ph.duration_guess, ph.duration_lb);
         }
@@ -813,6 +975,11 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
             diags.error("nlp.spec.order", "phase boundary " + it.label + " lies before the previous one (" + from + ")",
                         where);
             return std::nullopt;
+        }
+        if (it.type == Item::Type::Tod && holding) {
+            // TOD inside a hold: stay level in the hold and begin descending at its exit.
+            mode = Mode::Descent;
+            continue;
         }
         if (it.type == Item::Type::Transit) {
             if (it.t > t_from + 1e-6) {

@@ -1029,3 +1029,151 @@ TEST_CASE("Weather surrogate: per-axis degrees, 2D time-affine reduction, and ki
         CHECK(kinks.size() <= 1);
     }
 }
+
+TEST_CASE("Fail-fast start checks, hold starts, mid-transit starts, and exact-crossing starts", "[nlp][phases]") {
+    const FirstBuild& fb = first_build();
+    auto has_cap = [](const PhaseSpec& p, const std::string& id) {
+        for (const SpeedCapSpec& c : p.caps) {
+            if (c.id == id) return true;
+        }
+        return false;
+    };
+
+    SECTION("fail-fast rejects out-of-range and at-gate starts with nlp.spec.unsupported_start") {
+        for (double bad_t : {-10.0, kInf, fb.native.t_end - 0.1, fb.native.t_end + 5.0}) {
+            SpecOptions so;
+            so.start_time = bad_t;
+            Diagnostics d;
+            const auto spec = derive_arrival_spec(fb.sc.problem, fb.sc.baseline, fb.native, so, d);
+            CHECK_FALSE(spec);
+            CHECK(d.contains("nlp.spec.unsupported_start"));
+        }
+    }
+
+    SECTION("starting inside a hold or at hold entry derives PhaseKind::Hold with hold_speed; after exit derives Descent") {
+        const char* hold_json = R"({
+          "schema": "strangetide.scenario/1",
+          "name": "hold start test",
+          "epoch": "2026-11-27T06:00:00Z",
+          "aircraft": "synthetic",
+          "qnh": "1010 hPa",
+          "weather": {"msl_pressure": "1010 hPa"},
+          "route": {"legs": [
+            {"fix": "SYNA", "position": "13.4, 109.4"},
+            {"fix": "SYNB", "position": "11.4, 107.4", "altitude": "at or below FL150",
+             "hold": {"turn": "R", "leg_time": "1 min", "laps": 2}},
+            {"fix": "SYNG", "position": "11.4, 104.6", "corridor": "1 NM"}
+          ]},
+          "initial": {"position": "SYNA", "altitude": "FL250", "speed": "M0.70"},
+          "end": {"fix": "SYNG", "altitude": "between 2700 ft and 3300 ft", "speed": "130-155 kt",
+                  "flap": "FULL", "gear_down": true}
+        })";
+        Diagnostics ld;
+        auto sc = parse_scenario_json(hold_json, ".", ld);
+        REQUIRE(sc);
+        const Trajectory native = dense_rollout(sc->problem, sc->baseline, sc->optimizer.rollout);
+        REQUIRE(native.reached_gate());
+        double t_entry = kNaN, t_lap1 = kNaN, t_exit = kNaN;
+        for (const CrossingRecord& c : native.crossings) {
+            if (c.fix == "SYNB" && c.kind != CrossingKind::HoldPassage) t_entry = c.t;
+            if (c.kind == CrossingKind::HoldPassage) {
+                if (std::isnan(t_lap1)) t_lap1 = c.t;
+                t_exit = c.t;
+            }
+        }
+        REQUIRE(std::isfinite(t_entry));
+        REQUIRE(std::isfinite(t_lap1));
+        REQUIRE(std::isfinite(t_exit));
+
+        for (double t0 : {t_entry, t_lap1 + 60.0}) {
+            SpecOptions so;
+            so.start_time = t0;
+            Diagnostics d;
+            const auto spec = derive_arrival_spec(sc->problem, sc->baseline, native, so, d);
+            INFO("t0=" << t0 << " " << d.to_string());
+            REQUIRE(spec);
+            REQUIRE_FALSE(spec->phases.empty());
+            CHECK(spec->phases[0].kind == PhaseKind::Hold);
+            CHECK(spec->phases[0].level);
+            CHECK(std::isnan(spec->phases[0].level_hp));
+            CHECK(has_cap(spec->phases[0], "hold_speed"));
+        }
+        {
+            SpecOptions so;
+            so.start_time = t_exit + 5.0;
+            Diagnostics d;
+            const auto spec = derive_arrival_spec(sc->problem, sc->baseline, native, so, d);
+            INFO(d.to_string());
+            REQUIRE(spec);
+            REQUIRE_FALSE(spec->phases.empty());
+            CHECK(spec->phases[0].kind == PhaseKind::Descent);
+            CHECK_FALSE(has_cap(spec->phases[0], "hold_speed"));
+        }
+    }
+
+    SECTION("starting during a flap or gear transit begins immediately with pinned Transit phases") {
+        double t_flap = kNaN, t_gear = kNaN;
+        for (const TrajectorySample& s : fb.native.samples) {
+            const double frac = s.flap - std::floor(s.flap);
+            if (std::isnan(t_flap) && frac > 0.2 && frac < 0.8) t_flap = s.t;
+            if (std::isnan(t_gear) && s.gear > 0.2 && s.gear < 0.8) t_gear = s.t;
+        }
+        REQUIRE(std::isfinite(t_flap));
+        REQUIRE(std::isfinite(t_gear));
+        for (double t0 : {t_flap, t_gear}) {
+            const TrajectorySample s0 = sample_at(fb.native, t0);
+            SpecOptions so;
+            so.start_time = t0;
+            Diagnostics d;
+            const auto spec = derive_arrival_spec(fb.sc.problem, fb.sc.baseline, fb.native, so, d);
+            INFO("t0=" << t0 << " " << d.to_string());
+            REQUIRE(spec);
+            REQUIRE_FALSE(spec->phases.empty());
+            CHECK(spec->phases[0].kind == PhaseKind::Transit);
+            CHECK_THAT(spec->phases[0].config.flap_a, WithinAbs(s0.flap, 1e-9));
+            CHECK_THAT(spec->phases[0].config.gear_a, WithinAbs(s0.gear, 1e-9));
+            // Actuator positions are continuous and never move backwards across phases.
+            for (std::size_t k = 0; k < spec->phases.size(); ++k) {
+                const PhaseConfig& cfg = spec->phases[k].config;
+                CHECK(cfg.flap_b >= cfg.flap_a - 1e-9);
+                CHECK(cfg.gear_b >= cfg.gear_a - 1e-9);
+                if (k > 0) {
+                    CHECK_THAT(cfg.flap_a, WithinAbs(spec->phases[k - 1].config.flap_b, 1e-9));
+                    CHECK_THAT(cfg.gear_a, WithinAbs(spec->phases[k - 1].config.gear_b, 1e-9));
+                }
+            }
+        }
+    }
+
+    SECTION("exact-crossing start captures persisting speed limits and soft start windows") {
+        Problem P = fb.sc.problem;
+        P.soft.time = true;
+        FlightPlan plan = P.route.plan();
+        for (PlanLeg& l : plan.legs) {
+            if (l.fix_ident != "SYNB") continue;
+            SpeedWindow sw;
+            sw.upper = 290 * units::kt;
+            sw.basis = airdata::SpeedBasis::IAS;
+            l.speed = sw;
+            l.speed_persists = true;
+            l.rta = TimeWindow{-kInf, 1200.0, 0.0, "at or before +1200 s"};
+        }
+        P.route = recompile_first_build(plan);
+        const Trajectory native = dense_rollout(P, fb.sc.baseline, fb.sc.optimizer.rollout);
+        REQUIRE(native.reached_gate());
+        const double t_synb = crossing_time(native, "SYNB");
+        REQUIRE(std::isfinite(t_synb));
+        SpecOptions so;
+        so.start_time = t_synb;
+        Diagnostics d;
+        const auto spec = derive_arrival_spec(P, fb.sc.baseline, native, so, d);
+        INFO(d.to_string());
+        REQUIRE(spec);
+        CHECK(has_cap(spec->phases[0], "procedure.speed_persistence.SYN SYNB"));
+        bool has_soft_rta = false;
+        for (const WindowSpec& ws : spec->start_windows) {
+            if (ws.id == "rta.SYN SYNB" && ws.soft) has_soft_rta = true;
+        }
+        CHECK(has_soft_rta);
+    }
+}

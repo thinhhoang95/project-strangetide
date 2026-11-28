@@ -110,6 +110,9 @@ struct PhaseSpec {
 
 struct ArrivalSpec {
     std::vector<PhaseSpec> phases;
+    // Soft windows on a route crossing coincident with the NLP start (t0, x0),
+    // evaluated by replay at t0 so the NLP's predicted shortfalls match it.
+    std::vector<WindowSpec> start_windows;
     double t0 = 0;        // initial time (elapsed s)
     NlpX x0{};            // initial state (fixed)
     double flap0 = 0, gear0 = 0;

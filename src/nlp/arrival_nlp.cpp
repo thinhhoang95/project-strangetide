@@ -828,6 +828,29 @@ struct ArrivalNlp::Impl {
                 }
             }
         }
+        // Soft windows on a route crossing coincident with (t0, x0): replay
+        // evaluates that crossing at t0, so record its exact un-insetted
+        // shortfall in soft_eval_fn for replay agreement.
+        for (const WindowSpec& ws : spec.start_windows) {
+            if (!ws.soft) continue;
+            MX e;
+            const casadi_int c0 = col0[0];
+            switch (ws.kind) {
+                case WindowSpec::Kind::Time: e = tstart[0]; break;
+                case WindowSpec::Kind::Altitude:
+                    switch (ws.datum) {
+                        case AltitudeDatum::PressureAltitude: e = AUX(A_HP, c0); break;
+                        case AltitudeDatum::Qnh: e = baro_altitude_std<MxMath>(AUX(A_P, c0), ws.setting); break;
+                        case AltitudeDatum::Msl: e = AUX(A_HMSL, c0); break;
+                        case AltitudeDatum::Ellipsoidal: e = X[0](cH, 0); break;
+                    }
+                    break;
+                case WindowSpec::Kind::Speed: e = ws.mach ? AUX(A_MACH, c0) : AUX(A_CAS, c0); break;
+            }
+            const double met_lo = ws.met_lower > -1e100 ? ws.met_lower : ws.lower;
+            const double met_hi = ws.met_upper < 1e100 ? ws.met_upper : ws.upper;
+            add_soft_eval(ws.id, ws.kind, ws.mach, met_lo, met_hi, e);
+        }
 
         // ---- objective ----
         const std::size_t last = np - 1;
