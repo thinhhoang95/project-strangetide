@@ -110,9 +110,19 @@ if(STRANGETIDE_BUILD_TESTS)
     target_link_libraries(strangetide_nlp_tests PRIVATE strangetide_nlp strangetide_warnings Catch2::Catch2WithMain)
     target_include_directories(strangetide_nlp_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests)
     target_compile_definitions(strangetide_nlp_tests PRIVATE STRANGETIDE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+    # Long Ipopt solves (climb, mid-flight start and transit solves) carry the
+    # hidden Catch2 tag [.slow]: skipped by nlp_casadi_tests, run by
+    # nlp_casadi_slow_tests when STRANGETIDE_NLP_SLOW_TESTS is ON (and by the
+    # start-sweep experiment, which covers the same starts on every scenario).
+    option(STRANGETIDE_NLP_SLOW_TESTS "Also run the slow NLP solve tests ([slow]: climb and mid-flight starts)" OFF)
     add_test(NAME nlp_casadi_tests COMMAND strangetide_nlp_tests)
+    set(_st_nlp_tests nlp_casadi_tests)
+    if(STRANGETIDE_NLP_SLOW_TESTS)
+        add_test(NAME nlp_casadi_slow_tests COMMAND strangetide_nlp_tests "[slow]")
+        list(APPEND _st_nlp_tests nlp_casadi_slow_tests)
+    endif()
     if(WIN32)
-        set_tests_properties(nlp_casadi_tests PROPERTIES
+        set_tests_properties(${_st_nlp_tests} PROPERTIES
             ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${STRANGETIDE_CASADI_RUNTIME_DIR}")
     endif()
 endif()

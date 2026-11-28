@@ -2,6 +2,8 @@
 // -DSTRANGETIDE_WITH_CASADI=ON (executable strangetide_nlp_tests, ctest
 // nlp_casadi_tests); the CasADi-free parts are in tests/test_nlp_support.cpp.
 
+// Slow Ipopt solves are tagged [.slow] (hidden): run them with
+// strangetide_nlp_tests "[slow]" or -DSTRANGETIDE_NLP_SLOW_TESTS=ON (ctest nlp_casadi_slow_tests).
 #include <cstdint>
 #include <new>
 #include <random>
@@ -447,7 +449,7 @@ TEST_CASE("Time-affine weather surrogate solves with sparse phase times and veri
     CHECK(st2.iterations <= 15);
 }
 
-TEST_CASE("Start inside a hold and at hold entry verify with hold speed satisfied", "[nlp][casadi][solve][start]") {
+TEST_CASE("Start inside a hold and at hold entry verify with hold speed satisfied", "[nlp][casadi][solve][start][.slow]") {
     const char* hold_json = R"({
       "schema": "strangetide.scenario/1",
       "name": "hold start casadi test",
@@ -506,7 +508,7 @@ TEST_CASE("Start inside a hold and at hold entry verify with hold speed satisfie
     }
 }
 
-TEST_CASE("Mid-transit starts, soft-crossing start, and fail-fast unsupported_result", "[nlp][casadi][solve][start]") {
+TEST_CASE("Mid-transit starts, soft-crossing start, and fail-fast unsupported_result", "[nlp][casadi][solve][start][.slow]") {
     const Solved& s = solved();
 
     SECTION("mid-flap and mid-gear transit starts verify without backward actuator jumps") {
@@ -602,7 +604,7 @@ TEST_CASE("Mid-transit starts, soft-crossing start, and fail-fast unsupported_re
 }
 
 TEST_CASE("Climb starts verify across mid-climb to cruise, short hop, climb-only gate, and low-altitude t=0",
-          "[nlp][casadi][solve][start][climb]") {
+          "[nlp][casadi][solve][start][climb][.slow]") {
     auto solve_scenario_starts = [](const char* scenario_json, const std::vector<double>& fracs) {
         Diagnostics ld;
         auto sc = parse_scenario_json(scenario_json, ".", ld);

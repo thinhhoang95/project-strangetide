@@ -14,6 +14,8 @@ REPO_ROOT = Path(os.environ.get("STRANGETIDE_SOURCE_DIR", Path(__file__).resolve
 SCENARIOS_DIR = REPO_ROOT / "data" / "scenarios"
 
 needs_nlp = pytest.mark.skipif(not nlp.available(), reason="built without the experimental NLP")
+# Long solves: only with STRANGETIDE_NLP_SLOW_TESTS=1 (set by -DSTRANGETIDE_NLP_SLOW_TESTS=ON).
+slow = pytest.mark.skipif(os.environ.get("STRANGETIDE_NLP_SLOW_TESTS") != "1", reason="slow NLP test (STRANGETIDE_NLP_SLOW_TESTS=1)")
 
 
 @pytest.mark.skipif(nlp.available(), reason="this build has the NLP")
@@ -54,6 +56,7 @@ def test_refine_keeps_native_fallback_when_not_better():
 
 
 @needs_nlp
+@slow
 def test_refine_from_mid_climb_start():
     # partial_climb climbs from 5,000 ft to FL350 (cruise capture near t = 1,144 s):
     # a start at t = 300 s is mid-climb, solved with the climb phase.
