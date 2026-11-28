@@ -39,9 +39,10 @@ public:
     // `pad` points with the end spacing are added on both sides of every axis,
     // valued by the unpadded spline's own end polynomials: inside the data
     // domain the padded spline equals the unpadded not-a-knot interpolant, and
-    // it continues smoothly (C2 and beyond) across the domain edge.
+    // it continues smoothly (C2 and beyond) across the domain edge. `max_degree`
+    // 1 gives the piecewise-linear interpolant (an exact table of breakpoints).
     static SmoothTable fit(std::string name, const std::vector<std::vector<double>>& grid,
-                           const std::vector<double>& values, int outputs = 1, int pad = 2);
+                           const std::vector<double>& values, int outputs = 1, int pad = 2, int max_degree = 3);
     // From a strangetide::Table (multilinear source), same domain. With
     // `subdivisions` > 1 the spline interpolates the multilinear interpolant
     // sampled that many times per cell, so it tracks what the native model
@@ -76,7 +77,7 @@ public:
 
 private:
     static SmoothTable fit_raw(std::string name, const std::vector<std::vector<double>>& grid,
-                               const std::vector<double>& values, int outputs, int pad);
+                               const std::vector<double>& values, int outputs, int pad, int max_degree = 3);
     void eval_impl(std::span<const double> x, std::span<double> out, bool* out_of_domain, bool clamp) const;
 
     std::string name_;

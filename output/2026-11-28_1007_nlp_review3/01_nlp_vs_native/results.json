@@ -1,0 +1,150 @@
+{
+  "native": {
+    "fuel_kg": 1249.6556285634142,
+    "outcome": "verified_feasible",
+    "rollouts": 71,
+    "t_gate_s": 3350.328143341387,
+    "wall_s": 3.3565141
+  },
+  "native_in_reduced_model": {
+    "accepted": false,
+    "fuel_error_kg": 2.1169152762304293,
+    "fuel_nlp_kg": 1249.6556285634142,
+    "fuel_replay_kg": 1247.5387132871838,
+    "max_crossing_time_error_s": 2.179481863975525,
+    "max_defect": {
+      "V_mps": 2.490072452089109,
+      "h_m": 90.59440439646744,
+      "m_kg": 3.105920279122074,
+      "s_m": 740.3804148772033
+    },
+    "reason": "crossing-time disagreement exceeds tolerance (SYNB)",
+    "replay_wall_s": 0.1063198,
+    "rhs_evaluations": 51559,
+    "t_gate_nlp_s": 3350.328143341387,
+    "t_gate_replay_s": 3350.4579830001244,
+    "worst_crossing": "SYNB"
+  },
+  "nlp": {
+    "margins": [
+      {
+        "id": "gate.speedbrake",
+        "margin": -0.0,
+        "satisfied": true,
+        "t": 3526.7140107112054,
+        "unit": "fraction"
+      },
+      {
+        "id": "gate.flap",
+        "margin": 0.0,
+        "satisfied": true,
+        "t": 3526.7140107112054,
+        "unit": "detent"
+      },
+      {
+        "id": "config.speedbrake_flap",
+        "margin": 0.0,
+        "satisfied": true,
+        "t": 3498.022139166551,
+        "unit": "detent"
+      },
+      {
+        "id": "gate.gear",
+        "margin": 0.0,
+        "satisfied": true,
+        "t": 3526.7140107112054,
+        "unit": "fraction"
+      },
+      {
+        "id": "envelope.buffet_reserve",
+        "margin": 0.1727797766173007,
+        "satisfied": true,
+        "t": 0.0,
+        "unit": "g"
+      },
+      {
+        "id": "gate.altitude",
+        "margin": 27.74905134158704,
+        "satisfied": true,
+        "t": 3526.7140107112054,
+        "unit": "ft"
+      },
+      {
+        "id": "envelope.buffet",
+        "margin": 0.2924363660011743,
+        "satisfied": true,
+        "t": 1907.7253784795344,
+        "unit": "g"
+      },
+      {
+        "id": "envelope.lift",
+        "margin": 0.6793340504115378,
+        "satisfied": true,
+        "t": 3526.7140107112054,
+        "unit": "g"
+      },
+      {
+        "id": "envelope.load",
+        "margin": 1.0000664801121206,
+        "satisfied": true,
+        "t": 3526.7140107112054,
+        "unit": "g"
+      },
+      {
+        "id": "rta.SYN SYNB",
+        "margin": 1.0074474235486832,
+        "satisfied": true,
+        "t": 1438.9925525764513,
+        "unit": "s"
+      },
+      {
+        "id": "envelope.min_speed",
+        "margin": 1.0099686223315045,
+        "satisfied": true,
+        "t": 3471.7050005103406,
+        "unit": "kt"
+      },
+      {
+        "id": "gate.speed",
+        "margin": 2.3941608628534894,
+        "satisfied": true,
+        "t": 3526.7140107112054,
+        "unit": "kt"
+      }
+    ],
+    "outcome": "verified",
+    "reason": "replay accepted",
+    "replay": {
+      "accepted": true,
+      "fuel_error_kg": 0.02121329445799347,
+      "fuel_nlp_kg": 1193.369663585523,
+      "fuel_replay_kg": 1193.348450291065,
+      "max_crossing_time_error_s": 0.3082188973094162,
+      "max_defect": {
+        "V_mps": 0.030651953876855487,
+        "h_m": 0.3880796589678539,
+        "m_kg": 0.03366116700635757,
+        "s_m": 19.839319066843018
+      },
+      "reason": "accepted",
+      "replay_wall_s": 0.1117962,
+      "rhs_evaluations": 54160,
+      "t_gate_nlp_s": 3527.022229608515,
+      "t_gate_replay_s": 3526.7140107112054,
+      "worst_crossing": "SYNG"
+    },
+    "stats": {
+      "build_wall_s": 1.9142293000040809,
+      "constraints": 1244,
+      "intervals": 105,
+      "iterations": 15,
+      "objective_kg": 1193.5272726121434,
+      "solve_wall_s": 7.107978400003049,
+      "status": "Solve_Succeeded",
+      "success": true,
+      "variables": 805,
+      "warm": true
+    },
+    "wall_s": 58.4924589000002
+  }
+}

@@ -1,0 +1,23 @@
+power throttling (EcoQoS) disabled: yes
+| run | outcome | Ipopt iterations | solve s | build s | NLP fuel kg | replay fuel kg | replay gate s | crossing err s | fuel err kg | max s defect m | intervals |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| MS RK4x1, base mesh | unverified | 94 (1 solve) | 23.60 | 1.80 | 1193.52 | 1193.40 | 3524.8 | 1.150 | 0.124 | 74.3 | 96 |
+| MS RK4x2, base mesh | verified | 92 (1 solve) | 39.16 | 1.91 | 1193.41 | 1193.49 | 3526.3 | 0.567 | 0.087 | 36.4 | 96 |
+| MS RK4x4, base mesh | verified | 85 (1 solve) | 65.71 | 1.87 | 1193.35 | 1193.41 | 3526.6 | 0.358 | 0.063 | 22.9 | 96 |
+| HS, base mesh | unverified | 72 (1 solve) | 18.39 | 1.92 | 1193.53 | 1193.40 | 3524.7 | 1.159 | 0.125 | 74.9 | 96 |
+| HS, 2x mesh | unverified | 218 (1 solve) | 92.61 | 2.02 | 1193.35 | 1193.50 | 3527.8 | 1.058 | 0.148 | 67.6 | 161 |
+| MS RK4x2, coarse mesh (1/2) + 2 refinements | verified | 83 (3 solves) | 23.14 | 5.40 | 1193.71 | 1193.71 | 3529.4 | 0.182 | 0.005 | 11.7 | 69 |
+| MS RK4x2, base mesh + 2 refinements | verified | 120 (3 solves) | 52.34 | 5.46 | 1193.37 | 1193.35 | 3526.7 | 0.308 | 0.021 | 19.8 | 105 |
+| HS, base mesh + 2 refinements | verified | 95 (3 solves) | 24.88 | 5.77 | 1193.34 | 1193.41 | 3528.1 | 0.359 | 0.064 | 23.0 | 105 |
+
+transcription error (replay on the NLP's own smooth model):
+| run | intervals | variables | crossing err s | max s defect m | fuel err kg | beats native |
+|---|---|---|---|---|---|---|
+| MS RK4x1, base mesh | 96 | 742 | 1.095 | 70.79 | 0.1362 | no |
+| MS RK4x2, base mesh | 96 | 742 | 0.626 | 40.12 | 0.0746 | yes |
+| MS RK4x4, base mesh | 96 | 742 | 0.416 | 26.70 | 0.0514 | yes |
+| HS, base mesh | 96 | 1126 | 1.105 | 71.43 | 0.1376 | no |
+| HS, 2x mesh | 161 | 1841 | 1.117 | 71.36 | 0.1362 | no |
+| MS RK4x2, coarse mesh (1/2) + 2 refinements | 69 | 553 | 0.123 | 7.93 | 0.0170 | yes |
+| MS RK4x2, base mesh + 2 refinements | 105 | 805 | 0.242 | 15.59 | 0.0323 | yes |
+| HS, base mesh + 2 refinements | 105 | 1225 | 0.415 | 26.58 | 0.0515 | yes |

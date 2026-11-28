@@ -65,12 +65,34 @@ endif()
 add_library(strangetide_nlp src/nlp/arrival_nlp.cpp)
 target_link_libraries(strangetide_nlp PUBLIC strangetide_nlp_support strangetide::casadi PRIVATE strangetide_warnings)
 if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-    # The wheel's DLLs use MSVCRT and their own libstdc++; this g++ targets the
-    # UCRT. Consumers link libstdc++/libgcc statically and allocate C++ objects
-    # on the MSVCRT heap (src/nlp/msvcrt_heap.cpp), so objects can cross the
-    # CasADi API. At run time the casadi directory must come first on PATH.
+    # The wheel's DLLs use MSVCRT and their own libstdc++. Consumers link
+    # libstdc++/libgcc statically (never importing the wheel's libstdc++ symbols
+    # from another GCC build); at run time the casadi directory must come first
+    # on PATH. A UCRT-targeting g++ (Strawberry 13) also needs every C++
+    # allocation on the MSVCRT heap, the one CasADi's libstdc++ frees on
+    # (src/nlp/msvcrt_heap.cpp); an MSVCRT toolchain already shares it.
+    include(CheckCXXSourceCompiles)
+    check_cxx_source_compiles("
+        #include <cstdio>
+        #if !defined(_UCRT)
+        #error not UCRT
+        #endif
+        int main() { return 0; }" STRANGETIDE_MINGW_UCRT)
+    set(STRANGETIDE_NLP_MSVCRT_BRIDGE "${STRANGETIDE_MINGW_UCRT}" CACHE BOOL
+        "Route C++ allocations of CasADi consumers to the MSVCRT heap (UCRT MinGW toolchains)")
     target_link_options(strangetide_nlp INTERFACE -static-libstdc++ -static-libgcc)
-    target_sources(strangetide_nlp INTERFACE ${PROJECT_SOURCE_DIR}/src/nlp/msvcrt_heap.cpp)
+    if(STRANGETIDE_NLP_MSVCRT_BRIDGE)
+        if(BUILD_SHARED_LIBS)
+            # Replacing operator new/delete inside a DLL splits the heap between
+            # it and its host (a std::vector returned to the host is freed on
+            # the wrong heap: 0xC0000374).
+            message(FATAL_ERROR
+                "STRANGETIDE_WITH_CASADI with a UCRT MinGW toolchain needs the MSVCRT heap bridge, which only "
+                "works in executables: configure with BUILD_SHARED_LIBS=OFF (or use an MSVCRT toolchain).")
+        endif()
+        target_sources(strangetide_nlp INTERFACE ${PROJECT_SOURCE_DIR}/src/nlp/msvcrt_heap.cpp)
+        message(STATUS "CasADi: UCRT toolchain, MSVCRT heap bridge enabled for NLP executables")
+    endif()
 endif()
 
 # Experiment driver (output/<batch>/...).

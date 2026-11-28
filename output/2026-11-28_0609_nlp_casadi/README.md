@@ -1,5 +1,7 @@
 # Batch 2026-11-28 06:09: sparse multiphase NLP (CasADi/Ipopt), warm starts
 
+> **Superseded** after the review-3 fixes: every experiment was rerun in [2026-11-28_1007_nlp_review3](../2026-11-28_1007_nlp_review3/README.md), which lists what changed. SGN-HAN (05) is now replay-verified.
+
 Milestone 5 of [the plan](../../docs/plans/1127_flight_trajectory_implementation_plan.md):
 - a fixed-sequence multiphase NLP on a reduced along-path model;
 - multiple shooting vs Hermite–Simpson collocation, and local mesh refinement;

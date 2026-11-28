@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <map>
 #include <sstream>
+#include <stdexcept>
 
 namespace strangetide::nlp {
 
@@ -34,6 +36,9 @@ namespace mxm {
 // Unqualified calls: argument-dependent lookup finds CasADi's operators.
 inline MX m_sqrt(const MX& v) { return sqrt(v); }
 inline MX m_exp(const MX& v) { return exp(v); }
+inline MX m_log(const MX& v) { return log(v); }
+inline MX m_fmin(const MX& a, const MX& b) { return fmin(a, b); }
+inline MX m_fmax(const MX& a, const MX& b) { return fmax(a, b); }
 inline MX m_sin(const MX& v) { return sin(v); }
 inline MX m_cos(const MX& v) { return cos(v); }
 inline MX m_pow(const MX& a, const MX& b) { return pow(a, b); }
@@ -44,6 +49,7 @@ struct MxMath {
     using S = MX;
     static MX sqrt(const MX& v) { return mxm::m_sqrt(v); }
     static MX exp(const MX& v) { return mxm::m_exp(v); }
+    static MX log(const MX& v) { return mxm::m_log(v); }
     static MX sin(const MX& v) { return mxm::m_sin(v); }
     static MX cos(const MX& v) { return mxm::m_cos(v); }
     static MX pow(const MX& a, const MX& b) { return mxm::m_pow(a, b); }
@@ -54,21 +60,34 @@ namespace {
 
 MX call1(const Function& f, const MX& x) { return f(std::vector<MX>{x}).at(0); }
 
+// Table lookups for the MX stage. Every coordinate is clamped to the table's
+// evaluable (padded knot) range first, exactly as SmoothTable::eval does for the
+// native twin: casadi::Function::bspline returns 0 (with a zero gradient)
+// outside its knots, which a trial iterate beyond the padding would otherwise
+// see as zero thrust, zero temperature or zero radius.
 struct MxLookup {
-    const Function* w = nullptr;
-    const Function* wd[3] = {nullptr, nullptr, nullptr};
-    const Function* r = nullptr;
-    const Function* fidle = nullptr;
-    const Function* fmax = nullptr;
-    const Function* fff = nullptr;
-    const Function* fbuf = nullptr;
+    struct Table {
+        const Function* f = nullptr;
+        const SmoothTable* t = nullptr;
+        // The input, each coordinate clamped to [eval_lo, eval_hi] of its axis.
+        MX in(const std::vector<MX>& x) const {
+            std::vector<MX> c;
+            for (std::size_t k = 0; k < x.size(); ++k) {
+                const SmoothTable::Axis& ax = t->axes()[k];
+                c.push_back(mxm::m_fmin(mxm::m_fmax(x[k], MX(ax.eval_lo)), MX(ax.eval_hi)));
+            }
+            return MX::vertcat(c);
+        }
+        MX operator()(const std::vector<MX>& x) const { return call1(*f, in(x)); }
+    };
+    Table w, wd[3], r, rcurv, fidle, fmax, fff, fbuf;
     bool time_invariant = false;
 
-    MX at(const MX& s, const MX& h, const MX& t) const {
-        return time_invariant ? MX::vertcat({s, h}) : MX::vertcat({s, h, t});
+    std::vector<MX> at(const MX& s, const MX& h, const MX& t) const {
+        return time_invariant ? std::vector<MX>{s, h} : std::vector<MX>{s, h, t};
     }
     void weather(const MX& s, const MX& h, const MX& t, MX* out) const {
-        const MX v = call1(*w, at(s, h, t));
+        const MX v = w(at(s, h, t));
         for (casadi_int i = 0; i < static_cast<casadi_int>(kWeatherFields); ++i) out[i] = v(i);
     }
     void wind_d(int dim, const MX& s, const MX& h, const MX& t, MX* out) const {
@@ -76,17 +95,18 @@ struct MxLookup {
             for (std::size_t i = 0; i < kWindDerivFields; ++i) out[i] = MX(0.0);
             return;
         }
-        const MX v = call1(*wd[dim], at(s, h, t));
+        const MX v = wd[dim](at(s, h, t));
         for (casadi_int i = 0; i < static_cast<casadi_int>(kWindDerivFields); ++i) out[i] = v(i);
     }
     void route(const MX& s, MX* out) const {
-        const MX v = call1(*r, s);
+        const MX v = r({s});
         for (casadi_int i = 0; i < static_cast<casadi_int>(kRouteFields); ++i) out[i] = v(i);
     }
-    MX idle(const MX& hp, const MX& mach) const { return call1(*fidle, MX::vertcat({hp, mach})); }
-    MX max_climb(const MX& hp, const MX& mach) const { return call1(*fmax, MX::vertcat({hp, mach})); }
-    MX fuel_flow(const MX& hp, const MX& mach, const MX& tpe) const { return call1(*fff, MX::vertcat({hp, mach, tpe})); }
-    MX buffet(const MX& mach) const { return call1(*fbuf, mach); }
+    MX curvature(const MX& s) const { return rcurv({s}); }
+    MX idle(const MX& hp, const MX& mach) const { return fidle({hp, mach}); }
+    MX max_climb(const MX& hp, const MX& mach) const { return fmax({hp, mach}); }
+    MX fuel_flow(const MX& hp, const MX& mach, const MX& tpe) const { return fff({hp, mach, tpe}); }
+    MX buffet(const MX& mach) const { return fbuf({mach}); }
 };
 
 Function make_bspline(const std::string& name, const SmoothTable& t) {
@@ -97,7 +117,7 @@ Function make_bspline(const std::string& name, const SmoothTable& t) {
 
 // Aux output rows of the stage function (see ArrivalNlp::aux_names).
 constexpr casadi_int A_CAS = 0, A_MACH = 1, A_HP = 2, A_EAS = 3, A_Q = 4, A_P = 5, A_G = 6, A_CLB = 7, A_CLMAX = 8,
-                     A_RATIO = 9, A_HMSL = 10, A_N = 11;
+                     A_RATIO = 9, A_HMSL = 10, A_N = 11, A_TBANK = 15;
 // State / control rows as CasADi indices.
 constexpr casadi_int cS = 0, cH = 1, cM = 3, cGam = 0, cEta = 1, cSb = 2;
 constexpr casadi_int cNx = static_cast<casadi_int>(kNx), cNu = static_cast<casadi_int>(kNu),
@@ -116,6 +136,16 @@ double now() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+// Residual scale of an event window (s, m, m/s CAS or Mach).
+double window_scale(const WindowSpec& ws) {
+    switch (ws.kind) {
+        case WindowSpec::Kind::Time: return 10.0;
+        case WindowSpec::Kind::Altitude: return 100.0;
+        case WindowSpec::Kind::Speed: return ws.mach ? 0.1 : 10.0;
+    }
+    return 1.0;
+}
+
 }  // namespace
 
 casadi::Function make_stage_function(const Surrogates& sg, const ModelConstants& K, const Dict& options) {
@@ -124,18 +154,22 @@ casadi::Function make_stage_function(const Surrogates& sg, const ModelConstants&
     const Function fwd[3] = {make_bspline("wx_ds", sg.weather_ds), make_bspline("wx_dh", sg.weather_dh),
                              sg.time_invariant ? Function() : make_bspline("wx_dt", sg.weather_dt)};
     const Function fr = make_bspline("route", sg.route);
+    const Function frc = make_bspline("route_curvature", sg.route_curvature);
     const Function fidle = make_bspline("idle", sg.idle);
     const Function fmax = make_bspline("max_climb", sg.max_climb);
     const Function fff = make_bspline("fuel_flow", sg.fuel_flow);
     const Function fbuf = make_bspline("buffet", sg.buffet);
     MxLookup L;
-    L.w = &fw;
-    for (int i = 0; i < 3; ++i) L.wd[i] = &fwd[i];
-    L.r = &fr;
-    L.fidle = &fidle;
-    L.fmax = &fmax;
-    L.fff = &fff;
-    L.fbuf = &fbuf;
+    L.w = {&fw, &sg.weather};
+    L.wd[0] = {&fwd[0], &sg.weather_ds};
+    L.wd[1] = {&fwd[1], &sg.weather_dh};
+    L.wd[2] = {&fwd[2], &sg.weather_dt};
+    L.r = {&fr, &sg.route};
+    L.rcurv = {&frc, &sg.route_curvature};
+    L.fidle = {&fidle, &sg.idle};
+    L.fmax = {&fmax, &sg.max_climb};
+    L.fff = {&fff, &sg.fuel_flow};
+    L.fbuf = {&fbuf, &sg.buffet};
     L.time_invariant = sg.time_invariant;
     const MX x = MX::sym("x", cNx), u = MX::sym("u", cNu), t = MX::sym("t"), fr_ = MX::sym("frac"), cfg = MX::sym("cfg", cCfg);
     std::vector<MX> xs, us, cs;
@@ -145,14 +179,14 @@ casadi::Function make_stage_function(const Surrogates& sg, const ModelConstants&
     const StageEval<MX> e = stage_eval<MxMath>(xs.data(), us.data(), t, fr_, cs.data(), K, L);
     const MX xdot = MX::vertcat({e.sdot, e.hdot, e.vdot, e.mdot});
     const MX aux = MX::vertcat({e.cas, e.mach, e.hp, e.eas, e.q, e.p, e.g, e.cl_buffet, e.cl_max, e.ratio, e.h_msl, e.n,
-                                e.thrust, e.ff, e.temp});
+                                e.thrust, e.ff, e.temp, e.tan_bank});
     return Function("stage", {x, u, t, fr_, cfg}, {xdot, aux}, {"x", "u", "t", "frac", "cfg"}, {"xdot", "aux"},
                     options);
 }
 
 const std::vector<std::string>& ArrivalNlp::aux_names() {
     static const std::vector<std::string> n = {"cas", "mach", "hp", "eas", "q", "p", "g", "cl_buffet",
-                                               "cl_max", "ratio", "h_msl", "n", "thrust", "ff", "temp"};
+                                               "cl_max", "ratio", "h_msl", "n", "thrust", "ff", "temp", "tan_bank"};
     return n;
 }
 
@@ -169,20 +203,33 @@ struct ArrivalNlp::Impl {
     Function solver_cold, solver_warm;
     double build = 0;
 
+    // Rows of one path constraint: nodes (or intervals) first..last.
+    struct PathIdx {
+        casadi_int start = 0;
+        int first = 0, last = 0;
+    };
     struct PhaseIdx {
         casadi_int dur = 0, x = 0, u = 0, xm = -1;
         int n = 0;
         casadi_int g_def = -1, g_mid = -1, g_link = -1;
-        std::map<std::string, std::pair<casadi_int, int>> g_path;  // name -> (start, first node)
+        std::map<std::string, PathIdx> g_path;      // at the nodes
+        std::map<std::string, PathIdx> g_path_mid;  // at the interval midpoints (Hermite-Simpson)
         std::map<std::string, casadi_int> g_event;
     };
     std::vector<PhaseIdx> idx;
     casadi_int nw = 0;
     std::vector<MX> gparts;
     casadi_int ng = 0;
+    Diagnostics diags;
+    Function solver_partial;
 
     Impl(const Problem& p, const ProfileParams& pr, ArrivalSpec sp, const NlpSettings& s)
         : P(p), prof(pr), spec(std::move(sp)), S(s) {}
+
+    [[nodiscard]] std::string transcription_name() const {
+        return std::string(to_string(S.transcription)) +
+               (S.transcription == Transcription::MultipleShooting ? "-rk4x" + std::to_string(S.rk4_steps) : "");
+    }
 
     casadi_int add_g(const MX& expr, double lo, double hi) {
         const casadi_int n = expr.numel();
@@ -197,7 +244,7 @@ struct ArrivalNlp::Impl {
     }
 
     void build_functions() {
-        K = make_model_constants(P.aircraft);
+        K = make_model_constants(P.aircraft, P.model);
         Dict opts;
         if (S.jit) {
             // gcc-style invocation (the shell importer defaults to cl.exe flags on Windows).
@@ -322,6 +369,8 @@ struct ArrivalNlp::Impl {
                 ubx[b + kEta] = 1.0;
                 lbx[b + kSb] = 0.0;
                 ubx[b + kSb] = ph.speedbrake ? 1.0 : 0.0;
+                // The gate requires the speedbrake retracted: none on the last interval.
+                if (ph.gate && P.gate.speedbrake_retracted && i + 1 == I.n) ubx[b + kSb] = 0.0;
             }
         }
 
@@ -380,10 +429,7 @@ struct ArrivalNlp::Impl {
         }
         // ---- linkage ----
         for (std::size_t k = 1; k < np; ++k) {
-            MX link = X[k](Slice(), 0) - X[k - 1](Slice(), idx[k - 1].n);
-            if (spec.phases[k].station_jump != 0.0) {
-                link = link - MX::vertcat({MX(spec.phases[k].station_jump), MX(0.0), MX(0.0), MX(0.0)});
-            }
+            const MX link = X[k](Slice(), 0) - X[k - 1](Slice(), idx[k - 1].n);
             idx[k].g_link = add_g(link / xsc, 0.0, 0.0);
         }
 
@@ -414,47 +460,184 @@ struct ArrivalNlp::Impl {
         }
         const MX XN = MX::horzcat(xn), UN = MX::horzcat(un), TN = MX::horzcat(tn);
         const MX AUX = stage.map(nn)(std::vector<MX>{XN, UN, TN, row(frn), CFGN}).at(1);
+        // Hermite-Simpson: the stage at every interval midpoint (path constraints there too).
+        MX AUXM, XMA;
+        if (hs) {
+            XMA = MX::horzcat(xmid);
+            AUXM = stage.map(ntot)(std::vector<MX>{XMA, UA, T0A + 0.5 * HA, 0.5 * (F0 + F1), CFG}).at(1);
+        }
+        // Left limits: interior node i with the incoming interval's control u_{i-1}
+        // (the control-dependent buffet check; the node outputs above use u_i).
+        std::vector<casadi_int> left0(np, -1);
+        MX AUXL, XL, UL;
+        {
+            std::vector<MX> xl, ul, tl;
+            std::vector<double> frl;
+            std::vector<std::vector<double>> cfgl;
+            casadi_int nl = 0;
+            for (std::size_t k = 0; k < np; ++k) {
+                const PhaseSpec& ph = spec.phases[k];
+                const int n = idx[k].n;
+                if (!ph.buffet || n < 2) continue;
+                left0[k] = nl;
+                nl += n - 1;
+                xl.push_back(X[k](Slice(), Slice(1, n)));
+                ul.push_back(U[k](Slice(), Slice(0, n - 1)));
+                tl.push_back(tnode[k](Slice(), Slice(1, n)));
+                for (int i = 1; i < n; ++i) {
+                    frl.push_back(ph.config.transit ? ph.tau[static_cast<std::size_t>(i)] : 0.0);
+                    cfgl.emplace_back(ph.config.c.begin(), ph.config.c.end());
+                }
+            }
+            if (nl > 0) {
+                DM CFGL = DM::zeros(static_cast<casadi_int>(kCfgSize), nl);
+                for (casadi_int i = 0; i < nl; ++i) {
+                    for (casadi_int j = 0; j < static_cast<casadi_int>(kCfgSize); ++j) {
+                        CFGL(j, i) = cfgl[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)];
+                    }
+                }
+                XL = MX::horzcat(xl);
+                UL = MX::horzcat(ul);
+                AUXL = stage.map(nl)(std::vector<MX>{XL, UL, MX::horzcat(tl), row(frl), CFGL}).at(1);
+            }
+        }
 
         // ---- path constraints ----
+        // A view of stage outputs on a range of columns (nodes, midpoints or left limits).
+        struct View {
+            const MX* aux;
+            const MX* x;
+            const MX* u;
+            casadi_int a, b;
+            [[nodiscard]] MX A(casadi_int r) const { return (*aux)(r, Slice(a, b)); }
+            [[nodiscard]] MX Xr(casadi_int r) const { return (*x)(r, Slice(a, b)); }
+            [[nodiscard]] MX Ur(casadi_int r) const { return (*u)(r, Slice(a, b)); }
+        };
+        const AircraftModel& ac = P.aircraft;
+        auto cap_expr = [&](const SpeedCapSpec& c, const View& v) -> MX {
+            if (c.mach) return (v.A(A_MACH) - c.value) * 10.0;
+            if (!c.speed_limit_floor) return (v.A(A_CAS) - c.value) / 10.0;
+            // The speed limit as the simulator applies it, at every node:
+            // max(limit, Vmin clean + 10 kt) in CAS (Vmin clean falls with mass and altitude).
+            const MX vmin_eas = K.clean_min_speed_ratio *
+                                sqrt(2.0 * v.Xr(cM) * phys::g0 / (phys::rho0 * K.wing_area * K.clean_cl_max));
+            const MX vmin_cas = cas_from_mach_p<MxMath>(vmin_eas * v.A(A_MACH) / v.A(A_EAS), v.A(A_P));
+            const MX limit = fmax(MX(c.value + c.backoff), vmin_cas + 10.0 * units::kt) - c.backoff;
+            return (v.A(A_CAS) - limit) / 10.0;
+        };
+        auto min_speed_expr = [&](const PhaseSpec& ph, const View& v) -> MX {
+            // EAS above the minimum operating speed (ratio x 1 g stall EAS) plus a back-off.
+            const MX stall = sqrt(2.0 * v.Xr(cM) * phys::g0 / (phys::rho0 * K.wing_area * v.A(A_CLMAX)));
+            return (v.A(A_EAS) - v.A(A_RATIO) * stall - ph.min_speed_backoff) / 10.0;
+        };
+        auto buffet_expr = [&](const View& v) -> MX {
+            const MX mg = v.Xr(cM) * v.A(A_G);
+            const MX nb = v.A(A_Q) * K.wing_area * (v.A(A_CLB) + K.cl_speedbrake * v.Ur(cSb)) / mg;
+            return nb - v.A(A_N);
+        };
+        auto reserve_expr = [&](const View& v) -> MX {
+            return v.A(A_Q) * K.wing_area * v.A(A_CLB) / (v.Xr(cM) * v.A(A_G)) - ac.maneuver_reserve_g;
+        };
+        auto ceiling_expr = [&](const View& v) -> MX {
+            return (ac.max_operating_pressure_altitude - v.A(A_HP)) / 100.0;
+        };
+        // The same constraint at the shared boundary node of phase k-1 (linked
+        // states): the node-0 copy would duplicate it (redundant when active).
+        auto same_cap = [](const PhaseSpec& p, const SpeedCapSpec& c) {
+            return std::any_of(p.caps.begin(), p.caps.end(), [&](const SpeedCapSpec& o) {
+                return o.id == c.id && o.mach == c.mach && o.lower == c.lower && o.speed_limit_floor == c.speed_limit_floor &&
+                       std::abs(o.value - c.value) < 1e-12 && std::abs(o.backoff - c.backoff) < 1e-12;
+            });
+        };
+        auto same_config_at_boundary = [](const PhaseSpec& a, const PhaseSpec& b) {
+            for (std::size_t j = 0; j < kCfgSize; j += 2) {
+                if (std::abs(a.config.c[j + 1] - b.config.c[j]) > 1e-12) return false;
+            }
+            return true;
+        };
+        double end_level = kNaN;  // pressure altitude pinned at the previous phase's last node
         for (std::size_t k = 0; k < np; ++k) {
             const PhaseSpec& ph = spec.phases[k];
+            const PhaseSpec* prev = k > 0 ? &spec.phases[k - 1] : nullptr;
             PhaseIdx& I = idx[k];
-            const int first = k == 0 ? 1 : 0;
-            const casadi_int a = col0[k] + first, b = col0[k] + I.n + 1;
-            if (b <= a) continue;
-            auto A = [&](casadi_int r) { return AUX(r, Slice(a, b)); };
-            auto Xr = [&](casadi_int r) { return XN(r, Slice(a, b)); };
-            auto Ur = [&](casadi_int r) { return UN(r, Slice(a, b)); };
-            auto path = [&](const std::string& name, const MX& e, double lo, double hi) {
-                I.g_path[name] = {add_g(e, lo, hi), first};
+            const int n = I.n;
+            const casadi_int c0 = col0[k];
+            // First node of a state-only constraint: 1 for the fixed initial node
+            // and where phase k-1 already imposes it at the shared node.
+            auto first_of = [&](bool dup) { return k == 0 || dup ? 1 : 0; };
+            auto node_path = [&](const std::string& name, int first, const std::function<MX(const View&)>& e, double lo,
+                                 double hi) {
+                if (first > n) return;
+                const View v{&AUX, &XN, &UN, c0 + first, c0 + n + 1};
+                I.g_path[name] = {add_g(e(v), lo, hi), first, n};
+            };
+            casadi_int m0 = 0;  // first midpoint column of this phase
+            for (std::size_t q = 0; q < k; ++q) m0 += idx[q].n;
+            auto mid_path = [&](const std::string& name, const std::function<MX(const View&)>& e, double lo, double hi) {
+                if (!hs || n < 1) return;
+                const View v{&AUXM, &XMA, &UA, m0, m0 + n};
+                I.g_path_mid[name] = {add_g(e(v), lo, hi), 0, n - 1};
             };
             for (const SpeedCapSpec& c : ph.caps) {
-                const MX e = c.mach ? (A(A_MACH) - c.value) * 10.0 : (A(A_CAS) - c.value) / 10.0;
-                if (c.lower) path(c.id, e, 0.0, kInf); else path(c.id, e, -kInf, 0.0);
+                const auto e = [&](const View& v) { return cap_expr(c, v); };
+                const double lo = c.lower ? 0.0 : -kInf, hi = c.lower ? kInf : 0.0;
+                node_path(c.id, first_of(prev && same_cap(*prev, c)), e, lo, hi);
+                mid_path(c.id, e, lo, hi);
             }
             {
-                // EAS above the minimum operating speed (ratio x 1 g stall EAS) plus a back-off.
-                const MX stall = sqrt(2.0 * Xr(cM) * phys::g0 / (phys::rho0 * K.wing_area * A(A_CLMAX)));
-                path("min_speed", (A(A_EAS) - A(A_RATIO) * stall - ph.min_speed_backoff) / 10.0, 0.0, kInf);
+                const bool dup = prev && same_config_at_boundary(*prev, ph) &&
+                                 std::abs(prev->min_speed_backoff - ph.min_speed_backoff) < 1e-12;
+                const auto e = [&](const View& v) { return min_speed_expr(ph, v); };
+                node_path("min_speed", first_of(dup), e, 0.0, kInf);
+                mid_path("min_speed", e, 0.0, kInf);
             }
             if (ph.buffet) {
-                const MX mg = Xr(cM) * A(A_G);
-                const MX nb = A(A_Q) * K.wing_area * (A(A_CLB) + K.cl_speedbrake * Ur(cSb)) / mg;
-                path("buffet", nb - A(A_N), 0.0, kInf);
+                // Control-dependent: every node with its own control (node 0 of phase 0
+                // too: u_0 is free), interior nodes also with the incoming control.
+                node_path("buffet", 0, buffet_expr, 0.0, kInf);
+                mid_path("buffet", buffet_expr, 0.0, kInf);
+                if (left0[k] >= 0) {
+                    const View v{&AUXL, &XL, &UL, left0[k], left0[k] + n - 1};
+                    I.g_path["buffet_left"] = {add_g(buffet_expr(v), 0.0, kInf), 1, n - 1};
+                }
                 if (ph.buffet_reserve) {
-                    path("buffet_reserve", A(A_Q) * K.wing_area * A(A_CLB) / mg - P.aircraft.maneuver_reserve_g, 0.0, kInf);
+                    node_path("buffet_reserve", first_of(prev && prev->buffet && prev->buffet_reserve), reserve_expr, 0.0,
+                              kInf);
+                    mid_path("buffet_reserve", reserve_expr, 0.0, kInf);
                 }
             }
-            if (ph.ceiling) path("ceiling", (P.aircraft.max_operating_pressure_altitude - A(A_HP)) / 100.0, 0.0, kInf);
+            if (ph.ceiling) {
+                node_path("ceiling", first_of(prev && prev->ceiling), ceiling_expr, 0.0, kInf);
+                mid_path("ceiling", ceiling_expr, 0.0, kInf);
+            }
+            if (ph.max_bank < 1e100) {
+                // The coordinated turn on an arc within the commanded bank (less a back-off).
+                const double tb = std::tan(std::max(ph.max_bank, 1.0 * units::deg));
+                const auto e = [&](const View& v) {
+                    const MX t = v.A(A_TBANK);
+                    return (t * t - tb * tb) / (tb * tb);
+                };
+                const bool dup = prev && std::abs(prev->max_bank - ph.max_bank) < 1e-12;
+                node_path("turn.bank", first_of(dup), e, -kInf, 0.0);
+                mid_path("turn.bank", e, -kInf, 0.0);
+            }
+            double level_here = kNaN;
             if (ph.level) {
                 if (!std::isnan(ph.level_hp)) {
-                    path("level", (A(A_HP) - ph.level_hp) / 100.0, 0.0, 0.0);
-                } else if (I.n >= 1) {
-                    const casadi_int c0 = col0[k];
-                    const MX hp = AUX(A_HP, Slice(c0 + 1, c0 + I.n + 1)) - AUX(A_HP, c0);
-                    I.g_path["level"] = {add_g(hp / 100.0, 0.0, 0.0), 1};
+                    // A cruise level: node 0 is the previous level phase's last node
+                    // (linkage), already at this level when that phase is level there.
+                    const bool dup = prev && !std::isnan(end_level) && std::abs(end_level - ph.level_hp) < 1e-9;
+                    node_path("level", first_of(dup), [&](const View& v) { return (v.A(A_HP) - ph.level_hp) / 100.0; },
+                              0.0, 0.0);
+                    level_here = ph.level_hp;
+                } else if (n >= 1) {
+                    // A hold: level at its entry (node 0) altitude.
+                    const MX hp = AUX(A_HP, Slice(c0 + 1, c0 + n + 1)) - AUX(A_HP, c0);
+                    I.g_path["level"] = {add_g(hp / 100.0, 0.0, 0.0), 1, n};
+                    level_here = end_level;
                 }
             }
+            end_level = level_here;
         }
 
         // ---- events ----
@@ -466,7 +649,7 @@ struct ArrivalNlp::Impl {
             if (ph.end == PhaseSpec::End::Station) {
                 I.g_event["station"] = add_g((X[k](cS, I.n) - ph.end_station) / 100.0, 0.0, 0.0);
             } else if (ph.end == PhaseSpec::End::BaroAltitude) {
-                const MX hq = baro_altitude_tropo<MxMath>(AUX(A_P, ce), ph.end_setting);
+                const MX hq = baro_altitude_std<MxMath>(AUX(A_P, ce), ph.end_setting);
                 I.g_event["capture"] = add_g((hq - ph.end_altitude) / 100.0, 0.0, 0.0);
             }
             for (std::size_t j = 0; j < ph.end_windows.size(); ++j) {
@@ -482,7 +665,7 @@ struct ArrivalNlp::Impl {
                     case WindowSpec::Kind::Altitude:
                         switch (ws.datum) {
                             case AltitudeDatum::PressureAltitude: e = AUX(A_HP, ce); break;
-                            case AltitudeDatum::Qnh: e = baro_altitude_tropo<MxMath>(AUX(A_P, ce), ws.setting); break;
+                            case AltitudeDatum::Qnh: e = baro_altitude_std<MxMath>(AUX(A_P, ce), ws.setting); break;
                             case AltitudeDatum::Msl: e = AUX(A_HMSL, ce); break;
                             case AltitudeDatum::Ellipsoidal: e = X[k](cH, I.n); break;
                         }
@@ -527,7 +710,9 @@ struct ArrivalNlp::Impl {
         g = MX::vertcat(gparts);
     }
 
-    Function make_solver(bool warm) const {
+    // warm: 0 cold, 1 dual warm start from an optimal record of the same
+    // structure, 2 dual warm start across a partial splice (moderate options).
+    Function make_solver(int warm) const {
         Dict ip;
         ip["max_iter"] = S.max_iter;
         ip["tol"] = S.tol;
@@ -540,9 +725,9 @@ struct ArrivalNlp::Impl {
         ip["sb"] = "yes";
         ip["linear_solver"] = S.linear_solver;
         ip["max_wall_time"] = S.max_wall_time;
-        ip["mu_strategy"] = warm ? S.warm_mu_strategy : S.mu_strategy;
+        ip["mu_strategy"] = warm == 1 ? S.warm_mu_strategy : warm == 2 ? S.partial_warm_mu_strategy : S.mu_strategy;
         if (!S.exact_hessian) ip["hessian_approximation"] = "limited-memory";
-        if (warm) {
+        if (warm == 1) {
             ip["warm_start_init_point"] = "yes";
             ip["warm_start_bound_push"] = S.warm_bound_push;
             ip["warm_start_bound_frac"] = S.warm_bound_frac;
@@ -550,13 +735,21 @@ struct ArrivalNlp::Impl {
             ip["warm_start_slack_bound_frac"] = S.warm_slack_bound_frac;
             ip["warm_start_mult_bound_push"] = S.warm_mult_bound_push;
             ip["mu_init"] = S.warm_mu_init;
+        } else if (warm == 2) {
+            ip["warm_start_init_point"] = "yes";
+            ip["warm_start_bound_push"] = S.partial_warm_bound_push;
+            ip["warm_start_bound_frac"] = S.partial_warm_bound_push;
+            ip["warm_start_slack_bound_push"] = S.partial_warm_bound_push;
+            ip["warm_start_slack_bound_frac"] = S.partial_warm_bound_push;
+            ip["warm_start_mult_bound_push"] = S.partial_warm_bound_push;
+            ip["mu_init"] = S.partial_warm_mu_init;
         }
         Dict opts;
         opts["ipopt"] = ip;
         opts["print_time"] = false;
         opts["error_on_fail"] = false;
-        return casadi::nlpsol(warm ? "arrival_warm" : "arrival_cold", "ipopt", casadi::MXDict{{"x", w}, {"f", f}, {"g", g}},
-                              opts);
+        const char* name = warm == 1 ? "arrival_warm" : warm == 2 ? "arrival_warm_partial" : "arrival_cold";
+        return casadi::nlpsol(name, "ipopt", casadi::MXDict{{"x", w}, {"f", f}, {"g", g}}, opts);
     }
 
     // ---- packing ----
@@ -608,21 +801,27 @@ struct ArrivalNlp::Impl {
             if (I.g_link >= 0) {
                 for (std::size_t j = 0; j < kNx; ++j) lg[static_cast<std::size_t>(I.g_link) + j] = r.lam_link[j];
             }
-            for (const auto& [name, pos] : I.g_path) {
-                const auto it = r.lam_path.find(name);
-                if (it == r.lam_path.end()) continue;
-                for (int i = pos.second; i <= I.n; ++i) {
-                    const auto ii = static_cast<std::size_t>(i);
-                    if (ii < it->second.size()) {
-                        lg[static_cast<std::size_t>(pos.first) + ii - static_cast<std::size_t>(pos.second)] = it->second[ii];
+            auto put = [&](const std::map<std::string, PathIdx>& rows, const std::map<std::string, std::vector<double>>& lam) {
+                for (const auto& [name, pos] : rows) {
+                    const auto it = lam.find(name);
+                    if (it == lam.end()) continue;
+                    for (int i = pos.first; i <= pos.last; ++i) {
+                        const auto ii = static_cast<std::size_t>(i);
+                        if (ii < it->second.size()) lg[static_cast<std::size_t>(pos.start + (i - pos.first))] = it->second[ii];
                     }
                 }
-            }
+            };
+            put(I.g_path, r.lam_path);
+            put(I.g_path_mid, r.lam_path_mid);
             for (const auto& [name, at] : I.g_event) {
                 const auto it = r.lam_event.find(name);
                 if (it != r.lam_event.end()) lg[static_cast<std::size_t>(at)] = it->second;
             }
         }
+        // The initial point inside the variable bounds (a spliced or remapped
+        // record can carry a control another phase kind allows, e.g. gamma > 0
+        // mapped into a descent, or a speedbrake into a cruise).
+        for (std::size_t i = 0; i < x0.size(); ++i) x0[i] = std::clamp(x0[i], lbx[i], ubx[i]);
     }
 
     static NlpX lerp_state(const NlpX& a, const NlpX& b) {
@@ -633,8 +832,7 @@ struct ArrivalNlp::Impl {
 
     WarmStart unpack(const std::vector<double>& x, const std::vector<double>& lx, const std::vector<double>& lg) const {
         WarmStart ws;
-        ws.transcription = std::string(to_string(S.transcription)) +
-                           (S.transcription == Transcription::MultipleShooting ? "-rk4x" + std::to_string(S.rk4_steps) : "");
+        ws.transcription = transcription_name();
         ws.source = "nlp";
         ws.has_duals = true;
         ws.gate_station = spec.gate_station;
@@ -695,13 +893,18 @@ struct ArrivalNlp::Impl {
             if (I.g_link >= 0) {
                 for (std::size_t j = 0; j < kNx; ++j) r.lam_link[j] = lg[static_cast<std::size_t>(I.g_link) + j];
             }
-            for (const auto& [name, pos] : I.g_path) {
-                std::vector<double> v(static_cast<std::size_t>(I.n) + 1, 0.0);
-                for (int i = pos.second; i <= I.n; ++i) {
-                    v[static_cast<std::size_t>(i)] = lg[static_cast<std::size_t>(pos.first) + static_cast<std::size_t>(i - pos.second)];
+            auto get = [&](const std::map<std::string, PathIdx>& rows, std::size_t size,
+                           std::map<std::string, std::vector<double>>& lam) {
+                for (const auto& [name, pos] : rows) {
+                    std::vector<double> v(size, 0.0);
+                    for (int i = pos.first; i <= pos.last; ++i) {
+                        v[static_cast<std::size_t>(i)] = lg[static_cast<std::size_t>(pos.start + (i - pos.first))];
+                    }
+                    lam[name] = std::move(v);
                 }
-                r.lam_path[name] = std::move(v);
-            }
+            };
+            get(I.g_path, static_cast<std::size_t>(I.n) + 1, r.lam_path);
+            get(I.g_path_mid, static_cast<std::size_t>(I.n), r.lam_path_mid);
             for (const auto& [name, at] : I.g_event) r.lam_event[name] = lg[static_cast<std::size_t>(at)];
             r.s_begin = r.x.front()[kS];
             r.s_end = r.x.back()[kS];
@@ -712,12 +915,21 @@ struct ArrivalNlp::Impl {
     }
 };
 
+
 ArrivalNlp::ArrivalNlp(const Problem& problem, const ProfileParams& profile, ArrivalSpec spec, const NlpSettings& settings)
     : impl_(std::make_unique<Impl>(problem, profile, std::move(spec), settings)) {
     const double t0 = now();
     Impl& I = *impl_;
-    Diagnostics d;
-    I.sg = surrogates_for(problem, I.spec, settings.surrogate, d);
+    if (I.spec.phases.empty()) throw std::invalid_argument("ArrivalNlp: the arrival spec has no phases");
+    for (const PhaseSpec& p : I.spec.phases) {
+        if (p.intervals() < 1) throw std::invalid_argument("ArrivalNlp: phase " + p.id + " has no interval");
+    }
+    I.sg = surrogates_for(problem, I.spec, settings.surrogate, I.diags);
+    if (I.diags.has_errors()) {
+        // An unphysical surrogate (e.g. a fuel-flow spline dipping negative) is
+        // never optimized on.
+        throw std::runtime_error("surrogate checks failed: " + I.diags.to_string());
+    }
     I.build_functions();
     I.build_nlp();
     I.build = now() - t0;
@@ -727,38 +939,51 @@ ArrivalNlp::~ArrivalNlp() = default;
 
 const ArrivalSpec& ArrivalNlp::spec() const { return impl_->spec; }
 const Surrogates& ArrivalNlp::surrogates() const { return impl_->sg; }
+const Diagnostics& ArrivalNlp::diagnostics() const { return impl_->diags; }
 double ArrivalNlp::build_wall() const { return impl_->build; }
 const casadi::Function& ArrivalNlp::stage_function() const { return impl_->stage; }
 
-bool ArrivalNlp::set_window(const std::string& id, double lower, double upper) {
+bool ArrivalNlp::set_window(const std::string& id, double lower, double upper, std::optional<bool> mach) {
     Impl& I = *impl_;
-    bool found = false;
+    struct Hit {
+        std::size_t phase, window;
+    };
+    std::vector<Hit> hits;
     for (std::size_t k = 0; k < I.spec.phases.size(); ++k) {
-        PhaseSpec& ph = I.spec.phases[k];
+        const PhaseSpec& ph = I.spec.phases[k];
         for (std::size_t j = 0; j < ph.end_windows.size(); ++j) {
-            WindowSpec& ws = ph.end_windows[j];
+            const WindowSpec& ws = ph.end_windows[j];
             if (ws.id != id) continue;
-            ws.lower = lower;
-            ws.upper = upper;
-            const double sc = ws.kind == WindowSpec::Kind::Time ? 10.0
-                              : ws.kind == WindowSpec::Kind::Altitude ? 100.0
-                              : ws.mach ? 0.1 : 10.0;
-            const auto at = static_cast<std::size_t>(I.idx[k].g_event.at(ws.id + "@" + std::to_string(j)));
-            I.lbg[at] = lower > -1e100 ? lower / sc : -kInf;
-            I.ubg[at] = upper < 1e100 ? upper / sc : kInf;
-            found = true;
+            if (mach && (ws.kind != WindowSpec::Kind::Speed || ws.mach != *mach)) continue;
+            hits.push_back({k, j});
         }
     }
-    return found;
+    // One window only: a CAS/Mach pair of one restriction needs the basis
+    // (the same numbers cannot bound both).
+    if (hits.size() != 1) return false;
+    PhaseSpec& ph = I.spec.phases[hits[0].phase];
+    WindowSpec& ws = ph.end_windows[hits[0].window];
+    ws.lower = lower;
+    ws.upper = upper;
+    const double sc = window_scale(ws);
+    const auto at = static_cast<std::size_t>(I.idx[hits[0].phase].g_event.at(ws.id + "@" + std::to_string(hits[0].window)));
+    I.lbg[at] = lower > -1e100 ? lower / sc : -kInf;
+    I.ubg[at] = upper < 1e100 ? upper / sc : kInf;
+    return true;
 }
 
 NlpSolveStats ArrivalNlp::solve(const WarmStart& init, bool warm, WarmStart& solution) {
     Impl& I = *impl_;
     NlpSolveStats st;
-    // A dual warm start needs multipliers from an optimal solve; otherwise only
-    // the primal point is reused, with the cold options.
+    // A dual warm start needs multipliers from an optimal solve of the same
+    // transcription; otherwise only the primal point is reused, with the cold
+    // options. A record spliced across a structure change (phases filled or
+    // remapped with zero duals, spans rescaled) gets moderate warm options.
     if (warm && !(init.has_duals && init.duals_optimal)) warm = false;
+    if (warm && init.transcription != I.transcription_name()) warm = false;
+    const int mode = !warm ? 0 : init.partial ? 2 : 1;
     st.warm = warm;
+    st.partial_warm = mode == 2;
     st.variables = static_cast<int>(I.nw);
     st.constraints = static_cast<int>(I.ng);
     st.intervals = I.spec.total_intervals();
@@ -768,8 +993,8 @@ NlpSolveStats ArrivalNlp::solve(const WarmStart& init, bool warm, WarmStart& sol
         return st;
     }
     const double tb = now();
-    Function& solver = warm ? I.solver_warm : I.solver_cold;
-    if (solver.is_null()) solver = I.make_solver(warm);
+    Function& solver = mode == 1 ? I.solver_warm : mode == 2 ? I.solver_partial : I.solver_cold;
+    if (solver.is_null()) solver = I.make_solver(mode);
     st.build_wall = I.build + (now() - tb);
     std::vector<double> x0, lx, lg;
     I.pack(init, x0, lx, lg);
@@ -811,59 +1036,82 @@ NlpSolveStats ArrivalNlp::solve(const WarmStart& init, bool warm, WarmStart& sol
 
 // ---------------------------------------------------------------------------
 
+namespace {
+
+// One solve of the refinement loop.
+struct Round {
+    int index = 0;
+    ArrivalSpec spec;
+    WarmStart solution;
+    NlpSolveStats stats;
+};
+
+Trajectory no_trajectory(const ArrivalSpec& spec, const std::string& reason) {
+    // Never a vacuous ReachedGate/feasible default: no verified trajectory exists.
+    Trajectory t;
+    t.status = RunStatus::IntegrationFailure;
+    t.status_detail = "no verified trajectory: " + reason;
+    t.t_start = t.t_end = spec.t0;
+    t.mass_start = t.mass_end = spec.x0[kM];
+    t.objective = kNaN;
+    MarginRecord m;
+    m.id = "nlp.verified";
+    m.kind = "termination";
+    m.unit = "state";
+    m.margin = -1.0;
+    m.evaluated = true;
+    m.leg_index = spec.gate_leg;
+    t.margins.push_back(m);
+    return t;
+}
+
+}  // namespace
+
 NlpResult solve_arrival(const Problem& problem, const ProfileParams& profile, ArrivalSpec spec, const WarmStart& init,
                         bool warm, const NlpSettings& settings, const ArrivalOptions& options,
                         const Trajectory* fallback) {
     const double t0 = now();
     NlpResult res;
+    // Only a feasible fallback is a verified fallback.
+    const Trajectory* fb = fallback && fallback->feasible() ? fallback : nullptr;
+    if (fallback && !fb) {
+        res.diagnostics.warning("nlp.fallback.infeasible",
+                                "the fallback trajectory is not feasible: it is neither returned nor compared against",
+                                "solve_arrival");
+    }
     WarmStart start = init;
     bool use_warm = warm;
-    std::optional<std::pair<ArrivalSpec, WarmStart>> last_ok;  // the last converged round
+    std::vector<Round> converged;  // every converged round, in order
+    std::optional<Round> last;     // the last round that produced an iterate
+    std::string stop;              // why the loop ended before refinement finished (if it did)
     for (int round = 0;; ++round) {
         std::unique_ptr<ArrivalNlp> nlp;
         try {
             nlp = std::make_unique<ArrivalNlp>(problem, profile, spec, settings);
         } catch (const std::exception& e) {
-            res.outcome = NlpOutcome::Failed;
-            res.reason = std::string("NLP construction failed: ") + e.what();
+            stop = "NLP construction failed (round " + std::to_string(round) + "): " + e.what();
             break;
         }
+        res.diagnostics.append(nlp->diagnostics());
         WarmStart sol;
         const NlpSolveStats st = nlp->solve(start, use_warm, sol);
         res.rounds.push_back(st);
-        res.stats = st;
-        res.spec = nlp->spec();
-        if ((sol.phases.empty() || !st.success) && last_ok) {
-            // A refinement round failed: keep the previous converged round.
-            res.spec = last_ok->first;
-            res.solution = last_ok->second;
-            res.outcome = NlpOutcome::Unverified;
-            res.reason = "refinement round failed (" + st.status + "); kept the previous round";
-            break;
-        }
         if (sol.phases.empty()) {
-            res.outcome = NlpOutcome::Failed;
-            res.reason = "solver produced no iterate: " + st.status;
+            stop = "solver produced no iterate (round " + std::to_string(round) + "): " + st.status;
             break;
         }
-        if (st.success) last_ok = std::make_pair(spec, sol);
-        res.solution = sol;
-        res.nlp_fuel = spec.x0[kM] - sol.phases.back().x.back()[kM];
-        res.nlp_time = sol.t_end;
-        if (st.success) {
-            res.outcome = NlpOutcome::Unverified;  // until replay decides
-            res.reason = "Ipopt: " + st.status;
-        } else {
-            res.outcome = NlpOutcome::Failed;
-            res.reason = "Ipopt: " + st.status;
+        last = Round{round, nlp->spec(), sol, st};
+        if (!st.success) {
+            stop = "Ipopt (round " + std::to_string(round) + "): " + st.status;
+            break;
         }
+        converged.push_back(*last);
         // Mesh refinement on the smooth model (only for a converged iterate).
-        if (st.success && round < options.refine_rounds) {
+        if (round < options.refine_rounds) {
             const auto err = interval_errors(problem, nlp->surrogates(), spec, sol, options.refine_tolerance);
             ArrivalSpec refined = spec;
-            if (refine_mesh(refined, err, options.max_intervals_per_phase) > 0) {
-                SpliceReport rep;
-                start = splice_warm_start(sol, refined, sol, {}, &rep);
+            if (refine_mesh(refined, err, options.max_intervals_per_phase, &sol) > 0) {
+                start = splice_warm_start(sol, refined, sol, {}, nullptr);
                 spec = std::move(refined);
                 use_warm = true;
                 continue;
@@ -871,39 +1119,82 @@ NlpResult solve_arrival(const Problem& problem, const ProfileParams& profile, Ar
         }
         break;
     }
-    if (!res.solution.phases.empty() && res.outcome != NlpOutcome::Failed) {
-        res.replay = replay_nlp(problem, profile, res.spec, res.solution, settings.replay);
-        if (res.replay->accepted) {
-            res.outcome = NlpOutcome::Verified;
-            res.reason = "replay accepted";
-            res.trajectory = res.replay->trajectory;
-            // Selection by replayed objective, as the native optimizer: a verified
-            // iterate that does not beat the verified fallback does not replace it.
-            res.improved = true;
-            if (fallback && fallback->feasible()) {
-                res.tie_tolerance = std::max(settings.replay.fuel_absolute,
-                                             settings.replay.fuel_fraction * res.replay->trajectory.fuel_used);
-                if (res.replay->trajectory.objective > fallback->objective - res.tie_tolerance) {
-                    res.improved = false;
-                    res.fallback = true;
-                    res.trajectory = *fallback;
-                    std::ostringstream os;
-                    os << "replay accepted, but the replayed objective " << res.replay->trajectory.objective
-                       << " kg does not beat the verified fallback's " << fallback->objective << " kg";
-                    res.reason = os.str();
-                }
-            }
-        } else {
-            res.outcome = NlpOutcome::Unverified;
-            res.reason = "replay rejected the iterate: " + res.replay->reason;
-        }
-    } else if (!res.solution.phases.empty()) {
-        res.replay = replay_nlp(problem, profile, res.spec, res.solution, settings.replay);
+
+    // Every converged round is replayed; the verified one with the lowest
+    // replayed objective is the candidate (the latest on a tie): a refinement
+    // round that fails replay, or converges worse, never discards a verified
+    // earlier round.
+    std::vector<NlpReplayReport> reports;
+    std::optional<std::size_t> best;
+    for (const Round& r : converged) reports.push_back(replay_nlp(problem, profile, r.spec, r.solution, settings.replay));
+    for (std::size_t i = converged.size(); i-- > 0;) {
+        if (!reports[i].accepted) continue;
+        const double tie = std::max(settings.replay.fuel_absolute, settings.replay.fuel_fraction * reports[i].fuel_replay);
+        if (!best || reports[i].trajectory.objective < reports[*best].trajectory.objective - tie) best = i;
     }
-    if (res.outcome != NlpOutcome::Verified) {
-        // Never report an unverified iterate: the verified fallback stays the answer.
-        res.fallback = fallback != nullptr;
-        if (fallback) res.trajectory = *fallback;
+    auto take = [&](const Round& r) {
+        res.spec = r.spec;
+        res.solution = r.solution;
+        res.stats = r.stats;
+        res.round = r.index;
+        res.nlp_fuel = r.spec.x0[kM] - r.solution.phases.back().x.back()[kM];
+        res.nlp_time = r.solution.t_end;
+    };
+    if (best) {
+        take(converged[*best]);
+        res.replay = std::move(reports[*best]);
+        res.outcome = NlpOutcome::Verified;
+        res.reason = "replay accepted";
+        if (*best + 1 != converged.size()) {
+            res.reason += " (round " + std::to_string(converged[*best].index) + "; the later round " +
+                          (reports.back().accepted ? "verified with a higher objective" : "was rejected: " + reports.back().reason) +
+                          ")";
+        }
+        if (!stop.empty()) res.reason += "; " + stop;
+    } else if (!converged.empty()) {
+        take(converged.back());
+        res.replay = std::move(reports.back());
+        res.outcome = NlpOutcome::Unverified;
+        res.reason = "replay rejected the iterate: " + res.replay->reason;
+        if (!stop.empty()) res.reason += "; " + stop;
+    } else if (last) {
+        take(*last);
+        res.replay = replay_nlp(problem, profile, last->spec, last->solution, settings.replay);  // diagnostic
+        res.outcome = NlpOutcome::Failed;
+        res.reason = stop;
+    } else {
+        res.spec = spec;
+        res.outcome = NlpOutcome::Failed;
+        res.reason = stop.empty() ? "no solve" : stop;
+        if (!res.rounds.empty()) res.stats = res.rounds.back();
+    }
+
+    if (res.outcome == NlpOutcome::Verified) {
+        res.trajectory = res.replay->trajectory;
+        res.improved = true;
+        if (fb) {
+            // Selection by replayed objective over the same flight, as the native
+            // optimizer: a verified iterate that does not beat the verified
+            // fallback does not replace it. A fallback starting before the NLP is
+            // compared (and returned) spliced with the NLP trajectory at t0.
+            const FallbackComparison c = compare_with_fallback(problem, res.spec, res.replay->trajectory, *fb, settings.replay);
+            res.tie_tolerance = c.tie_tolerance;
+            res.candidate_objective = c.candidate_objective;
+            res.fallback_objective = c.fallback_objective;
+            if (c.improved) {
+                res.trajectory = c.trajectory;
+            } else {
+                res.improved = false;
+                res.fallback = true;
+                res.trajectory = *fb;
+                res.reason = "replay accepted, but " + c.reason;
+            }
+        }
+    } else {
+        // Never report an unverified iterate: the verified fallback stays the
+        // answer, and without one there is no trajectory (never a default one).
+        res.fallback = fb != nullptr;
+        res.trajectory = fb ? *fb : no_trajectory(res.spec, res.reason);
     }
     res.wall_time = now() - t0;
     return res;

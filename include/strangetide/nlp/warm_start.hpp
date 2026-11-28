@@ -13,10 +13,15 @@
 // Multiplier conventions used when the mesh or the structure changes:
 //  - defect and linkage multipliers approximate the costate at the interval
 //    end: interpolated in normalized time, not scaled;
-//  - a node path-constraint multiplier is a density times the node's
-//    trapezoidal weight: interpolated, then scaled by w_new / w_old;
-//  - control-bound multipliers scale with the interval length;
+//  - an interior node multiplier (path constraint or state bound) is a density
+//    times the node's trapezoidal weight: interpolated, then scaled by
+//    w_new / w_old; at the phase's end nodes it can carry an O(1) impulse (a
+//    level-off, a fixed state) and is copied unscaled;
+//  - control-bound and midpoint multipliers scale with the interval length;
 //  - event and duration multipliers are copied by name.
+// A span change by a factor r (splicing) scales the interval lengths, so every
+// length-proportional multiplier by r as well; a linkage multiplier is kept only
+// when the previous phase is the same predecessor, matched too.
 //
 // CasADi-free: this runs (and is tested) in every toolchain.
 
@@ -48,7 +53,8 @@ struct PhaseRecord {
     std::vector<NlpX> lam_defect;      // N: end-of-interval defects (continuity)
     std::vector<NlpX> lam_defect_mid;  // N: midpoint defects (collocation)
     NlpX lam_link{};                   // linkage to the previous phase
-    std::map<std::string, std::vector<double>> lam_path;  // N + 1 per path-constraint name
+    std::map<std::string, std::vector<double>> lam_path;      // N + 1 per path-constraint name (nodes)
+    std::map<std::string, std::vector<double>> lam_path_mid;  // N per name (interval midpoints, collocation)
     std::map<std::string, double> lam_event;              // per event-constraint name
 
     [[nodiscard]] int intervals() const { return static_cast<int>(tau.size()) - 1; }
@@ -61,6 +67,10 @@ struct WarmStart {
     // The multipliers come from an optimal solve (Ipopt Solve_Succeeded). Those of
     // an "acceptable" stop or a failure are not used for a dual warm start.
     bool duals_optimal = false;
+    // Spliced across a structure change: some phases filled or remapped (zero
+    // multipliers, a rollout primal), spans rescaled or phases dropped. A dual
+    // warm start from it uses moderate Ipopt options (NlpSettings::partial_warm_*).
+    bool partial = false;
     double gate_station = 0;
     double t0 = 0, t_end = 0;
     double objective = kNaN;
@@ -101,8 +111,11 @@ struct SpliceReport {
 //    stations are mapped affinely from the old phase span onto the new one,
 //    whose fixed ends are the new event stations and whose floating ends keep
 //    their distance to the phase's anchor fix (distance to the gate for the
-//    descent). The duration scales with the span.
-//  - New identity: see SpliceOptions::Unmatched.
+//    descent), never past that anchor. The duration scales with the span.
+//  - New identity: see SpliceOptions::Unmatched; a filled phase is mapped onto
+//    the span left by its predecessor (no station jump at the linkage).
+// Distances to the gate exclude the holding laps on both sides (a hold
+// inserted or removed does not shift the descent).
 WarmStart splice_warm_start(const WarmStart& prev, const ArrivalSpec& spec, const WarmStart& guess,
                             const SpliceOptions& options = {}, SpliceReport* report = nullptr);
 

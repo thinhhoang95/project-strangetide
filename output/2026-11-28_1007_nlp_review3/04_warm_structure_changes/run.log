@@ -1,0 +1,25 @@
+power throttling (EcoQoS) disabled: yes
+base: verified (replay accepted), fuel 1193.36 kg, 105 iterations
+| run | outcome | Ipopt iterations | solve s | build s | NLP fuel kg | replay fuel kg | replay gate s | crossing err s | fuel err kg | max s defect m | intervals |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| base (40 kt), cold from the native optimum | verified | 105 (2 solves) | 45.39 | 3.84 | 1193.36 | 1193.37 | 3526.6 | 0.018 | 0.018 | 2.5 | 100 |
+| hold at SYNB, cold (rollout seed) | verified | 54 (2 solves) | 39.09 | 4.13 | 1503.89 | 1503.92 | 4119.9 | 0.066 | 0.032 | 8.5 | 168 |
+| hold at SYNB, warm (spliced; hold from the rollout, zero duals) | verified | 40 (2 solves) | 29.11 | 4.04 | 1503.89 | 1503.89 | 4121.6 | 0.154 | 0.004 | 9.9 | 169 |
+    splice: matched 13 (cruise[START>SYNB], descent[TOD>10000ft], descent[10000ft>F1], transit[F1], config F1[F1>F2], transit[F2], config F2[F2>F3], transit[F3], config F3[F3>GEAR], transit[GEAR], config F3+GEAR[GEAR>FULL], transit[FULL], config FULL+GEAR[FULL>SYNG]); remapped 0; filled 2 (hold[SYNB>SYNB/exit], cruise[SYNB/exit>TOD]); dropped 1 (cruise[SYNB>TOD]); 
+    phases: cruise[START>SYNB] hold[SYNB>SYNB/exit] cruise[SYNB/exit>TOD] descent[TOD>10000ft] descent[10000ft>F1] transit[F1] config F1[F1>F2] transit[F2] config F2[F2>F3] transit[F3] config F3[F3>GEAR] transit[GEAR] config F3+GEAR[GEAR>FULL] transit[FULL] config FULL+GEAR[FULL>SYNG]
+| direct-to SYNG, cold (rollout seed) | verified | 73 (2 solves) | 28.26 | 3.67 | 1072.90 | 1072.94 | 3371.3 | 0.205 | 0.039 | 13.3 | 88 |
+| direct-to SYNG, warm (new cruise by distance to the gate) | verified | 31 (2 solves) | 12.29 | 3.58 | 1072.87 | 1072.90 | 3371.7 | 0.167 | 0.035 | 10.8 | 88 |
+    splice: matched 12 (descent[TOD>10000ft], descent[10000ft>F1], transit[F1], config F1[F1>F2], transit[F2], config F2[F2>F3], transit[F3], config F3[F3>GEAR], transit[GEAR], config F3+GEAR[GEAR>FULL], transit[FULL], config FULL+GEAR[FULL>SYNG]); remapped 1 (cruise[START>TOD]); filled 0; dropped 2 (cruise[START>SYNB], cruise[SYNB>TOD]); 
+    phases: cruise[START>TOD] descent[TOD>10000ft] descent[10000ft>F1] transit[F1] config F1[F1>F2] transit[F2] config F2[F2>F3] transit[F3] config F3[F3>GEAR] transit[GEAR] config F3+GEAR[GEAR>FULL] transit[FULL] config FULL+GEAR[FULL>SYNG]
+| direct-to SYNG, cold (rollout seed) | verified | 73 (2 solves) | 28.26 | 3.67 | 1072.90 | 1072.94 | 3371.3 | 0.205 | 0.039 | 13.3 | 88 |
+| direct-to SYNG, warm (new cruise from the rollout) | verified | 40 (2 solves) | 15.64 | 3.61 | 1072.87 | 1072.90 | 3371.7 | 0.167 | 0.035 | 10.8 | 88 |
+    splice: matched 12 (descent[TOD>10000ft], descent[10000ft>F1], transit[F1], config F1[F1>F2], transit[F2], config F2[F2>F3], transit[F3], config F3[F3>GEAR], transit[GEAR], config F3+GEAR[GEAR>FULL], transit[FULL], config FULL+GEAR[FULL>SYNG]); remapped 0; filled 1 (cruise[START>TOD]); dropped 2 (cruise[START>SYNB], cruise[SYNB>TOD]); 
+    phases: cruise[START>TOD] descent[TOD>10000ft] descent[10000ft>F1] transit[F1] config F1[F1>F2] transit[F2] config F2[F2>F3] transit[F3] config F3[F3>GEAR] transit[GEAR] config F3+GEAR[GEAR>FULL] transit[FULL] config FULL+GEAR[FULL>SYNG]
+| TOD before SYNB (FL250B), cold (rollout seed) | verified | 70 (2 solves) | 35.08 | 3.78 | 1278.42 | 1278.43 | 3590.9 | 0.153 | 0.013 | 9.9 | 114 |
+| TOD before SYNB (FL250B), warm (new phases from the rollout) | verified | 36 (2 solves) | 18.22 | 3.74 | 1278.42 | 1278.43 | 3590.9 | 0.153 | 0.013 | 9.9 | 114 |
+    splice: matched 11 (descent[10000ft>F1], transit[F1], config F1[F1>F2], transit[F2], config F2[F2>F3], transit[F3], config F3[F3>GEAR], transit[GEAR], config F3+GEAR[GEAR>FULL], transit[FULL], config FULL+GEAR[FULL>SYNG]); remapped 0; filled 3 (cruise[START>TOD], descent[TOD>SYNB], descent[SYNB>10000ft]); dropped 3 (cruise[START>SYNB], cruise[SYNB>TOD], descent[TOD>10000ft]); 
+    phases: cruise[START>TOD] descent[TOD>SYNB] descent[SYNB>10000ft] descent[10000ft>F1] transit[F1] config F1[F1>F2] transit[F2] config F2[F2>F3] transit[F3] config F3[F3>GEAR] transit[GEAR] config F3+GEAR[GEAR>FULL] transit[FULL] config FULL+GEAR[FULL>SYNG]
+| TOD before SYNB (FL250B), cold (rollout seed) | verified | 70 (2 solves) | 35.08 | 3.78 | 1278.42 | 1278.43 | 3590.9 | 0.153 | 0.013 | 9.9 | 114 |
+| TOD before SYNB (FL250B), warm (new phases by distance to the gate) | verified | 30 (2 solves) | 15.23 | 3.76 | 1278.48 | 1278.51 | 3590.9 | 0.022 | 0.027 | 5.5 | 114 |
+    splice: matched 11 (descent[10000ft>F1], transit[F1], config F1[F1>F2], transit[F2], config F2[F2>F3], transit[F3], config F3[F3>GEAR], transit[GEAR], config F3+GEAR[GEAR>FULL], transit[FULL], config FULL+GEAR[FULL>SYNG]); remapped 3 (cruise[START>TOD], descent[TOD>SYNB], descent[SYNB>10000ft]); filled 0; dropped 3 (cruise[START>SYNB], cruise[SYNB>TOD], descent[TOD>10000ft]); 
+    phases: cruise[START>TOD] descent[TOD>SYNB] descent[SYNB>10000ft] descent[10000ft>F1] transit[F1] config F1[F1>F2] transit[F2] config F2[F2>F3] transit[F3] config F3[F3>GEAR] transit[GEAR] config F3+GEAR[GEAR>FULL] transit[FULL] config FULL+GEAR[FULL>SYNG]

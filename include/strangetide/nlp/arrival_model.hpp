@@ -17,11 +17,14 @@
 // where DW/Dt = dW/dt + (dW/ds) ds/dt + (dW/dh) dh/dt is the material
 // derivative of the wind vector along the path and e_V the air-velocity unit
 // vector (heading crabbed into the cross wind).
-// with T = T_idle + eta (T_max - T_idle), wings-level lift
-// n = cos(gamma) + (A_gamma - cos(gamma) GS^2 / (R + h)) / g (gamma-dot = 0),
-// w_a / w_c / w_u the along-path / right / up wind, R the normal-section
-// radius in the path direction. Configuration (flap, gear) is fixed per phase
-// or moves linearly over a fixed-duration transit phase.
+// with T = T_idle + eta (max(T_max, T_idle) - T_idle), wings-level lift
+// n = cos(gamma) + (A_gamma - F_gamma) / g (gamma-dot = 0), w_a / w_c / w_u the
+// along-path / right / up wind, R the normal-section radius in the path
+// direction, and F_V / F_gamma the projections of -omega x v_g of the local-level
+// frame (transport rate, as prepare_stage; zero without
+// ModelOptions::earth_frame_terms; g constant without
+// gravity_varies_with_height). dV/dt carries + F_V. Configuration (flap, gear)
+// is fixed per phase or moves linearly over a fixed-duration transit phase.
 //
 // Simplifications relative to the 12-state model are listed in
 // docs/src/nlp/arrival_model.md; replay (replay.hpp) re-integrates this model
@@ -52,8 +55,9 @@ using NlpU = std::array<double, kNu>;
 // wind produces no spurious shear.
 enum WeatherField : std::size_t { kLnP = 0, kTemp, kHp, kWEast, kWNorth, kWUp, kFfRatio, kLapse, kWeatherFields };
 // Route fields on s: geoid undulation, normal-section radius along the path,
-// path azimuth (rad, unwrapped).
-enum RouteField : std::size_t { kGeoid = 0, kRadius, kAzimuth, kRouteFields };
+// path azimuth (rad, unwrapped), meridian and prime-vertical radii of the
+// ellipsoid and tan(latitude) (the frame terms).
+enum RouteField : std::size_t { kGeoid = 0, kRadius, kAzimuth, kMeridian, kNormal, kTanLat, kRouteFields };
 // Outputs of the wind-derivative tables (d/ds, d/dh, d/dt of the wind vector).
 inline constexpr std::size_t kWindDerivFields = 3;
 
@@ -73,20 +77,28 @@ struct PhaseConfig {
 inline constexpr std::size_t kCfgSize = 12;
 PhaseConfig make_phase_config(const AircraftModel& ac, double flap_a, double flap_b, double gear_a, double gear_b);
 
-// Aircraft constants used by the stage kernel.
+// Aircraft constants and model options used by the stage kernel.
 struct ModelConstants {
     double wing_area = 0;
     double engines = 2;
     double cd_gear = 0, cd_speedbrake = 0, cl_speedbrake = 0;
     double mcrit_0 = 0.8, mcrit_cl_slope = 0.1, wave_drag_factor = 20;
+    // ModelOptions of the problem (prepare_stage applies the same switches).
+    bool earth_frame_terms = true;
+    bool gravity_varies_with_height = true;
+    // Clean-wing minimum speed (the 10,000 ft limit floor: Vmin clean + 10 kt).
+    double clean_cl_max = 1.4, clean_min_speed_ratio = 1.23;
 };
-ModelConstants make_model_constants(const AircraftModel& ac);
+ModelConstants make_model_constants(const AircraftModel& ac, const ModelOptions& options = {});
 
 // Smooth surrogates for one route / weather / aircraft.
 struct SurrogateOptions {
     double ds = 10 * units::nm;          // station spacing on straight legs
     double ds_turn = 1.0 * units::nm;    // on arcs and holding patterns (azimuth changes quickly)
     double h_lo = -600.0, h_hi = 13600.0, dh = 250.0;  // ellipsoidal height grid, m
+    // Cluster height points (+-25, 60, 125 m) around slope kinks of the weather
+    // fields (wind layers, tropopause, isobaric levels), found numerically.
+    bool cluster_kinks = true;
     double dt = 1800.0;                  // s, weather time grid
     // Aircraft tables: samples of the multilinear interpolant per cell (first
     // build: 4 gives a 0.84 s gate disagreement in replay, 8 gives 0.22 s).
@@ -100,6 +112,7 @@ struct Surrogates {
     SmoothTable weather;                              // (s, h[, t]) -> kWeatherFields
     SmoothTable weather_ds, weather_dh, weather_dt;   // derivatives of the wind vector (east, north, up)
     SmoothTable route;                                // s -> kRouteFields
+    SmoothTable route_curvature;                      // s -> path curvature (exact on arcs, piecewise linear, 50 m ramps)
     SmoothTable idle, max_climb, fuel_flow, buffet;   // per engine (N), kg/s per engine, C_L
     std::vector<SmoothCheck> checks;                  // table shape checks
     double s_lo = 0, s_hi = 0, t_lo = 0, t_hi = 0, h_lo = 0, h_hi = 0;
@@ -109,6 +122,14 @@ struct Surrogates {
     std::array<double, 3> max_wind_error_at{};  // (s, h, t) of the largest wind error
     std::string note;
 };
+
+// Ellipsoidal heights (m) where a weather field (temperature, wind, thrust
+// lapse) has a slope kink: wind layer boundaries, the tropopause, isobaric
+// levels of a gridded forecast, a flat rating. Found numerically, as isolated
+// spikes of the second difference on 25 m columns at the given stations and
+// times (merged within 100 m), between options.h_lo and options.h_hi.
+std::vector<double> weather_kink_heights(const Problem& problem, const std::vector<double>& stations,
+                                         const std::vector<double>& times, const SurrogateOptions& options);
 
 // Build every surrogate: the weather is sampled through the WeatherModel
 // interface along the route (never through a concrete weather type), the
@@ -125,6 +146,7 @@ struct StageEval {
     S p, temp, rho, a, mach, cas, eas, hp, q, g, gs;
     S cl, cl_wing, cd, drag, thrust, idle, tmax, ff, n;
     S w_along, w_cross, w_up, geoid, h_msl;
+    S tan_bank, turn_load;  // coordinated turn on the path: tan(bank), 1 / cos(bank)
     S cl_buffet, cl_max, ratio, gear;
 };
 
@@ -136,20 +158,27 @@ typename M::S cas_from_mach_p(const typename M::S& mach, const typename M::S& p)
     return phys::a0 * M::sqrt(5.0 * (M::pow(qc / phys::p0 + 1.0, S(2.0 / 7.0)) - 1.0));
 }
 
-// Barometric altitude (m) for an altimeter setting, troposphere branch of the
-// standard atmosphere (exact below 11 km, where every QNH datum lies).
+// Barometric altitude (m) for an altimeter setting: the standard atmosphere's
+// troposphere power law below 11 km and its isothermal layer above (as
+// atmosphere::baro_altitude; C1 across 11 km, where both branches meet with
+// the same slope). Valid up to 20 km.
 template <class M>
-typename M::S baro_altitude_tropo(const typename M::S& p, double setting) {
+typename M::S baro_altitude_std(const typename M::S& p, double setting) {
     using S = typename M::S;
-    constexpr double L = 0.0065;
+    constexpr double L = 0.0065, H11 = 11000.0, T11 = 216.65;
     const double expo = L * phys::R_air / phys::g0;
-    return phys::T0 / L * (1.0 - M::pow(p / setting, S(expo)));
+    const double p11 = phys::p0 * std::pow(T11 / phys::T0, phys::g0 / (L * phys::R_air));
+    const S pq = p * (phys::p0 / setting);
+    const S tropo = phys::T0 / L * (1.0 - M::pow(pq / phys::p0, S(expo)));
+    const S strat = H11 - T11 * phys::R_air / phys::g0 * M::log(pq / p11);
+    return M::if_positive(pq - p11, tropo, strat);
 }
 
 // One evaluation of the reduced model. x: kNx states, u: kNu controls, t:
 // elapsed s, frac: configuration travel fraction, cfg: PhaseConfig::c.
-// L provides weather(s,h,t,out8), wind_d(dim,s,h,t,out3), route(s,out3),
-// idle(hp,M), max_climb(hp,M), fuel_flow(hp,M,T_per_engine), buffet(M).
+// L provides weather(s,h,t,out8), wind_d(dim,s,h,t,out3), route(s,out6),
+// curvature(s) (path curvature, 1/m), idle(hp,M), max_climb(hp,M),
+// fuel_flow(hp,M,T_per_engine), buffet(M).
 template <class M, class L>
 StageEval<typename M::S> stage_eval(const typename M::S* x, const typename M::S* u, const typename M::S& t,
                                     const typename M::S& frac, const typename M::S* cfg, const ModelConstants& K,
@@ -177,8 +206,12 @@ StageEval<typename M::S> stage_eval(const typename M::S* x, const typename M::S*
     o.w_up = w[kWUp];
     o.geoid = r[kGeoid];
     o.h_msl = h - o.geoid;
-    const S gr = phys::r0_geopotential / (phys::r0_geopotential + o.h_msl);
-    o.g = phys::g0 * gr * gr;
+    if (K.gravity_varies_with_height) {
+        const S gr = phys::r0_geopotential / (phys::r0_geopotential + o.h_msl);
+        o.g = phys::g0 * gr * gr;
+    } else {
+        o.g = S(phys::g0);
+    }
     o.rho = o.p / (phys::R_air * o.temp);
     o.a = M::sqrt(phys::kappa * phys::R_air * o.temp);
     o.mach = V / o.a;
@@ -188,8 +221,11 @@ StageEval<typename M::S> stage_eval(const typename M::S* x, const typename M::S*
 
     const S cg = M::cos(gam), sg = M::sin(gam);
     const S vh = V * cg;
-    // Crab: the air-velocity heading psi = azimuth + delta cancels the cross wind.
-    const S sd = -o.w_cross / vh;
+    // Crab: the air-velocity heading psi = azimuth + delta cancels the cross wind;
+    // sin(delta) limited to +-0.9 as full_state() does (the radicand stays >= 0.19
+    // on any trial iterate, e.g. V near its lower bound in a jet-stream crosswind).
+    const S sd_raw = -o.w_cross / vh;
+    const S sd = M::if_positive(sd_raw - 0.9, S(0.9), M::if_positive(-0.9 - sd_raw, S(-0.9), sd_raw));
     const S cd = M::sqrt(1.0 - sd * sd);
     o.gs = vh * cd + o.w_along;
     o.sdot = o.gs * r[kRadius] / (r[kRadius] + h);
@@ -213,12 +249,29 @@ StageEval<typename M::S> stage_eval(const typename M::S* x, const typename M::S*
     o.cl_max = lerp(8);
     o.ratio = lerp(10);
 
-    // Wings-level load factor for gamma-dot = 0, as required_load_factor():
-    // n = cos g + (A_gamma - c_gamma) / g, with the wind-shear projection on
-    // e_gamma and the transport-rate (centrifugal) relief of the local-level
-    // frame, c_gamma = cos g GS^2 / (R + h).
+    // Frame terms of the local-level (ENU) frame, as prepare_stage: c = omega x v_g
+    // with omega = (-v_n / (M + h), v_e / (N + h), v_e tan(lat) / (N + h)) and the
+    // ground velocity along the path (the crab cancels the cross wind).
+    S frame_v = S(0.0), frame_g = S(0.0);
+    if (K.earth_frame_terms) {
+        const S rm = r[kMeridian] + h, rn = r[kNormal] + h, tl = r[kTanLat];
+        const S ve = o.gs * sa, vn = o.gs * ca, vu = o.hdot;
+        const S c0 = ve * vu / rn - ve * tl * vn / rn;
+        const S c1 = ve * ve * tl / rn + vn * vu / rm;
+        const S c2 = -(vn * vn / rm) - ve * ve / rn;
+        frame_v = -(c0 * (cg * spsi) + c1 * (cg * cpsi) + c2 * sg);
+        frame_g = -(c0 * (-sg * spsi) + c1 * (-sg * cpsi) + c2 * cg);
+    }
+    // Load factor for gamma-dot = 0, as required_load_factor(): wings level
+    // n = cos g + (A_gamma - F_gamma) / g, with the wind-shear projection on
+    // e_gamma and the frame term (mostly the centrifugal relief cos g GS^2 / (R + h));
+    // on an arc the coordinated turn that holds the path at this ground speed,
+    // tan(bank) = kappa sdot GS / (g cos(crab)) (as the lateral guidance commands
+    // it), divides it by cos(bank).
     const S a_g = -sg * (spsi * dw[0] + cpsi * dw[1]) + cg * dw[2];
-    o.n = cg + (a_g - cg * o.gs * o.gs / (r[kRadius] + h)) / o.g;
+    o.tan_bank = look.curvature(s) * o.sdot * o.gs / (o.g * cd);
+    o.turn_load = M::sqrt(1.0 + o.tan_bank * o.tan_bank);
+    o.n = (cg + (a_g - frame_g) / o.g) * o.turn_load;
     const S qs = o.q * K.wing_area;
     o.cl = o.n * m * o.g / qs;
     o.cl_wing = o.cl - K.cl_speedbrake * sb;
@@ -229,12 +282,13 @@ StageEval<typename M::S> stage_eval(const typename M::S* x, const typename M::S*
     o.drag = qs * o.cd;
 
     o.idle = K.engines * look.idle(o.hp, o.mach);
-    o.tmax = K.engines * look.max_climb(o.hp, o.mach) * w[kLapse];
+    const S tmax_raw = K.engines * look.max_climb(o.hp, o.mach) * w[kLapse];
+    o.tmax = M::if_positive(tmax_raw - o.idle, tmax_raw, o.idle);  // as native_stage: max(T_max, T_idle)
     o.thrust = o.idle + eta * (o.tmax - o.idle);
     o.ff = K.engines * look.fuel_flow(o.hp, o.mach, o.thrust / K.engines) * w[kFfRatio];
     o.cl_buffet = look.buffet(o.mach);
 
-    o.vdot = (o.thrust - o.drag) / m - o.g * sg - a_v;
+    o.vdot = (o.thrust - o.drag) / m - o.g * sg - a_v + frame_v;
     o.mdot = -o.ff;
     return o;
 }
@@ -244,6 +298,7 @@ struct DoubleMath {
     using S = double;
     static double sqrt(double v) { return std::sqrt(v); }
     static double exp(double v) { return std::exp(v); }
+    static double log(double v) { return std::log(v); }
     static double sin(double v) { return std::sin(v); }
     static double cos(double v) { return std::cos(v); }
     static double pow(double a, double b) { return std::pow(a, b); }
@@ -256,6 +311,7 @@ struct SmoothLookup {
     void weather(double s, double h, double t, double* out) const;
     void wind_d(int dim, double s, double h, double t, double* out) const;
     void route(double s, double* out) const;
+    double curvature(double s) const;
     double idle(double hp, double mach) const;
     double max_climb(double hp, double mach) const;
     double fuel_flow(double hp, double mach, double tpe) const;
@@ -275,7 +331,7 @@ struct NativeStage {
     StageContext ctx;
     double azimuth = 0;     // path azimuth, rad
     double curvature = 0;   // path curvature, 1/m
-    double n = 1;           // realized load factor (wings level, gamma-dot = 0)
+    double n = 1;           // realized load factor (gamma-dot = 0; the coordinated turn on arcs, ctx.bank)
     double drag = 0, thrust = 0, fuel_flow = 0;
     bool out_of_domain = false;
 };

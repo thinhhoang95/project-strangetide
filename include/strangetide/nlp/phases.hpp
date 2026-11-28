@@ -20,6 +20,7 @@
 #include <string_view>
 #include <vector>
 
+#include "strangetide/guidance.hpp"
 #include "strangetide/nlp/arrival_model.hpp"
 #include "strangetide/optimizer.hpp"
 
@@ -28,12 +29,16 @@ namespace strangetide::nlp {
 enum class PhaseKind { Cruise, Hold, Descent, Transit, Config };
 std::string_view to_string(PhaseKind kind);
 
-// A window at a phase-end event, in a basis the NLP evaluates directly.
+// A window at a phase-end event, in a basis the NLP evaluates directly. The
+// lower and upper bounds of one restriction in one basis are one window (an AT
+// or narrow window whose insets would cross collapses to its midpoint); a
+// restriction with bounds in two bases (CAS below, Mach above) gives one
+// window per basis.
 struct WindowSpec {
     enum class Kind { Time, Altitude, Speed };
     Kind kind = Kind::Time;
     std::string id;         // the simulator's margin id ("rta.<leg>", "alt.<leg>", "gate.speed", ...)
-    double lower = -kInf, upper = kInf;  // s; m in `datum`; m/s CAS or Mach
+    double lower = -kInf, upper = kInf;  // as enforced (insets applied): s; m in `datum`; m/s CAS or Mach
     AltitudeDatum datum = AltitudeDatum::Qnh;
     double setting = phys::p0;
     bool mach = false;      // speed: bound on Mach (else CAS; IAS converted with the phase-end calibration)
@@ -43,11 +48,17 @@ struct WindowSpec {
 // An upper (or lower, for the cruise Mach range) speed bound in force at every
 // node of a phase, with a back-off for between-node excursions.
 struct SpeedCapSpec {
-    std::string id;  // "vmo", "mmo", "vfe", "vle", "vlo_extend", "speed_limit", "cap.<leg>", "hold_speed", "cruise_mach"
+    // "vmo", "mmo", "vfe", "vle", "vlo_extend", "speed_limit", "hold_speed",
+    // "cruise_mach", "procedure.speed_persistence.<leg>[#n][ [Mach]]"
+    std::string id;
     bool mach = false;
     bool lower = false;
     double value = 0;    // m/s CAS or Mach, as enforced by the NLP (back-off included)
     double backoff = 0;  // the published limit is value + backoff (replay checks that)
+    // The speed limit below its altitude: the cap is max(value + backoff,
+    // Vmin clean + 10 kt) - backoff at every node (Vmin clean from the node's
+    // mass and air data), as effective_speed_limit_cas() applies it.
+    bool speed_limit_floor = false;
 };
 
 struct PhaseSpec {
@@ -69,7 +80,8 @@ struct PhaseSpec {
     bool gate = false;                           // the last phase: ends at the gate
     int end_leg = -1;                            // plan leg whose crossing ends the phase (station events)
     std::vector<WindowSpec> end_windows;
-    double station_jump = 0;  // added to s at the phase start (an early hold exit skips the remaining laps)
+    // Longest interval for the phase kind (s): mesh refinement splits longer ones.
+    double max_interval = kInf;
 
     // Path constraints at the nodes.
     std::vector<SpeedCapSpec> caps;
@@ -78,6 +90,7 @@ struct PhaseSpec {
     bool buffet = false;        // clean: n_buffet >= n
     bool buffet_reserve = false;
     bool ceiling = false;
+    double max_bank = kInf;     // rad, finite when the phase can reach an arc: the coordinated turn's bank limit
     double min_speed_backoff = 1.0 * units::kt;  // EAS above the minimum operating speed
 
     // Anchor: the next boundary with a fixed station (fix or gate) at or after the end.
@@ -114,7 +127,10 @@ struct SpecOptions {
     double config_dt = 12.0;
     int transit_intervals = 2;
     int min_cruise = 3, min_hold = 6, min_descent = 4, min_config = 2;
-    double cruise_mach_lo = 0.74, cruise_mach_hi = 0.80;  // admissible cruise Mach (the native search bounds)
+    // Admissible cruise Mach (0: unbounded). Pass the native search bounds
+    // (OptimizerSettings::bounds.mach_min / mach_max) to keep the NLP inside them;
+    // a fixed default would be wrong for a low cruise level or another type.
+    double cruise_mach_lo = 0.0, cruise_mach_hi = 0.0;
     double placard_backoff = 1.0 * units::kt;  // CAS back-off below every placard / cap
     double mach_backoff = 0.002;
     // Back-offs inside every window at a fix or the gate, sized to the replay
@@ -125,6 +141,11 @@ struct SpecOptions {
     double window_time_inset = 1.0;  // s
     double min_steady = 0.5;    // s, shortest steady configured phase
     double min_final = 10.0;    // s, shortest stabilized (final configuration) phase before the gate
+    double max_interval_factor = 2.0;  // PhaseSpec::max_interval = factor x the kind's target interval
+    double bank_backoff = 0.5 * units::deg;  // below AircraftModel::bank_max_cmd in turns
+    int arc_intervals = 3;  // mesh intervals across every arc inside a phase (0: uniform mesh only)
+    double arc_dt = 10.0;   // s: longest interval across an arc
+    double kink_node_offset = 10.0;  // s: mesh nodes at a weather kink crossing and this far either side (0: none)
 };
 
 // Derive the phase sequence and its guesses from a native trajectory (rolled out
@@ -138,6 +159,16 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& problem, const Pro
 // plus 30 min (trial iterates may fly slower).
 Surrogates surrogates_for(const Problem& problem, const ArrivalSpec& spec, const SurrogateOptions& options,
                           Diagnostics& diags);
+
+// Persisting speed limits with the simulator's semantics: at a crossing of
+// `leg`, a fix that clears them empties `caps`; then the leg's maximum speeds
+// are added when they persist (procedure legs with
+// ProfileParams::persist_procedure_speed_limits, every leg with
+// persist_all_speed_limits, or the leg's own flag), in their published basis
+// (a CAS/Mach pair stays a pair; within a basis the tighter cap wins).
+bool is_procedure_leg(const PlanLeg& leg);
+void persist_speed_limits(std::vector<GuidanceState::SpeedCap>& caps, const PlanLeg& leg, int leg_index,
+                          const ProfileParams& profile);
 
 // Replace the mesh of one phase (normalized nodes, 0 .. 1).
 void set_mesh(PhaseSpec& phase, std::vector<double> tau);

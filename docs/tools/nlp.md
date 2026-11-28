@@ -8,9 +8,10 @@ The milestone-5 sparse-NLP backend: toolchain checks and experiments (see [miles
   - `compare`: multiple shooting (RK4 ×1/×2/×4) vs Hermite–Simpson, mesh sizes and refinement;
   - `warm-small`: cold vs warm after a ±5 kt wind change and an RTA shift, including a re-solve on the same solver instance (`set_window`);
   - `warm-structure`: cold vs warm after a hold insertion, a direct-to and a TOD moved before a fix;
-  - `sgn-han [--scenario FILE]`: cruise + descent of the SGN-HAN scenario (needs `STRANGETIDE_AIRAC_DIR`);
+  - `sgn-han [--scenario FILE] [--sub N] [--refine N]`: cruise + descent of the SGN-HAN scenario (needs `STRANGETIDE_AIRAC_DIR`), with a drift attribution: the NLP's controls replayed on its own smooth model, on one with a uniform height grid, and on one without frame terms, crossing times against the NLP's and the native-stage replay's;
   - `probe`: surrogate error along a route cut; `rewarm`: warm re-solve from a baseline-seeded solution (debugging).
   - At start it opts out of Windows EcoQoS execution-speed throttling (`SetProcessInformation(ProcessPowerThrottling)`, ControlMask = EXECUTION_SPEED, StateMask = 0). Without it, long runs slow down 3–4×. It prints whether the call succeeded.
   - Run it with the casadi directory first on `PATH`, from a scratch directory (JIT temporaries).
+  - The first-build experiments keep the cruise Mach inside the native search bounds (`SpecOptions` leaves it unbounded by default); the smooth-model diagnostics use the run's own surrogate options; CSV names are derived from the run labels without spaces.
 - `smoke_ipopt.py`: a minimum-time double integrator by direct multiple shooting (free phase duration, RK4 map). It also lists the available NLP plugins.
 - `requirements.txt`: pinned Python environment (casadi 3.8.2, numpy 2.5.5).
