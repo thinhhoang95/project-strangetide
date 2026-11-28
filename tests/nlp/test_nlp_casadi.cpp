@@ -601,6 +601,153 @@ TEST_CASE("Mid-transit starts, soft-crossing start, and fail-fast unsupported_re
     }
 }
 
+TEST_CASE("Climb starts verify across mid-climb to cruise, short hop, climb-only gate, and low-altitude t=0",
+          "[nlp][casadi][solve][start][climb]") {
+    auto solve_scenario_starts = [](const char* scenario_json, const std::vector<double>& fracs) {
+        Diagnostics ld;
+        auto sc = parse_scenario_json(scenario_json, ".", ld);
+        INFO(ld.to_string());
+        REQUIRE(sc);
+        const OptimizationResult nat = optimize(sc->problem, sc->baseline, test::quick_optimizer(sc->optimizer));
+        REQUIRE(nat.outcome == OptimizationOutcome::VerifiedFeasible);
+        SimSettings rs = sc->optimizer.rollout;
+        rs.record_samples = true;
+        rs.sample_interval = 1.0;
+        const Trajectory dense = simulate(sc->problem, nat.best, rs);
+        REQUIRE(dense.reached_gate());
+
+        double hp0 = dense.samples.front().pressure_altitude;
+        double hp_top = hp0;
+        double t_top = 0.0;
+        for (const TrajectorySample& s : dense.samples) {
+            if (s.pressure_altitude > hp_top) {
+                hp_top = s.pressure_altitude;
+                t_top = s.t;
+            }
+            if (s.mode == VerticalMode::Cruise &&
+                std::abs(s.pressure_altitude - nat.best.cruise_pressure_altitude) <= 15.0 * units::ft &&
+                std::abs(s.gamma_deg) <= 0.5) {
+                hp_top = std::max(hp_top, nat.best.cruise_pressure_altitude);
+                t_top = s.t;
+                break;
+            }
+        }
+
+        for (double frac : fracs) {
+            double t0 = 0.0;
+            if (frac > 0.0) {
+                const double target_hp = hp0 + frac * (hp_top - hp0);
+                for (std::size_t i = 1; i < dense.samples.size(); ++i) {
+                    const TrajectorySample& a = dense.samples[i - 1];
+                    const TrajectorySample& b = dense.samples[i];
+                    if (b.t > t_top + 1e-6) break;
+                    if (a.pressure_altitude <= target_hp && b.pressure_altitude > target_hp) {
+                        t0 = a.t + (target_hp - a.pressure_altitude) / (b.pressure_altitude - a.pressure_altitude) *
+                                       (b.t - a.t);
+                        break;
+                    }
+                }
+            }
+            SpecOptions so;
+            so.start_time = t0;
+            so.cruise_mach_lo = sc->optimizer.bounds.mach_min;
+            so.cruise_mach_hi = sc->optimizer.bounds.mach_max;
+            Diagnostics d;
+            const auto spec = derive_arrival_spec(sc->problem, nat.best, dense, so, d);
+            INFO("frac=" << frac << " t0=" << t0 << " " << d.to_string());
+            REQUIRE(spec);
+            CHECK(spec->phases[0].kind == PhaseKind::Climb);
+            const nlp::WarmStart guess = guess_from_trajectory(sc->problem, *spec, dense);
+            ArrivalOptions ao;
+            ao.refine_rounds = 1;
+            const NlpResult r =
+                solve_arrival(sc->problem, nat.best, *spec, guess, false, NlpSettings{}, ao, &nat.trajectory);
+            INFO("frac=" << frac << " t0=" << t0 << " " << r.reason);
+            REQUIRE(r.outcome == NlpOutcome::Verified);
+            REQUIRE(r.replay);
+            CHECK(r.replay->accepted);
+        }
+    };
+
+    SECTION("t=0 low-altitude climb and mid-climb through climb ceiling to cruise gate") {
+        const char* json = R"({
+          "schema": "strangetide.scenario/1",
+          "name": "climb to cruise casadi test",
+          "epoch": "2026-11-27T06:00:00Z",
+          "aircraft": "synthetic",
+          "qnh": "1010 hPa",
+          "route": {"legs": [
+            {"fix": "SYNG", "position": "11.4, 104.6"},
+            {"fix": "CLB1", "position": "11.6, 105.4", "altitude": "at or below FL150"},
+            {"fix": "SYNB", "position": "11.4, 107.4"},
+            {"fix": "SYNA", "position": "13.4, 109.4"}
+          ]},
+          "initial": {"altitude": "5000 ft", "speed": "240 kt", "vertical_speed": "+2000 fpm"},
+          "end": "SYNA"
+        })";
+        solve_scenario_starts(json, {0.0, 0.5});
+    }
+
+    SECTION("short hop climb straight into descent with no cruise level") {
+        const char* json = R"({
+          "schema": "strangetide.scenario/1",
+          "name": "short hop casadi test",
+          "epoch": "2026-11-27T06:00:00Z",
+          "aircraft": "synthetic",
+          "qnh": "1010 hPa",
+          "transition_altitude": "11000 ft",
+          "weather": {
+            "msl_pressure": "1010 hPa",
+            "isa_deviation": "5 K",
+            "wind": [
+              {"altitude": "0 ft", "from": "250", "speed": "10 kt"},
+              {"altitude": "20000 ft", "from": "260", "speed": "25 kt"}
+            ]
+          },
+          "route": {"legs": [
+            {"fix": "HOP0", "position": "10.80, 106.65"},
+            {"fix": "HOP1", "position": "11.50, 107.35", "altitude": "at or above 10000 ft"},
+            {"fix": "HOP2", "position": "12.05, 107.90", "corridor": "1 NM"}
+          ]},
+          "initial": {"position": "HOP0", "altitude": "3000 ft", "speed": "240 kt", "vertical_speed": "+2000 fpm",
+                      "zero_fuel_mass": "56 t", "fuel": "4 t", "flap": "0"},
+          "profile": {"cruise_altitude": "FL250", "climb_cas": "280 kt"},
+          "end": {"fix": "HOP2", "altitude": "between 2700 ft and 3300 ft", "speed": "130-155 kt",
+                  "flap": "FULL", "gear_down": true}
+        })";
+        solve_scenario_starts(json, {0.0, 0.5});
+    }
+
+    SECTION("departure climb ending mid-climb at a SID fix") {
+        const char* json = R"({
+          "schema": "strangetide.scenario/1",
+          "name": "climb gate casadi test",
+          "epoch": "2026-11-27T06:00:00Z",
+          "aircraft": "synthetic",
+          "qnh": "1010 hPa",
+          "transition_altitude": "11000 ft",
+          "weather": {
+            "msl_pressure": "1010 hPa",
+            "isa_deviation": "5 K",
+            "wind": [
+              {"altitude": "0 ft", "from": "220", "speed": "10 kt"},
+              {"altitude": "20000 ft", "from": "250", "speed": "25 kt"}
+            ]
+          },
+          "route": {"legs": [
+            {"fix": "DEP0", "position": "10.82, 106.67"},
+            {"fix": "CLB1", "position": "11.02, 106.92", "altitude": "at or above 5000 ft", "speed": "at or below 245 kt"},
+            {"fix": "CLB2", "position": "11.22, 107.18"}
+          ]},
+          "initial": {"position": "DEP0", "altitude": "1500 ft", "speed": "220 kt", "vertical_speed": "+2000 fpm",
+                      "zero_fuel_mass": "56 t", "fuel": "4 t", "flap": "0"},
+          "profile": {"cruise_altitude": "FL350", "climb_cas": "280 kt"},
+          "end": {"fix": "CLB2", "altitude": "at or above 11000 ft"}
+        })";
+        solve_scenario_starts(json, {0.0, 0.5});
+    }
+}
+
 #if defined(_WIN32) && defined(__GNUC__)
 namespace {
 int g_handler_calls = 0;

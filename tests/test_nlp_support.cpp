@@ -1050,6 +1050,25 @@ TEST_CASE("Fail-fast start checks, hold starts, mid-transit starts, and exact-cr
         }
     }
 
+    SECTION("fail-fast rejects a tight fixed-path turn whose minimum-speed bank exceeds bank_max_cmd") {
+        Problem P = fb.sc.problem;
+        CompileOptions co;
+        co.design_ground_speed = 180 * units::kt;  // tight turn radius for FL350 cruise
+        co.design_bank = 25 * units::deg;
+        Diagnostics cd;
+        auto compiled = compile_plan(P.route.plan(), co, cd);
+        REQUIRE(compiled);
+        P.route = std::move(*compiled);
+        const Trajectory native = dense_rollout(P, fb.sc.baseline, fb.sc.optimizer.rollout);
+        REQUIRE(native.reached_gate());
+        SpecOptions so;
+        so.start_time = 0.0;
+        Diagnostics d;
+        const auto spec = derive_arrival_spec(P, fb.sc.baseline, native, so, d);
+        CHECK_FALSE(spec);
+        CHECK(d.contains("nlp.spec.unsupported_start"));
+    }
+
     SECTION("starting inside a hold or at hold entry derives PhaseKind::Hold with hold_speed; after exit derives Descent") {
         const char* hold_json = R"({
           "schema": "strangetide.scenario/1",
@@ -1175,5 +1194,260 @@ TEST_CASE("Fail-fast start checks, hold starts, mid-transit starts, and exact-cr
             if (ws.id == "rta.SYN SYNB" && ws.soft) has_soft_rta = true;
         }
         CHECK(has_soft_rta);
+    }
+}
+
+TEST_CASE("Climb phase derivation covers mid-climb, short hop, climb-only gate, and t=0 low-altitude starts",
+          "[nlp][phases]") {
+    const FirstBuild& fb = first_build();
+    auto has_cap = [](const PhaseSpec& p, const std::string& id) {
+        for (const SpeedCapSpec& c : p.caps) {
+            if (c.id == id) return true;
+        }
+        return false;
+    };
+
+    SECTION("mid-climb derives Climb -> TOC -> Cruise -> Descent while default NaN start stays in settled cruise") {
+        Problem P = fb.sc.problem;
+        P.initial.altitude = 15000 * units::ft;
+        P.initial.speed = 280 * units::kt;
+        P.initial.speed_basis = airdata::SpeedBasis::IAS;
+        P.initial.vertical_speed = 1500.0 * units::ft / 60.0;
+        ProfileParams prof = fb.sc.baseline;
+        prof.cruise_pressure_altitude = 35000 * units::ft;
+        const Trajectory native = dense_rollout(P, prof, fb.sc.optimizer.rollout);
+        REQUIRE(native.reached_gate());
+
+        double t_mid_climb = kNaN;
+        for (const TrajectorySample& s : native.samples) {
+            if (s.mode == VerticalMode::Climb && s.pressure_altitude >= 25000.0 * units::ft) {
+                t_mid_climb = s.t;
+                break;
+            }
+        }
+        REQUIRE(std::isfinite(t_mid_climb));
+
+        for (double t0 : {0.0, t_mid_climb}) {
+            SpecOptions so;
+            so.start_time = t0;
+            Diagnostics d;
+            const auto spec = derive_arrival_spec(P, prof, native, so, d);
+            INFO("t0=" << t0 << " " << d.to_string());
+            REQUIRE(spec);
+            REQUIRE(spec->phases.size() >= 3);
+            const PhaseSpec& p0 = spec->phases[0];
+            CHECK(p0.kind == PhaseKind::Climb);
+            CHECK_FALSE(p0.level);
+            CHECK(p0.ceiling);
+            CHECK_FALSE(p0.speedbrake);
+            CHECK_FALSE(p0.buffet_reserve);
+            CHECK(p0.gamma_min == 0.0);
+            CHECK(p0.gamma_max > 5.0 * units::deg);
+            CHECK(has_cap(p0, "climb_cas"));
+            CHECK(has_cap(p0, "climb_mach"));
+            bool saw_toc_to_cruise = false;
+            for (std::size_t k = 0; k + 1 < spec->phases.size(); ++k) {
+                if (spec->phases[k].kind == PhaseKind::Climb &&
+                    spec->phases[k].end == PhaseSpec::End::PressureAltitude &&
+                    spec->phases[k + 1].kind == PhaseKind::Cruise) {
+                    saw_toc_to_cruise = true;
+                    CHECK_THAT(spec->phases[k].end_altitude, WithinAbs(prof.cruise_pressure_altitude, 1e-6));
+                }
+            }
+            CHECK(saw_toc_to_cruise);
+        }
+
+        // Default start (NaN) remains settled cruise, unchanged.
+        {
+            SpecOptions so;
+            so.start_time = kNaN;
+            Diagnostics d;
+            const auto spec = derive_arrival_spec(P, prof, native, so, d);
+            INFO(d.to_string());
+            REQUIRE(spec);
+            CHECK(spec->phases[0].kind == PhaseKind::Cruise);
+        }
+    }
+
+    SECTION("short hop climbs straight into descent with no cruise level and releases 10,000 ft speed limit") {
+        const char* hop_json = R"({
+          "schema": "strangetide.scenario/1",
+          "name": "short hop test",
+          "epoch": "2026-11-27T06:00:00Z",
+          "aircraft": "synthetic",
+          "qnh": "1010 hPa",
+          "transition_altitude": "11000 ft",
+          "weather": {
+            "msl_pressure": "1010 hPa",
+            "isa_deviation": "5 K",
+            "wind": [
+              {"altitude": "0 ft", "from": "250", "speed": "10 kt"},
+              {"altitude": "20000 ft", "from": "260", "speed": "25 kt"}
+            ]
+          },
+          "route": {"legs": [
+            {"fix": "HOP0", "position": "10.80, 106.65"},
+            {"fix": "HOP1", "position": "11.50, 107.35", "altitude": "at or above 10000 ft"},
+            {"fix": "HOP2", "position": "12.05, 107.90", "corridor": "1 NM"}
+          ]},
+          "initial": {"position": "HOP0", "altitude": "3000 ft", "speed": "240 kt", "vertical_speed": "+2000 fpm",
+                      "zero_fuel_mass": "56 t", "fuel": "4 t", "flap": "0"},
+          "profile": {"cruise_altitude": "FL250", "climb_cas": "280 kt"},
+          "end": {"fix": "HOP2", "altitude": "between 2700 ft and 3300 ft", "speed": "130-155 kt",
+                  "flap": "FULL", "gear_down": true}
+        })";
+        Diagnostics ld;
+        auto sc = parse_scenario_json(hop_json, ".", ld);
+        REQUIRE(sc);
+        const Trajectory native = dense_rollout(sc->problem, sc->baseline, sc->optimizer.rollout);
+        REQUIRE(native.reached_gate());
+        SpecOptions so;
+        so.start_time = 0.0;
+        Diagnostics d;
+        const auto spec = derive_arrival_spec(sc->problem, sc->baseline, native, so, d);
+        INFO(d.to_string());
+        REQUIRE(spec);
+        CHECK(spec->phases[0].kind == PhaseKind::Climb);
+        CHECK(has_cap(spec->phases[0], "speed_limit"));
+        bool saw_cruise = false, saw_release = false, saw_climb_to_descent = false, saw_descent_capture = false;
+        for (std::size_t k = 0; k < spec->phases.size(); ++k) {
+            const PhaseSpec& ph = spec->phases[k];
+            if (ph.kind == PhaseKind::Cruise) saw_cruise = true;
+            if (ph.kind == PhaseKind::Climb && ph.end == PhaseSpec::End::BaroAltitude &&
+                k + 1 < spec->phases.size() && !has_cap(spec->phases[k + 1], "speed_limit")) {
+                saw_release = true;
+            }
+            if (ph.kind == PhaseKind::Climb && k + 1 < spec->phases.size() &&
+                spec->phases[k + 1].kind == PhaseKind::Descent) {
+                saw_climb_to_descent = true;
+            }
+            if (ph.kind == PhaseKind::Descent && ph.end == PhaseSpec::End::BaroAltitude &&
+                k + 1 < spec->phases.size() && has_cap(spec->phases[k + 1], "speed_limit")) {
+                saw_descent_capture = true;
+            }
+        }
+        CHECK_FALSE(saw_cruise);
+        CHECK(saw_release);
+        CHECK(saw_climb_to_descent);
+        CHECK(saw_descent_capture);
+    }
+
+    SECTION("climb-only gate ends mid-climb with SID altitude/speed windows and 10,000 ft release") {
+        const char* clb_json = R"({
+          "schema": "strangetide.scenario/1",
+          "name": "climb gate test",
+          "epoch": "2026-11-27T06:00:00Z",
+          "aircraft": "synthetic",
+          "qnh": "1010 hPa",
+          "transition_altitude": "11000 ft",
+          "weather": {
+            "msl_pressure": "1010 hPa",
+            "isa_deviation": "5 K",
+            "wind": [
+              {"altitude": "0 ft", "from": "220", "speed": "10 kt"},
+              {"altitude": "20000 ft", "from": "250", "speed": "25 kt"}
+            ]
+          },
+          "route": {"legs": [
+            {"fix": "DEP0", "position": "10.82, 106.67"},
+            {"fix": "CLB1", "position": "11.02, 106.92", "altitude": "at or above 5000 ft", "speed": "at or below 245 kt"},
+            {"fix": "CLB2", "position": "11.22, 107.18"}
+          ]},
+          "initial": {"position": "DEP0", "altitude": "1500 ft", "speed": "220 kt", "vertical_speed": "+2000 fpm",
+                      "zero_fuel_mass": "56 t", "fuel": "4 t", "flap": "0"},
+          "profile": {"cruise_altitude": "FL350", "climb_cas": "280 kt"},
+          "end": {"fix": "CLB2", "altitude": "at or above 11000 ft"}
+        })";
+        Diagnostics ld;
+        auto sc = parse_scenario_json(clb_json, ".", ld);
+        REQUIRE(sc);
+        const Trajectory native = dense_rollout(sc->problem, sc->baseline, sc->optimizer.rollout);
+        REQUIRE(native.reached_gate());
+        SpecOptions so;
+        so.start_time = 0.0;
+        Diagnostics d;
+        const auto spec = derive_arrival_spec(sc->problem, sc->baseline, native, so, d);
+        INFO(d.to_string());
+        REQUIRE(spec);
+        REQUIRE(spec->phases.size() >= 3);
+        bool saw_clb1_alt = false, saw_clb1_spd = false, saw_release = false;
+        for (const PhaseSpec& ph : spec->phases) {
+            CHECK(ph.kind == PhaseKind::Climb);
+            if (ph.end == PhaseSpec::End::BaroAltitude) saw_release = true;
+            if (ph.to == "CLB1") {
+                for (const WindowSpec& w : ph.end_windows) {
+                    if (w.kind == WindowSpec::Kind::Altitude) saw_clb1_alt = true;
+                    if (w.kind == WindowSpec::Kind::Speed) saw_clb1_spd = true;
+                }
+            }
+        }
+        CHECK(saw_clb1_alt);
+        CHECK(saw_clb1_spd);
+        CHECK(saw_release);
+        CHECK(spec->phases.back().gate);
+        CHECK_FALSE(has_cap(spec->phases.back(), "speed_limit"));
+    }
+
+    SECTION("t=0 low-altitude climb with climb ceiling and start during ceiling hold preserve feasibility") {
+        const char* pc_json = R"({
+          "schema": "strangetide.scenario/1",
+          "name": "partial climb ceiling test",
+          "epoch": "2026-11-27T06:00:00Z",
+          "aircraft": "synthetic",
+          "qnh": "1010 hPa",
+          "route": {"legs": [
+            {"fix": "SYNG", "position": "11.4, 104.6"},
+            {"fix": "CLB1", "position": "11.6, 105.4", "altitude": "at or below FL150"},
+            {"fix": "SYNB", "position": "11.4, 107.4"},
+            {"fix": "SYNA", "position": "13.4, 109.4"}
+          ]},
+          "initial": {"altitude": "5000 ft", "speed": "240 kt", "vertical_speed": "+2000 fpm"},
+          "end": "SYNA"
+        })";
+        Diagnostics ld;
+        auto sc = parse_scenario_json(pc_json, ".", ld);
+        REQUIRE(sc);
+        const Trajectory native = dense_rollout(sc->problem, sc->baseline, sc->optimizer.rollout);
+        REQUIRE(native.reached_gate());
+        // t=0 start: 5000 ft -> 10000ft release -> CLB1 -> TOC -> Cruise -> SYNA.
+        {
+            SpecOptions so;
+            so.start_time = 0.0;
+            Diagnostics d;
+            const auto spec = derive_arrival_spec(sc->problem, sc->baseline, native, so, d);
+            INFO(d.to_string());
+            REQUIRE(spec);
+            CHECK(spec->phases[0].kind == PhaseKind::Climb);
+            CHECK(has_cap(spec->phases[0], "speed_limit"));
+            CHECK(spec->phases.back().kind == PhaseKind::Cruise);
+        }
+        // Start during the FL150 altitude hold before CLB1.
+        double t_hold = kNaN;
+        for (const TrajectorySample& s : native.samples) {
+            if (s.mode == VerticalMode::AltitudeHold &&
+                std::abs(s.pressure_altitude - 15000.0 * units::ft) < 30.0 * units::ft) {
+                t_hold = s.t + 5.0;
+                break;
+            }
+        }
+        REQUIRE(std::isfinite(t_hold));
+        {
+            SpecOptions so;
+            so.start_time = t_hold;
+            Diagnostics d;
+            const auto spec = derive_arrival_spec(sc->problem, sc->baseline, native, so, d);
+            INFO(d.to_string());
+            REQUIRE(spec);
+            CHECK(spec->phases[0].kind == PhaseKind::Climb);
+            CHECK(spec->phases[0].to == "CLB1");
+            bool found_clb1 = false;
+            for (const WindowSpec& w : spec->phases[0].end_windows) {
+                if (w.kind == WindowSpec::Kind::Altitude) {
+                    found_clb1 = true;
+                    CHECK(w.upper >= sample_at(native, t_hold).pressure_altitude - 1e-6);
+                }
+            }
+            CHECK(found_clb1);
+        }
     }
 }
