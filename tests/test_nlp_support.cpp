@@ -795,3 +795,115 @@ TEST_CASE("Mesh refinement splits intervals longer than the phase's limit", "[nl
     ArrivalSpec b = spec;
     CHECK(refine_mesh(b, {{kNaN, 0.0}}, 64) == 1);
 }
+
+TEST_CASE("Phase derivation handles clean gates, low-altitude/capped cruise, level windows and climb capture",
+          "[nlp][phases]") {
+    const FirstBuild& fb = first_build();
+    auto has_cap = [](const PhaseSpec& p, const std::string& id) {
+        for (const SpeedCapSpec& c : p.caps) {
+            if (c.id == id) return true;
+        }
+        return false;
+    };
+
+    SECTION("no configuration transits when the gate is clean even if config_sequences is populated") {
+        Problem P = fb.sc.problem;
+        REQUIRE_FALSE(P.config_sequences.empty());
+        P.gate.min_flap_detent = 0;
+        P.gate.gear_down = false;
+        P.gate.speed = SpeedWindow{};
+        P.gate.speed->lower = 200 * units::kt;
+        P.gate.speed->upper = 250 * units::kt;
+        P.gate.speed->basis = airdata::SpeedBasis::IAS;
+        ProfileParams prof = fb.sc.baseline;
+        prof.decel_station = P.route.length() + 100.0 * units::nm;
+        const Trajectory native = dense_rollout(P, prof, fb.sc.optimizer.rollout);
+        REQUIRE(native.reached_gate());
+        Diagnostics d;
+        const auto spec = derive_arrival_spec(P, prof, native, SpecOptions{}, d);
+        INFO(d.to_string());
+        REQUIRE(spec);
+        for (const PhaseSpec& ph : spec->phases) {
+            CHECK(ph.kind != PhaseKind::Transit);
+            CHECK(ph.kind != PhaseKind::Config);
+            CHECK_FALSE(has_cap(ph, "vfe"));
+        }
+    }
+
+    SECTION("cruise_mach_min is dropped when infeasible against schedule, caps or fix speed windows") {
+        Problem P = fb.sc.problem;
+        FlightPlan plan = P.route.plan();
+        for (PlanLeg& l : plan.legs) {
+            if (l.fix_ident != "SYNB") continue;
+            SpeedWindow sw;
+            sw.upper = 270 * units::kt;  // below M0.74 (~316 kt) at FL240
+            sw.basis = airdata::SpeedBasis::IAS;
+            sw.published = "at or below 270 kt";
+            l.speed = sw;
+            AltitudeWindow aw;
+            aw.upper = 24000 * units::ft;  // equal to cruise level: must not be inset below FL240
+            aw.datum = AltitudeDatum::PressureAltitude;
+            aw.altimeter_setting = phys::p0;
+            l.altitude = aw;
+            l.rta.reset();
+        }
+        P.route = recompile_first_build(plan);
+        P.initial.altitude = 24000 * units::ft;
+        P.initial.speed = 270 * units::kt;
+        P.initial.speed_basis = airdata::SpeedBasis::IAS;
+        ProfileParams prof = fb.sc.baseline;
+        prof.cruise_pressure_altitude = 24000 * units::ft;
+        prof.cruise_mach = 0.68;
+        prof.tod_station = 240 * units::nm;
+        const Trajectory native = dense_rollout(P, prof, fb.sc.optimizer.rollout);
+        REQUIRE(native.reached_gate());
+        SpecOptions so;
+        so.cruise_mach_lo = 0.74;
+        so.cruise_mach_hi = 0.80;
+        Diagnostics d;
+        const auto spec = derive_arrival_spec(P, prof, native, so, d);
+        INFO(d.to_string());
+        REQUIRE(spec);
+        REQUIRE(spec->phases.size() >= 2);
+        CHECK(spec->phases[0].id == "cruise[START>SYNB]");
+        CHECK(has_cap(spec->phases[0], "cruise_mach"));
+        CHECK_FALSE(has_cap(spec->phases[0], "cruise_mach_min"));
+        CHECK_FALSE(has_cap(spec->phases[1], "cruise_mach_min"));
+        bool found_alt = false;
+        for (const WindowSpec& w : spec->phases[0].end_windows) {
+            if (w.id != "alt.SYN SYNB") continue;
+            found_alt = true;
+            CHECK(w.upper >= prof.cruise_pressure_altitude);
+        }
+        CHECK(found_alt);
+    }
+
+    SECTION("climb-to-cruise advances the NLP start past level capture until settled") {
+        Problem P = fb.sc.problem;
+        P.initial.altitude = 15000 * units::ft;
+        P.initial.speed = 280 * units::kt;
+        P.initial.speed_basis = airdata::SpeedBasis::IAS;
+        ProfileParams prof = fb.sc.baseline;
+        prof.cruise_pressure_altitude = 35000 * units::ft;
+        const Trajectory native = dense_rollout(P, prof, fb.sc.optimizer.rollout);
+        REQUIRE(native.reached_gate());
+        double t_capture = kNaN;
+        for (const EventRecord& e : native.events) {
+            if (e.kind == "mode" && e.detail.rfind("CRUISE", 0) == 0) {
+                t_capture = e.t;
+                break;
+            }
+        }
+        REQUIRE(std::isfinite(t_capture));
+        SpecOptions so;
+        so.start_time = kNaN;  // auto-start at first cruise capture
+        Diagnostics d;
+        const auto spec = derive_arrival_spec(P, prof, native, so, d);
+        INFO(d.to_string());
+        REQUIRE(spec);
+        CHECK(spec->t0 > t_capture);
+        const TrajectorySample s0 = sample_at(native, spec->t0);
+        CHECK(std::abs(s0.pressure_altitude - prof.cruise_pressure_altitude) <= 10.0 * units::ft + 1e-6);
+        CHECK(std::abs(s0.gamma_deg) <= 0.25 + 1e-6);
+    }
+}

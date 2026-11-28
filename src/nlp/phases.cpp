@@ -162,6 +162,33 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
         for (const EventRecord& e : native.events) {
             if (e.kind == "mode" && e.detail.rfind("CRUISE", 0) == 0) {
                 t_start = e.t;
+                // Cruise capture fires inside the simulator's capture band while
+                // the aircraft is still climbing; advance to where it has
+                // settled onto the cruise level (without passing TOD, a mode
+                // change or a restricted crossing).
+                double t_cap_end = native.t_end;
+                for (const EventRecord& e2 : native.events) {
+                    if (e2.t > e.t + 1e-6 && (e2.kind == "mode" || e2.kind == "phase")) {
+                        t_cap_end = std::min(t_cap_end, e2.t);
+                    }
+                }
+                for (const CrossingRecord& c : native.crossings) {
+                    if (c.t <= e.t + 1e-6) continue;
+                    const PlanLeg& leg = legs[static_cast<std::size_t>(c.leg_index)];
+                    const bool restricted = c.leg_index == spec.gate_leg || c.kind == CrossingKind::HoldPassage ||
+                                            !altitude_windows(leg).empty() || !speed_windows(leg).empty() ||
+                                            leg.rta.has_value() || leg.clears_speed_limits;
+                    if (restricted) t_cap_end = std::min(t_cap_end, c.t);
+                }
+                for (const TrajectorySample& s : native.samples) {
+                    if (s.t < e.t - 1e-9) continue;
+                    if (s.t >= t_cap_end - 1.0) break;
+                    if (std::abs(s.pressure_altitude - prof.cruise_pressure_altitude) <= 10.0 * units::ft &&
+                        std::abs(s.gamma_deg) <= 0.25) {
+                        t_start = s.t;
+                        break;
+                    }
+                }
                 break;
             }
         }
@@ -273,9 +300,17 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
             }
         }
     }
-    // Configuration steps: each a sequence of single-detent transits.
+    // Configuration steps: each a sequence of single-detent transits, only when
+    // the gate requires configuration or the native trajectory configured.
     {
-        const ConfigSequence* seq = prof.config_sequence >= 0 &&
+        bool has_native_config = false;
+        for (const EventRecord& e : native.events) {
+            if (e.kind == "config" && e.t >= t_start - 1e-9) {
+                has_native_config = true;
+                break;
+            }
+        }
+        const ConfigSequence* seq = (configuration_required(P) || has_native_config) && prof.config_sequence >= 0 &&
                                             prof.config_sequence < static_cast<int>(P.config_sequences.size())
                                         ? &P.config_sequences[static_cast<std::size_t>(prof.config_sequence)]
                                         : nullptr;
@@ -412,7 +447,12 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
             ws.id = prefix.empty() ? "alt." + leg.id + (n ? "#" + std::to_string(n + 1) : std::string()) : prefix;
             ++n;
             const double tol = std::max(1.0 * units::ft, w->tolerance);
-            const double inset = opt.window_altitude_inset;
+            // The altitude inset guards against 1 s crossing-time drift during a
+            // descent (~25 ft/s). A level cruise or hold has dh/dt = 0, and an
+            // inset on a restriction equal to the cruise level (e.g. FL150B at
+            // FL150) would directly contradict the level equality.
+            const bool level_phase = ph.kind == PhaseKind::Cruise || ph.kind == PhaseKind::Hold;
+            const double inset = level_phase ? 0.0 : opt.window_altitude_inset;
             ws.lower = w->has_lower() ? w->lower - tol + inset : -kInf;
             ws.upper = w->has_upper() ? w->upper + tol - inset : kInf;
             if (ws.lower > ws.upper) ws.lower = ws.upper = 0.5 * (ws.lower + ws.upper);
@@ -790,14 +830,35 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
         finish_phase(ph);
     }
 
-    // A cruise phase next to a hold decelerates to (or accelerates from) the
-    // holding speed: its lower cruise Mach bound is dropped (the upper stays).
+    // Drop the lower cruise Mach bound on any cruise phase that cannot hold it
+    // throughout: below the schedule's crossover altitude, where an upper cap
+    // in the phase is tighter, next to a hold, or adjacent to a fix whose speed
+    // window forces a slower speed (the upper bound stays).
     for (std::size_t k = 0; k < spec.phases.size(); ++k) {
         PhaseSpec& ph = spec.phases[k];
         if (ph.kind != PhaseKind::Cruise) continue;
-        const bool next_hold = k + 1 < spec.phases.size() && spec.phases[k + 1].kind == PhaseKind::Hold;
-        const bool prev_hold = k > 0 && spec.phases[k - 1].kind == PhaseKind::Hold;
-        if (!next_hold && !prev_hold) continue;
+        bool drop_min = (k + 1 < spec.phases.size() && spec.phases[k + 1].kind == PhaseKind::Hold) ||
+                        (k > 0 && spec.phases[k - 1].kind == PhaseKind::Hold);
+        if (!drop_min && opt.cruise_mach_lo > 0 && !std::isnan(ph.level_hp)) {
+            const double p_cruise = atmosphere::isa_pressure(ph.level_hp);
+            const double cas_lo = airdata::cas_from_mach(opt.cruise_mach_lo, p_cruise);
+            const double sched_cas = std::max(prof.climb_cas, prof.descent_cas);
+            if (sched_cas > 0 && cas_lo > sched_cas + 1e-6) drop_min = true;
+            for (const SpeedCapSpec& c : ph.caps) {
+                if (c.lower) continue;
+                if (c.id == "cruise_mach" && c.value >= opt.cruise_mach_lo - 1e-6) continue;
+                if (c.mach ? c.value < opt.cruise_mach_lo + 1e-6 : c.value < cas_lo + 1e-6) drop_min = true;
+            }
+            auto window_tighter = [&](const PhaseSpec& q) {
+                for (const WindowSpec& w : q.end_windows) {
+                    if (w.kind != WindowSpec::Kind::Speed || !(w.upper < 1e100)) continue;
+                    if (w.mach ? w.upper < opt.cruise_mach_lo + 1e-6 : w.upper < cas_lo + 1e-6) return true;
+                }
+                return false;
+            };
+            if (window_tighter(ph) || (k > 0 && window_tighter(spec.phases[k - 1]))) drop_min = true;
+        }
+        if (!drop_min) continue;
         ph.caps.erase(std::remove_if(ph.caps.begin(), ph.caps.end(),
                                      [](const SpeedCapSpec& c) { return c.id == "cruise_mach_min"; }),
                       ph.caps.end());
