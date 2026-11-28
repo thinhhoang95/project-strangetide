@@ -11,7 +11,7 @@ as of 2026-11-28.
 | 2. First complete 4D flight | **Done** | route compiler, event-driven guidance and rollout, RTA/metering fix, stabilized gate, reserve accounting, result/replay format |
 | 3. One calibrated variant | Not started | needs FCOM/FPPM or flight data and the Python batch binding |
 | 4. Fixed-route optimization | **Done (first version)** | bounded Mach/TOD/deceleration search, configuration enumeration, RTA root search, replay acceptance, timeout fallback |
-| 5. Sparse optimization and tuning | Not started | needs the optional CasADi/Ipopt backend |
+| 5. Sparse optimization and tuning | **Done (first version, optional backend)** | multiphase NLP on CasADi/Ipopt (MinGW build): multiple shooting and Hermite–Simpson, mesh refinement, replay acceptance, primal/dual warm starts; see "Sparse NLP" below |
 
 The plan's **first build target** runs as `strangetide demo` and is covered by
 `tests/test_optimizer.cpp`.
@@ -24,7 +24,7 @@ batch `output/2026-11-28_0052_sgn_han_b738`).
   - 53 s after it: the joint TOD × deceleration grid that fixes the bisection finding costs about 2.3× the rollouts (306);
   - **5.8 s** with the prefix cache (same 306 rollouts, mostly resumed).
 - **Trajectory:** air time 117.5 min, trip fuel 4,352 kg, cruise fuel flow 2,216 kg/h; the same verified result before and after review 1. All STAR restrictions are met in their published basis.
-- **Known limitations:** the guidance descends straight to the next floor and then levels (it is not a path VNAV). The deceleration onset can sit at the 3 NM search bound when speed persistence keeps the aircraft slow.
+- **Known limitations (speed mode):** the idle descent goes straight to the next floor and then levels; path mode (the default since VNAV PATH) flies a geometric path instead. The deceleration onset can sit at the 3 NM search bound when speed persistence keeps the aircraft slow.
 
 **Review 1** (Codex CLI, gpt-6.2-sol xhigh): [findings](reviews/2026-11-28_codex_review_1.md) and [disposition](reviews/2026-11-28_codex_review_1_disposition.md). Every High and Medium finding is fixed; 11 have no dedicated regression test yet, and two are partly fixed (replay is a sampled check; calibration against flight data).
 
@@ -58,7 +58,9 @@ From [plans/1127_additional_constraints.md](plans/1127_additional_constraints.md
   - SGN-HAN: 53 s → **5.7 s** for the same verified schedule;
   - `constraints_forms`: 30.5 s → 15.0 s;
   - the full test suite (99 cases): 2 min 42 s → 29 s.
-- **Deferred** (ranked by both reviewers, see the review-2 disposition): parallel rollouts, FSAL derivative reuse, per-step allocations, replay dense output.
+- **Allocations:** the step loop no longer allocates for margins or event lists: 6.8k heap allocations per SGN-HAN path-mode rollout, down from 59k.
+- **Windows power throttling:** the CLI and the test runner call `request_full_cpu_performance()`. Without it, Windows 11 throttled long solves of window-less processes 3–4× after a few seconds (see [src/platform.md](src/platform.md)).
+- **Deferred** (ranked by reviews 2 and 3): parallel rollouts, FSAL derivative reuse, replay dense output, geodesic projection in a local frame.
 
 ## Partial trajectories
 
@@ -73,6 +75,67 @@ A run can start anywhere along the route in any phase and end at any fix or posi
 - **FMS holds:** HM (laps), HF, HA (climb/descend to an altitude in the pattern) and timed (EFC) exits. Dubins entries from any arrival direction. Level at the entry altitude. ICAO holding speeds or a stated limit.
 - **Friendly forms:** `FL350`, `250 kt`, `M0.78`, `+2000 fpm`, `N10 49.10 E106 39.03`, `at or below FL150`, `130-155 kt`, `06:35Z`, `"20 NM"`. See [src/friendly.md](src/friendly.md).
 
+## Gridded forecast weather
+
+- GRIB2 decoding for regular lat/lon grids. Packings: simple (5.0), complex (5.2), complex with spatial differencing (5.3, GFS), and CCSDS through libaec (5.42, ECMWF). Also bit-maps, every scanning mode, layer products told apart from single levels, and cropping across the antimeridian.
+- `GriddedWeather` builds isobaric columns at several valid times:
+  - hypsometric pressure, bilinear interpolation, and linear interpolation in time;
+  - wind gradients and time derivatives consistent with the interpolant;
+  - optional omega → w;
+  - edges clamped and counted.
+- Scenario `weather.grib` crops the grid to the route automatically and checks coverage over the whole predicted flight. The certified ground-speed bound includes the warming below the lowest level. `strangetide grib` lists messages and prints a profile at a point.
+- Checks: the decoders were validated on real NOAA GFS and ECMWF samples. GFS complex packing matches the simple-packed copy to 5e-5 K, and ECMWF vs GFS at 250 hPa gives T rms 0.49 K, u rms 2.3 m/s. SGN-HAN in GFS winds: `output/2026-11-28_0430_gridded_weather`.
+
+## VNAV PATH (default descent mode)
+
+- `DescentMode::Path` flies an FMS vertical path built backward from the end:
+  - energy-exact idle segments (predicted wind, temperature, mass);
+  - deceleration segments: the 10,000 ft limit, restrictions, cruise-to-descent speed, the approach with configuration drag and its DECEL point;
+  - geometric segments through pinned restrictions (overlapping tolerant AT windows pinned at the centre of the overlap), level holds, and the published final-approach angle (`PlanLeg::vertical_angle`).
+- The path is in pressure altitude, with each restriction converted in its own datum.
+- Guidance:
+  - path-angle feed-forward and deviation feedback;
+  - idle autothrust with a ±10 kt band;
+  - speedbrake drag management;
+  - captures from above and below;
+  - rebuilds at holds and before the TOD.
+- The optimizer searches cruise Mach, descent CAS and the configuration sequence; the TOD and DECEL come from the path. RTAs are met through Mach, then descent CAS at every Mach.
+- `DescentMode::Speed` is the previous idle descent, unchanged. Batches: `output/2026-11-28_0515_vnav_path`, `output/2026-11-28_0800_vnav_review3`.
+
+## ARINC 424 path terminators
+
+- Every terminator compiles onto the static route:
+  - CF (fix to fix, 45° intercept, or Dubins arrival on course), DF, FA/FC/FD/FM;
+  - CA/VA (to an altitude), CD/VD (DME), CR/VR (radial), CI/VI (intercept of the next leg);
+  - AF (DME arc), PI (procedure turn), and VM/FM (manual termination).
+- Published turn directions are honoured.
+- Altitude terminations and heading drift are resolved on the scenario's prediction rollouts at the planned fuel. Every rollout checks the two-sided `leg.termination` margin.
+- AIRAC: all leg layouts are verified against geometry, and SIDs start at the departure end of the runway. Magnetic variation comes from station declinations: the recommended or co-located VOR, else the nearest one, with a warning beyond 100 NM.
+- A sampled sweep compiles 97.2 % of procedure cases (`output/2026-11-28_0509_leg_types`, `output/2026-11-28_0815_legs_review3`).
+
+## Warm-started re-planning
+
+- `remap_schedule` maps a previous schedule onto an edited route by distance to the gate, with holding patterns excluded. The TOD keeps its offset from the energy estimate, and a descent or configuration the new problem adds or removes is added or cleared.
+- `OptimizerSettings::warm_start` searches a local window first: the previous sequence and Mach, the TOD/decel or descent CAS windows, an RTA secant, and a least-change bisection. It falls back to the cold search when that verifies nothing complete.
+- `restart_problem` restarts the rest of a flight from a previous trajectory's sample (`InitialState::elapsed`, `descending`, `station_hint`), and `splice_trajectory` joins the two parts.
+- CLI `replan`. On SGN-HAN: 3–8× fewer rollouts and 2–4.4× less wall time, with the same verified answer (`output/2026-11-28_0541_warm_start`).
+
+## Sparse NLP (milestone 5, optional)
+
+- `strangetide_nlp_support` is CasADi-free and builds with every toolchain. `strangetide_nlp` needs `-DSTRANGETIDE_WITH_CASADI=ON` and the MinGW build.
+- Model: a reduced along-path model on the compiled route, with C² surrogates of the aircraft tables and `WeatherModel` weather.
+- Phases: one fixed legal sequence, derived from the route and the native result.
+- Transcriptions: multiple shooting (RK4 map) and Hermite–Simpson collocation, with local mesh refinement.
+- Acceptance: replay through the native stage functions. An unverified or worse iterate never replaces the verified fallback.
+- Warm starts reuse per-phase primal and dual solutions, spliced across structure changes (hold, direct-to, TOD moved).
+- First-build arrival: 1192.6 kg vs the native 1268.9 kg (−6.0 %), replay error 0.22 s / 0.08 kg. Warm starts take 3–80× fewer Ipopt iterations (`output/2026-11-28_0609_nlp_casadi`).
+- Open: SGN-HAN replay drift (4.7 s, rejected, so the native trajectory is kept); solve time (MX Hessian); Fatrop; a 12-state cross-check.
+
+## Review 3
+
+- Gemini 4 Neon XHigh (Antigravity CLI) reviewed the merged weather, VNAV, leg-type and warm-start code. Every critical, high and medium finding was verified and fixed with a regression test, or recorded as a false positive or a stated limitation: [disposition](reviews/2026-11-28_review_3_disposition.md).
+- The NLP module was reviewed in a separate pass.
+
 ## Module map
 
 | Plan component | Header | Notes |
@@ -81,14 +144,16 @@ A run can start anywhere along the route in any phase and end at any fix or posi
 | Air data | `airdata.hpp` | isentropic pitot (subsonic + Rayleigh), `log1p`/`expm1`; IAS, CAS, EAS, TAS, Mach and GS kept distinct |
 | Geodesy | `geodesy.hpp` | GeographicLib geodesics behind a pimpl; WGS-84 radii; local tangent plane |
 | Aircraft package | `aircraft.hpp`, `quantity.hpp` | unit-explicit JSON (`strangetide.aircraft/1`), schema and physical validation, per-engine tables, placards with basis, IAS calibration per detent |
-| Weather | `weather.hpp` | column weather: wind profile in height and analytic linear shear field, with gradient and time derivative for `A_W` |
+| Weather | `weather.hpp`, `grib2.hpp`, `gridded_weather.hpp` | column weather; GRIB2 forecasts (GFS, ECMWF) on isobaric lat/lon grids at several times, with consistent gradients and time derivatives for `A_W` |
 | Dynamics | `dynamics.hpp` | one realized load for C_L, induced drag, gamma-dot and psi-dot; lift and command clipping; Earth-frame transport terms selectable |
-| Flight plan and route compiler | `flight_plan.hpp`, `route.hpp` | IF/TF/RF, fly-by (bisector crossing), fly-over (S-turn rejoin); first unsupported leg or discontinuity reported with source id |
+| Flight plan and route compiler | `flight_plan.hpp`, `route.hpp` | every ARINC 424 path terminator; fly-by (bisector crossing), fly-over (S-turn rejoin); conditional terminations resolved by prediction; discontinuities reported with source id |
 | AIRAC import | `airac.hpp` | fixes, navaids, airports, airways (both directions), SID/STAR/APPTR/FINAL; restrictions keep published basis (FL vs QNH, IAS) |
-| Guidance | `guidance.hpp` | path following with curvature feed-forward and roll anticipation; climb/cruise/idle-descent/altitude-hold; speed schedules, restriction planning, configuration sequencing |
+| Guidance, VNAV | `guidance.hpp`, `vnav.hpp` | path following with curvature feed-forward and roll anticipation; climb/cruise/VNAV PATH/idle descent/altitude hold; speed schedules, restriction planning, configuration sequencing |
 | Events, rollout, replay | `simulator.hpp` | RK4 (event-aligned) and adaptive Dormand-Prince 5(4); scheduled and state events; priority order; margins; interior extremum search |
 | Optimizer | `optimizer.hpp` | see "Fixed-route optimizer" below |
-| Scenarios, reports, CLI | `scenario.hpp`, `report.hpp`, `src/main.cpp` | `demo`, `fly`, `route`, `bench`, `aircraft-dump` |
+| Scenarios, reports, CLI | `scenario.hpp`, `report.hpp`, `src/main.cpp` | `demo`, `fly`, `route`, `sweep`, `replan`, `grib`, `bench`, `aircraft-dump` |
+| Sparse NLP (optional) | `nlp/*.hpp` | CasADi/Ipopt arrival NLP and its CasADi-free support library |
+| Platform | `platform.hpp` | opts the process out of Windows power throttling (EcoQoS) |
 
 ## Plan section 5 fixtures to tests
 
