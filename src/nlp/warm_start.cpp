@@ -85,6 +85,8 @@ std::vector<double> node_weights(const std::vector<double>& tau) {
 void clear_duals(PhaseRecord& r) {
     r.has_duals = false;
     r.lam_duration = 0;
+    r.lam_t0 = 0;
+    r.lam_tlink = 0;
     r.lam_x.assign(r.x.size(), NlpX{});
     r.lam_xm.assign(r.xm.size(), NlpX{});
     r.lam_u.assign(r.u.size(), NlpU{});
@@ -404,7 +406,10 @@ WarmStart splice_warm_start(const WarmStart& prev, const ArrivalSpec& spec, cons
                                              [&](const PhaseRecord& q) { return q.id == P.id; });
                 const bool same_pred = k > 0 && !last_matched.empty() && last_matched == spec.phases[k - 1].id &&
                                        it != prev.phases.begin() && std::prev(it)->id == last_matched;
-                if (!same_pred) r.lam_link = NlpX{};
+                if (!same_pred) {
+                    r.lam_link = NlpX{};
+                    r.lam_tlink = 0.0;
+                }
             }
             rep.matched.push_back(P.id);
         } else if (opt.unmatched == SpliceOptions::Unmatched::DistanceToGate && P.kind != PhaseKind::Hold &&

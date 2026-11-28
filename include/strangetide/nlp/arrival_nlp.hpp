@@ -222,10 +222,14 @@ private:
 // same flight. A non-verified iterate never replaces `fallback`.
 struct ArrivalOptions {
     int refine_rounds = 0;
+    // Extra refinement rounds attempted only when every converged round so far
+    // was rejected by replay (e.g. crossing-time drift on a long flight);
+    // skipped once a round verifies.
+    int extra_refine_if_unverified = 2;
     // m, m, m/s, kg per interval. A speed error persists: 0.002 m/s over a
     // 4000 s cruise is 8 m, so the speed tolerance is the tight one.
     NlpX refine_tolerance = {2.0, 0.5, 0.002, 0.02};
-    int max_intervals_per_phase = 64;
+    int max_intervals_per_phase = 96;
 };
 NlpResult solve_arrival(const Problem& problem, const ProfileParams& profile, ArrivalSpec spec, const WarmStart& init,
                         bool warm, const NlpSettings& settings, const ArrivalOptions& options = {},

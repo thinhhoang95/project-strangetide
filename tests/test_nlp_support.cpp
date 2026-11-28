@@ -967,3 +967,65 @@ TEST_CASE("Soft constraints: phase flags, replay slack agreement, and class-0 vs
         CHECK(c2.improved);
     }
 }
+
+TEST_CASE("Weather surrogate: per-axis degrees, 2D time-affine reduction, and kink cap", "[nlp][surrogate]") {
+    SECTION("per-axis max_degrees fits cubic in (x, y) and quadratic in t") {
+        const std::vector<double> xs = {0.0, 1.0, 2.0, 3.0, 4.0};
+        const std::vector<double> ys = {0.0, 1.0, 2.0, 3.0, 4.0};
+        const std::vector<double> ts = {0.0, 100.0, 200.0, 300.0, 400.0};
+        std::vector<double> v;
+        auto fn = [](double x, double y, double t) { return x * x * x - 2.0 * y * y + 0.01 * t + 1e-5 * t * t; };
+        for (double x : xs) {
+            for (double y : ys) {
+                for (double t : ts) v.push_back(fn(x, y, t));
+            }
+        }
+        const SmoothTable tb = SmoothTable::fit("mix", {xs, ys, ts}, v, 1, 2, std::vector<int>{3, 3, 2});
+        CHECK(tb.degrees() == std::vector<long long>{3, 3, 2});
+        const SmoothTable dt = tb.derivative(2);
+        CHECK(dt.degrees() == std::vector<long long>{3, 3, 1});
+        const double p[3] = {1.7, 2.3, 165.0};
+        CHECK_THAT(tb.eval1(p), WithinAbs(fn(p[0], p[1], p[2]), 1e-9));
+        CHECK_THAT(dt.eval1(p), WithinAbs(0.01 + 2e-5 * p[2], 1e-9));
+    }
+
+    SECTION("linear-in-time weather reduces to a 2D affine-in-time surrogate matching native_stage") {
+        const FirstBuild& fb = first_build();
+        Problem P = fb.sc.problem;
+        auto cw = std::make_shared<ColumnWeather>(atmosphere::AtmosphereColumn{},
+                                                  std::vector<WindLayer>{WindLayer{0.0, 5.0, -3.0},
+                                                                         WindLayer{12000.0, 25.0, -10.0}});
+        const Mat3 grad = {Vec3{1e-5, 0.0, 0.0}, Vec3{0.0, -1e-5, 0.0}, Vec3{0.0, 0.0, 0.0}};
+        const Vec3 rate = {0.002, -0.001, 0.0};  // m/s^2 linear wind tendency
+        cw->set_linear_field(P.route.point_at(0.0).position, P.epoch_unix, grad, rate);
+        P.weather = cw;
+        Diagnostics d;
+        const Surrogates sg = build_surrogates(P, 0.0, P.route.length(), 0.0, 3600.0, SurrogateOptions{}, d);
+        INFO(sg.note);
+        CHECK_FALSE(sg.time_invariant);
+        CHECK(sg.time_affine);
+        CHECK(sg.weather.dimensions() == 2);
+        CHECK(sg.weather.outputs() == static_cast<int>(2 * kWeatherFields));
+        CHECK(sg.max_wind_error < 0.1);
+        const ModelConstants K = make_model_constants(P.aircraft, P.model);
+        const PhaseConfig clean = make_phase_config(P.aircraft, 0, 0, 0, 0);
+        const NlpX x = {80 * units::nm, 10668.0, 230.0, 63500.0};
+        const NlpU u = {0.0, 0.45, 0.0};
+        for (double t : {200.0, 1800.0, 3400.0}) {
+            const StageEval<double> e = smooth_stage(sg, K, x, u, t, 0.0, clean);
+            NativeStage ns;
+            native_stage(P, t, x, u, 0.0, 0.0, ns);
+            CHECK_THAT(e.sdot, WithinAbs(ns.xdot[kS], 0.05));
+            CHECK_THAT(e.vdot, WithinAbs(ns.xdot[kV], 5e-3));
+        }
+    }
+
+    SECTION("max_kinks caps height kink clustering") {
+        const FirstBuild& fb = first_build();
+        SurrogateOptions o;
+        o.max_kinks = 1;
+        const std::vector<double> kinks =
+            weather_kink_heights(fb.sc.problem, {40 * units::nm}, {0.0}, o);
+        CHECK(kinks.size() <= 1);
+    }
+}

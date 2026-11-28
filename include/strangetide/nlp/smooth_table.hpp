@@ -43,6 +43,9 @@ public:
     // 1 gives the piecewise-linear interpolant (an exact table of breakpoints).
     static SmoothTable fit(std::string name, const std::vector<std::vector<double>>& grid,
                            const std::vector<double>& values, int outputs = 1, int pad = 2, int max_degree = 3);
+    static SmoothTable fit(std::string name, const std::vector<std::vector<double>>& grid,
+                           const std::vector<double>& values, int outputs, int pad,
+                           const std::vector<int>& max_degrees);
     // From a strangetide::Table (multilinear source), same domain. With
     // `subdivisions` > 1 the spline interpolates the multilinear interpolant
     // sampled that many times per cell, so it tracks what the native model
@@ -77,7 +80,8 @@ public:
 
 private:
     static SmoothTable fit_raw(std::string name, const std::vector<std::vector<double>>& grid,
-                               const std::vector<double>& values, int outputs, int pad, int max_degree = 3);
+                               const std::vector<double>& values, int outputs, int pad,
+                               const std::vector<int>& max_degrees);
     void eval_impl(std::span<const double> x, std::span<double> out, bool* out_of_domain, bool clamp) const;
 
     std::string name_;

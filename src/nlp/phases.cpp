@@ -47,8 +47,11 @@ Surrogates surrogates_for(const Problem& problem, const ArrivalSpec& spec, const
                           Diagnostics& diags) {
     double dur = 0;
     for (const PhaseSpec& p : spec.phases) dur += p.duration_guess;
+    SurrogateOptions o = options;
+    if (std::isnan(o.t_fit_lo)) o.t_fit_lo = spec.t0;
+    if (std::isnan(o.t_fit_hi)) o.t_fit_hi = spec.t0 + std::max(dur, 1.0);
     return build_surrogates(problem, spec.x0[kS] - 5 * units::nm, spec.gate_station + 5 * units::nm, spec.t0 - 900.0,
-                            spec.t0 + 1.5 * dur + 1800.0, options, diags);
+                            spec.t0 + 1.5 * dur + 1800.0, o, diags);
 }
 
 bool is_procedure_leg(const PlanLeg& leg) {
@@ -867,13 +870,49 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
 
     // Drop the lower cruise Mach bound on any cruise phase that cannot hold it
     // throughout: below the schedule's crossover altitude, where an upper cap
-    // in the phase is tighter, next to a hold, or adjacent to a fix whose speed
-    // window forces a slower speed (the upper bound stays).
+    // in the phase is tighter, next to a hold, on (or immediately after) a turn
+    // arc whose bank limit cannot be held at cruise_mach_lo in the local wind,
+    // or adjacent to a fix whose speed window forces a slower speed (the upper
+    // bound stays).
+    std::vector<bool> bank_limited(spec.phases.size(), false);
+    for (std::size_t k = 0; k < spec.phases.size(); ++k) {
+        const PhaseSpec& ph = spec.phases[k];
+        if (ph.kind != PhaseKind::Cruise || !(ph.max_bank < 1e100) || !(opt.cruise_mach_lo > 0)) continue;
+        const double slo = std::min(ph.s_begin_guess, ph.s_end_guess);
+        const double shi = std::max(ph.s_begin_guess, ph.s_end_guess);
+        for (const RouteSegment& seg : P.route.segments()) {
+            if (seg.kind != SegmentKind::Arc || seg.s_end <= slo || seg.s_start >= shi) continue;
+            const double a = std::max(seg.s_start, slo), b = std::min(seg.s_end, shi);
+            for (int q = 0; q <= 4; ++q) {
+                const double s = a + (b - a) * (q / 4.0);
+                const double t = time_at_station(native, s, ph.t_begin_guess);
+                const TrajectorySample sx = sample_at(native, std::isfinite(t) ? t : ph.t_begin_guess);
+                const PathPoint pp = P.route.point_at(s);
+                WeatherSample ws;
+                P.weather->sample(P.epoch_unix + sx.t, pp.position.lat_deg * units::deg,
+                                  pp.position.lon_deg * units::deg, sx.h_ell, ws);
+                const double v_lo = opt.cruise_mach_lo * std::sqrt(phys::kappa * phys::R_air * ws.ambient.T);
+                const double az = pp.azimuth_deg * units::deg;
+                const double wa = ws.wind[0] * std::sin(az) + ws.wind[1] * std::cos(az);
+                const double wc = ws.wind[0] * std::cos(az) - ws.wind[1] * std::sin(az);
+                const double sd = std::clamp(-wc / std::max(v_lo, 1.0), -0.9, 0.9);
+                const double cd = std::sqrt(std::max(1.0 - sd * sd, 1e-6));
+                const double gs = v_lo * cd + wa;
+                const double bank = std::atan(std::abs(pp.curvature) * gs * gs / (phys::g0 * cd));
+                if (bank > ph.max_bank - 0.25 * units::deg) {
+                    bank_limited[k] = true;
+                    break;
+                }
+            }
+            if (bank_limited[k]) break;
+        }
+    }
     for (std::size_t k = 0; k < spec.phases.size(); ++k) {
         PhaseSpec& ph = spec.phases[k];
         if (ph.kind != PhaseKind::Cruise) continue;
         bool drop_min = (k + 1 < spec.phases.size() && spec.phases[k + 1].kind == PhaseKind::Hold) ||
-                        (k > 0 && spec.phases[k - 1].kind == PhaseKind::Hold);
+                        (k > 0 && spec.phases[k - 1].kind == PhaseKind::Hold) || bank_limited[k] ||
+                        (k > 0 && bank_limited[k - 1]);
         if (!drop_min && opt.cruise_mach_lo > 0 && !std::isnan(ph.level_hp)) {
             const double p_cruise = atmosphere::isa_pressure(ph.level_hp);
             const double cas_lo = airdata::cas_from_mach(opt.cruise_mach_lo, p_cruise);

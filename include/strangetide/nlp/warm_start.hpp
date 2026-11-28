@@ -47,6 +47,8 @@ struct PhaseRecord {
 
     bool has_duals = false;
     double lam_duration = 0;
+    double lam_t0 = 0;
+    double lam_tlink = 0;
     std::vector<NlpX> lam_x;           // N + 1
     std::vector<NlpX> lam_xm;          // N
     std::vector<NlpU> lam_u;           // N

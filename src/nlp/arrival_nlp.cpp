@@ -82,13 +82,37 @@ struct MxLookup {
     };
     Table w, wd[3], r, rcurv, fidle, fmax, fff, fbuf;
     bool time_invariant = false;
+    bool time_affine = false;
+    double t_ref = 0.0;
 
     std::vector<MX> at(const MX& s, const MX& h, const MX& t) const {
-        return time_invariant ? std::vector<MX>{s, h} : std::vector<MX>{s, h, t};
+        return (time_invariant || time_affine) ? std::vector<MX>{s, h} : std::vector<MX>{s, h, t};
     }
     void weather(const MX& s, const MX& h, const MX& t, MX* out) const {
         const MX v = w(at(s, h, t));
+        if (time_affine) {
+            const MX dt = t - t_ref;
+            for (casadi_int i = 0; i < static_cast<casadi_int>(kWeatherFields); ++i) {
+                out[i] = v(i) + dt * v(static_cast<casadi_int>(kWeatherFields) + i);
+            }
+            return;
+        }
         for (casadi_int i = 0; i < static_cast<casadi_int>(kWeatherFields); ++i) out[i] = v(i);
+    }
+    void weather_and_dt(const MX& s, const MX& h, const MX& t, MX* out, MX* dt_out) const {
+        const MX v = w(at(s, h, t));
+        if (time_affine) {
+            const MX dt = t - t_ref;
+            for (casadi_int i = 0; i < static_cast<casadi_int>(kWeatherFields); ++i) {
+                out[i] = v(i) + dt * v(static_cast<casadi_int>(kWeatherFields) + i);
+            }
+            dt_out[0] = v(static_cast<casadi_int>(kWeatherFields + kWEast));
+            dt_out[1] = v(static_cast<casadi_int>(kWeatherFields + kWNorth));
+            dt_out[2] = v(static_cast<casadi_int>(kWeatherFields + kWUp));
+            return;
+        }
+        for (casadi_int i = 0; i < static_cast<casadi_int>(kWeatherFields); ++i) out[i] = v(i);
+        wind_d(2, s, h, t, dt_out);
     }
     void wind_d(int dim, const MX& s, const MX& h, const MX& t, MX* out) const {
         if (dim == 2 && time_invariant) {
@@ -96,6 +120,13 @@ struct MxLookup {
             return;
         }
         const MX v = wd[dim](at(s, h, t));
+        if (time_affine) {
+            const MX dt = t - t_ref;
+            for (casadi_int i = 0; i < static_cast<casadi_int>(kWindDerivFields); ++i) {
+                out[i] = v(i) + dt * v(static_cast<casadi_int>(kWindDerivFields) + i);
+            }
+            return;
+        }
         for (casadi_int i = 0; i < static_cast<casadi_int>(kWindDerivFields); ++i) out[i] = v(i);
     }
     void route(const MX& s, MX* out) const {
@@ -152,7 +183,7 @@ casadi::Function make_stage_function(const Surrogates& sg, const ModelConstants&
     // The B-spline functions are held by the call nodes of the stage graph.
     const Function fw = make_bspline("wx", sg.weather);
     const Function fwd[3] = {make_bspline("wx_ds", sg.weather_ds), make_bspline("wx_dh", sg.weather_dh),
-                             sg.time_invariant ? Function() : make_bspline("wx_dt", sg.weather_dt)};
+                             (sg.time_invariant || sg.time_affine) ? Function() : make_bspline("wx_dt", sg.weather_dt)};
     const Function fr = make_bspline("route", sg.route);
     const Function frc = make_bspline("route_curvature", sg.route_curvature);
     const Function fidle = make_bspline("idle", sg.idle);
@@ -171,6 +202,8 @@ casadi::Function make_stage_function(const Surrogates& sg, const ModelConstants&
     L.fff = {&fff, &sg.fuel_flow};
     L.fbuf = {&fbuf, &sg.buffet};
     L.time_invariant = sg.time_invariant;
+    L.time_affine = sg.time_affine;
+    L.t_ref = sg.t_ref;
     const MX x = MX::sym("x", cNx), u = MX::sym("u", cNu), t = MX::sym("t"), fr_ = MX::sym("frac"), cfg = MX::sym("cfg", cCfg);
     std::vector<MX> xs, us, cs;
     for (casadi_int i = 0; i < cNx; ++i) xs.push_back(x(i));
@@ -209,13 +242,14 @@ struct ArrivalNlp::Impl {
         int first = 0, last = 0;
     };
     struct PhaseIdx {
-        casadi_int dur = 0, x = 0, u = 0, xm = -1;
+        casadi_int dur = 0, t0 = -1, x = 0, u = 0, xm = -1;
         int n = 0;
-        casadi_int g_def = -1, g_mid = -1, g_link = -1;
+        casadi_int g_def = -1, g_mid = -1, g_link = -1, g_tlink = -1;
         std::map<std::string, PathIdx> g_path;      // at the nodes
         std::map<std::string, PathIdx> g_path_mid;  // at the interval midpoints (Hermite-Simpson)
         std::map<std::string, casadi_int> g_event;
     };
+    bool sparse_time = false;
     struct SoftVar {
         std::string id;  // native margin id
         WindowSpec::Kind kind = WindowSpec::Kind::Time;
@@ -312,6 +346,11 @@ struct ArrivalNlp::Impl {
 
     void build_nlp() {
         const bool hs = S.transcription == Transcription::HermiteSimpson;
+        // For time-varying weather, represent each phase's start time as an
+        // explicit variable linked by t_k - t_{k-1} - T_{k-1} = 0 so stage
+        // evaluations stay block-local instead of coupling every interval to
+        // all earlier durations in jac_g and hess_l.
+        sparse_time = !sg.time_invariant;
         const std::size_t np = spec.phases.size();
         idx.assign(np, PhaseIdx{});
         // ---- variables ----
@@ -319,6 +358,7 @@ struct ArrivalNlp::Impl {
             PhaseIdx& I = idx[k];
             I.n = spec.phases[k].intervals();
             I.dur = nw++;
+            if (sparse_time) I.t0 = nw++;
             I.x = nw;
             nw += static_cast<casadi_int>(kNx) * (I.n + 1);
             I.u = nw;
@@ -389,6 +429,7 @@ struct ArrivalNlp::Impl {
         for (std::size_t k = 0; k < np; ++k) {
             const PhaseIdx& I = idx[k];
             T[k] = w(I.dur) * kTs;
+            tstart[k] = sparse_time ? w(I.t0) * kTs : tcur;
             X[k] = reshape(w(Slice(I.x, I.x + static_cast<casadi_int>(kNx) * (I.n + 1))), kNx, I.n + 1) *
                    repmat(xsc, 1, I.n + 1);
             U[k] = reshape(w(Slice(I.u, I.u + static_cast<casadi_int>(kNu) * I.n)), kNu, I.n) * repmat(usc, 1, I.n);
@@ -396,11 +437,10 @@ struct ArrivalNlp::Impl {
                 XM[k] = reshape(w(Slice(I.xm, I.xm + static_cast<casadi_int>(kNx) * I.n)), kNx, I.n) *
                         repmat(xsc, 1, I.n);
             }
-            tstart[k] = tcur;
-            tnode[k] = tcur + T[k] * row(spec.phases[k].tau);
+            tnode[k] = tstart[k] + T[k] * row(spec.phases[k].tau);
             tcur = tcur + T[k];
         }
-        const MX t_end = tcur;
+        const MX t_end = sparse_time ? tstart[np - 1] + T[np - 1] : tcur;
 
         // ---- bounds ----
         const double s_lo = spec.x0[kS] - 2000.0, s_hi = spec.gate_station + 3000.0;
@@ -417,6 +457,10 @@ struct ArrivalNlp::Impl {
             const PhaseIdx& I = idx[k];
             lbx[static_cast<std::size_t>(I.dur)] = ph.duration_lb / kTs;
             ubx[static_cast<std::size_t>(I.dur)] = ph.duration_ub / kTs;
+            if (sparse_time) {
+                lbx[static_cast<std::size_t>(I.t0)] = k == 0 ? spec.t0 / kTs : -kInf;
+                ubx[static_cast<std::size_t>(I.t0)] = k == 0 ? spec.t0 / kTs : kInf;
+            }
             for (int i = 0; i <= I.n; ++i) {
                 NlpX lo = {s_lo, h_lo, 50.0, m_lo}, hi = {s_hi, h_hi, 330.0, m_hi};
                 if (k + 1 == np && i == I.n) {
@@ -501,6 +545,7 @@ struct ArrivalNlp::Impl {
         for (std::size_t k = 1; k < np; ++k) {
             const MX link = X[k](Slice(), 0) - X[k - 1](Slice(), idx[k - 1].n);
             idx[k].g_link = add_g(link / xsc, 0.0, 0.0);
+            if (sparse_time) idx[k].g_tlink = add_g((tstart[k] - tstart[k - 1] - T[k - 1]) / kTs, 0.0, 0.0);
         }
 
         // ---- node outputs ----
@@ -868,11 +913,14 @@ struct ArrivalNlp::Impl {
         lx.assign(static_cast<std::size_t>(nw), 0.0);
         lg.assign(static_cast<std::size_t>(ng), 0.0);
         const bool hs = S.transcription == Transcription::HermiteSimpson;
+        double t_acc = spec.t0;
         for (std::size_t k = 0; k < spec.phases.size(); ++k) {
             const PhaseRecord& r = ws.phases[k];
             const PhaseIdx& I = idx[k];
             const auto D = static_cast<std::size_t>(I.dur);
             x0[D] = r.duration / kTs;
+            if (sparse_time) x0[static_cast<std::size_t>(I.t0)] = t_acc / kTs;
+            t_acc += r.duration;
             for (int i = 0; i <= I.n; ++i) {
                 const auto ii = static_cast<std::size_t>(i);
                 for (std::size_t j = 0; j < kNx; ++j) {
@@ -899,6 +947,8 @@ struct ArrivalNlp::Impl {
             }
             if (!r.has_duals) continue;
             lx[D] = r.lam_duration;
+            if (sparse_time) lx[static_cast<std::size_t>(I.t0)] = r.lam_t0;
+            if (I.g_tlink >= 0) lg[static_cast<std::size_t>(I.g_tlink)] = r.lam_tlink;
             for (int i = 0; i < I.n; ++i) {
                 const auto ii = static_cast<std::size_t>(i);
                 for (std::size_t j = 0; j < kNx; ++j) {
@@ -978,6 +1028,8 @@ struct ArrivalNlp::Impl {
             const auto D = static_cast<std::size_t>(I.dur);
             r.duration = x[D] * kTs;
             r.lam_duration = lx[D];
+            if (sparse_time) r.lam_t0 = lx[static_cast<std::size_t>(I.t0)];
+            if (I.g_tlink >= 0) r.lam_tlink = lg[static_cast<std::size_t>(I.g_tlink)];
             r.t0 = t;
             t += r.duration;
             for (int i = 0; i <= I.n; ++i) {
@@ -1243,6 +1295,10 @@ std::vector<ConstraintViolation> ArrivalNlp::evaluate(const WarmStart& point, do
         const Impl::PhaseIdx& P = I.idx[k];
         const auto D = static_cast<std::size_t>(P.dur);
         check_row(pid, "bound", "dur", -1, x0[D], I.lbx[D], I.ubx[D], kTs);
+        if (I.sparse_time) {
+            const auto T0 = static_cast<std::size_t>(P.t0);
+            check_row(pid, "bound", "t0", -1, x0[T0], I.lbx[T0], I.ubx[T0], kTs);
+        }
         for (int i = 0; i <= P.n; ++i) {
             for (std::size_t j = 0; j < kNx; ++j) {
                 const auto p = static_cast<std::size_t>(P.x) + kNx * static_cast<std::size_t>(i) + j;
@@ -1287,6 +1343,10 @@ std::vector<ConstraintViolation> ArrivalNlp::evaluate(const WarmStart& point, do
                 const auto r = static_cast<std::size_t>(P.g_link) + j;
                 check_row(pid, "link", xnames[j], 0, gv[r], I.lbg[r], I.ubg[r], 1.0);
             }
+        }
+        if (P.g_tlink >= 0) {
+            const auto r = static_cast<std::size_t>(P.g_tlink);
+            check_row(pid, "link", "t0", 0, gv[r], I.lbg[r], I.ubg[r], 1.0);
         }
         auto scan = [&](const char* kind, const std::map<std::string, Impl::PathIdx>& rows) {
             for (const auto& [name, pos] : rows) {
@@ -1354,6 +1414,8 @@ NlpResult solve_arrival(const Problem& problem, const ProfileParams& profile, Ar
     WarmStart start = init;
     bool use_warm = warm;
     std::vector<Round> converged;  // every converged round, in order
+    std::vector<NlpReplayReport> reports;
+    bool any_accepted = false;
     std::optional<Round> last;     // the last round that produced an iterate
     std::string stop;              // why the loop ended before refinement finished (if it did)
     for (int round = 0;; ++round) {
@@ -1378,8 +1440,12 @@ NlpResult solve_arrival(const Problem& problem, const ProfileParams& profile, Ar
             break;
         }
         converged.push_back(*last);
+        reports.push_back(replay_nlp(problem, profile, last->spec, last->solution, settings.replay));
+        if (reports.back().accepted) any_accepted = true;
         // Mesh refinement on the smooth model (only for a converged iterate).
-        if (round < options.refine_rounds) {
+        const int max_rounds = options.refine_rounds +
+                               (options.refine_rounds > 0 && !any_accepted ? options.extra_refine_if_unverified : 0);
+        if (round < max_rounds) {
             const auto err = interval_errors(problem, nlp->surrogates(), spec, sol, options.refine_tolerance);
             ArrivalSpec refined = spec;
             if (refine_mesh(refined, err, options.max_intervals_per_phase, &sol) > 0) {
@@ -1392,13 +1458,11 @@ NlpResult solve_arrival(const Problem& problem, const ProfileParams& profile, Ar
         break;
     }
 
-    // Every converged round is replayed; the verified one with the lowest
+    // Every converged round was replayed; the verified one with the lowest
     // replayed objective is the candidate (the latest on a tie): a refinement
     // round that fails replay, or converges worse, never discards a verified
     // earlier round.
-    std::vector<NlpReplayReport> reports;
     std::optional<std::size_t> best;
-    for (const Round& r : converged) reports.push_back(replay_nlp(problem, profile, r.spec, r.solution, settings.replay));
     for (std::size_t i = converged.size(); i-- > 0;) {
         if (!reports[i].accepted) continue;
         const double tie = std::max(settings.replay.fuel_absolute, settings.replay.fuel_fraction * reports[i].fuel_replay);
