@@ -105,3 +105,6 @@ endif()
 # Optional CasADi/Ipopt backend of the experimental NLP; off by default and
 # requires STRANGETIDE_EXPERIMENTAL_NLP
 include(cmake/OptionalCasadi.cmake)
+
+# Optional nanobind Python binding; off by default
+include(cmake/OptionalPython.cmake)

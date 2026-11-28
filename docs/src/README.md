@@ -28,6 +28,7 @@ One page per source file in [`src/`](../../src). Headers are in `include/strange
 | [platform](platform.md) | process performance: opt out of Windows power throttling (EcoQoS) | - |
 | [main](main.md) | `strangetide` CLI | all |
 | [leg_sweep](leg_sweep.md) | `strangetide sweep`: compile every procedure of a set of airports | airac, route |
+| [python](python.md) | optional nanobind Python binding, batch thread pool and plotting (`python/`) | strangetide_core, nanobind |
 
 **Experimental, unsupported, off by default:** sparse-NLP backend (milestone 5), in [`src/nlp/`](../../src/nlp). Accepted on 4 of 13 scenarios ([matrix batch](../../output/2026-11-28_1200_nlp_scenario_matrix/README.md)). `-DSTRANGETIDE_EXPERIMENTAL_NLP=ON` builds the CasADi-free library `strangetide_nlp_support` (every toolchain); `arrival_nlp` (`strangetide_nlp`) also needs `-DSTRANGETIDE_WITH_CASADI=ON`.
 
