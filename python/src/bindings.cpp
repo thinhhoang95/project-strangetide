@@ -353,7 +353,12 @@ NB_MODULE(_core, m) {
         .value("Climb", VerticalMode::Climb)
         .value("Cruise", VerticalMode::Cruise)
         .value("Descent", VerticalMode::Descent)
-        .value("AltitudeHold", VerticalMode::AltitudeHold);
+        .value("AltitudeHold", VerticalMode::AltitudeHold)
+        .value("Path", VerticalMode::Path);
+
+    nb::enum_<DescentMode>(m, "DescentMode")
+        .value("Path", DescentMode::Path)
+        .value("Speed", DescentMode::Speed);
 
     nb::enum_<ConfigStep::Kind>(m, "ConfigStepKind")
         .value("Flap", ConfigStep::Kind::Flap)
@@ -741,6 +746,8 @@ NB_MODULE(_core, m) {
         .def_rw("persist_procedure_speed_limits", &ProfileParams::persist_procedure_speed_limits)
         .def_rw("persist_all_speed_limits", &ProfileParams::persist_all_speed_limits)
         .def_rw("automatic_speedbrake", &ProfileParams::automatic_speedbrake)
+        .def_rw("descent_mode", &ProfileParams::descent_mode)
+        .def_rw("path_speed_band", &ProfileParams::path_speed_band)
         .def("copy", [](const ProfileParams& p) { return ProfileParams(p); });
 
     nb::class_<GuidanceGains>(m, "GuidanceGains")
