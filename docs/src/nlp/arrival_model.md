@@ -19,9 +19,12 @@ Reduced along-path point-mass model of the NLP. CasADi-free; the stage kernel is
   - route fields on s: geoid, normal-section radius, unwrapped azimuth, meridian and prime-vertical radii, tan(lat); `route_curvature` the path curvature (piecewise linear);
   - engine and buffet tables as splines (8 samples of the multilinear table per cell); shape checks sample between the dense nodes (a subdivision count coprime with the table's), and fuel flow must stay positive;
   - wind-derivative tables (exact spline derivatives);
-  - a time-invariant weather is fitted on (s, h) only;
-  - station grid: 10 NM on legs and 1 NM on arcs and holds, with a point at every arc start and end and at least 4 intervals across each arc;
-  - height grid: 250 m, plus clusters (±25, 60, 125 m) around every slope kink of the weather fields (`weather_kink_heights`: wind layer boundaries, the tropopause, isobaric levels, a flat rating; found as isolated second-difference spikes on 25 m columns). A uniform grid rings across a kink: on SGN-HAN the cruise level, 25 m below the tropopause, read +0.196 K;
+  - cheap probes classify weather before full sampling:
+    - `time_invariant`: fitted on 2D (s, h) only, `weather_dt` empty;
+    - `time_affine`: when weather is linear in time over `[t_fit_lo, t_fit_hi]` within `time_affine_{wind,temp,hp}_tol` (exact on a single gridded-forecast interval), fitted as a 2D (s, h) spline with `2*kWeatherFields` outputs `[w(t_ref), dw/dt]` and `2*kWindDerivFields` outputs on `weather_ds`/`weather_dh` (`weather_dt` empty); `stage_eval` uses `look.weather_and_dt`;
+    - general 3D (s, h, t): uses synoptic `ds_weather` (10 NM), `dt` (3600 s), and per-axis degrees `{3, 3, time_degree}` (`time_degree = 2`).
+  - station grid: 10 NM on legs and 1 NM on arcs and holds, with a point at every arc start and end and at least 4 intervals across each arc (kept for route fields and all 2D weather surrogates so turn-arc wind derivatives stay smooth);
+  - height grid: 250 m, plus clusters (±25, 60, 125 m) around the strongest weather slope kinks (`weather_kink_heights`, ranked by normalized second-difference spike and capped at `max_kinks = 6` so a 28-level gridded forecast stays compact);
   - off-grid errors at the midpoint of every station, height and (time-varying weather) time cell are reported. `Surrogates::s_grid` keeps the station samples.
 - `weather_kink_heights(problem, stations, times, options)`: the kink heights, also used for mesh nodes where a descent crosses one (`phases`).
 - `smooth_stage`: the native (double) twin of the CasADi stage function. Both evaluate every table with its inputs clamped to the padded knot range.
@@ -35,4 +38,4 @@ Simplifications relative to the 12-state model:
 5. Flap and gear transits are phases of fixed travel time, run in sequence; the native sequencer can overlap the gear with a flap transit.
 6. Earth rotation is neglected, as in the 12-state model (the transport rate of the local-level frame is included).
 7. Tables and weather are B-spline surrogates; replay uses the native ones.
-8. Forecast valid times are not grid points of the time axis (`dt` 1800 s).
+8. General 3D time grids do not align with forecast valid times (`dt` 3600 s); a flight lying inside one linear forecast interval uses the exact 2D `time_affine` reduction instead.

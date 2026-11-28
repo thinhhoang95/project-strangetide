@@ -1,0 +1,472 @@
+{
+  "drift_attribution": [
+    {
+      "fix": "BIVIM",
+      "native_replay_late_s": 0.15398246049880981,
+      "smooth (NLP surrogates)": 0.21797263622283936,
+      "smooth, no frame terms": 3.8623502254486084,
+      "smooth, uniform h grid (no kink clusters)": -1.2909311278590394,
+      "t_nlp_s": 4787.8340990632
+    },
+    {
+      "fix": "TOSCA",
+      "native_replay_late_s": 0.15087884664444573,
+      "smooth (NLP surrogates)": 0.21567702293305047,
+      "smooth, no frame terms": 4.025195717810675,
+      "smooth, uniform h grid (no kink clusters)": -1.3579511279885992,
+      "t_nlp_s": 4953.8088866529
+    },
+    {
+      "fix": "NB502",
+      "native_replay_late_s": 0.1732078194618225,
+      "smooth (NLP surrogates)": 0.24435198307037354,
+      "smooth, no frame terms": 5.39935686964418,
+      "smooth, uniform h grid (no kink clusters)": -1.8458032639482553,
+      "t_nlp_s": 5247.1696315533
+    },
+    {
+      "fix": "BISON",
+      "native_replay_late_s": 0.11160218715667725,
+      "smooth (NLP surrogates)": 0.16828513145446777,
+      "smooth, no frame terms": 7.464732864335019,
+      "smooth, uniform h grid (no kink clusters)": -2.5757171910208854,
+      "t_nlp_s": 5865.803423277834
+    },
+    {
+      "fix": "HOBIN",
+      "native_replay_late_s": 0.09821385145187378,
+      "smooth (NLP surrogates)": 0.1719626784324646,
+      "smooth, no frame terms": 9.919925034046173,
+      "smooth, uniform h grid (no kink clusters)": -3.411942225259736,
+      "t_nlp_s": 6055.634106954045
+    },
+    {
+      "fix": "SONTA",
+      "native_replay_late_s": 0.05439391498475743,
+      "smooth (NLP surrogates)": 0.11726362771969434,
+      "smooth, no frame terms": 10.70262072326841,
+      "smooth, uniform h grid (no kink clusters)": -3.576514648475495,
+      "t_nlp_s": 6314.968977856717
+    },
+    {
+      "fix": "DONMO",
+      "native_replay_late_s": 0.029889285564422607,
+      "smooth (NLP surrogates)": 0.10277301073074341,
+      "smooth, no frame terms": 11.375440856168098,
+      "smooth, uniform h grid (no kink clusters)": -3.819148814845903,
+      "t_nlp_s": 6456.578469152448
+    },
+    {
+      "fix": "NB362",
+      "native_replay_late_s": 0.0716109468612558,
+      "smooth (NLP surrogates)": 0.0634661344683991,
+      "smooth, no frame terms": 14.661129881223133,
+      "smooth, uniform h grid (no kink clusters)": -4.451598322409154,
+      "t_nlp_s": 7003.202528172375
+    },
+    {
+      "fix": "NB361",
+      "native_replay_late_s": 0.14705705642700195,
+      "smooth (NLP surrogates)": 0.11934185028076172,
+      "smooth, no frame terms": 21.261015474796295,
+      "smooth, uniform h grid (no kink clusters)": -5.787762675029626,
+      "t_nlp_s": 7088.416778105463
+    }
+  ],
+  "native": {
+    "fuel_from_nlp_start_kg": 3129.4115357143164,
+    "fuel_kg": 4346.346293247654,
+    "outcome": "verified_feasible",
+    "t_gate_s": 7071.769464715844,
+    "time_from_nlp_start_s": 6239.8596730765985,
+    "wall_s": 7.241875100007746
+  },
+  "nlp": {
+    "build_wall_total_s": 4.803692900008173,
+    "candidate_objective_kg": 4287.555655606811,
+    "fallback_objective_kg": 4346.346293247654,
+    "fallback_returned": false,
+    "improved_on_fallback": true,
+    "intervals": 239,
+    "iterations_total": 178,
+    "margins": [
+      {
+        "id": "gate.speedbrake",
+        "margin": -0.0,
+        "satisfied": true,
+        "t": 7088.56383516189,
+        "unit": "fraction"
+      },
+      {
+        "id": "config.speedbrake_flap",
+        "margin": 0.0,
+        "satisfied": true,
+        "t": 7065.416511427125,
+        "unit": "detent"
+      },
+      {
+        "id": "gate.flap",
+        "margin": 0.0,
+        "satisfied": true,
+        "t": 7088.56383516189,
+        "unit": "detent"
+      },
+      {
+        "id": "gate.gear",
+        "margin": 0.0,
+        "satisfied": true,
+        "t": 7088.56383516189,
+        "unit": "fraction"
+      },
+      {
+        "id": "envelope.buffet_reserve",
+        "margin": 0.0964212468715222,
+        "satisfied": true,
+        "t": 831.9097916392453,
+        "unit": "g"
+      },
+      {
+        "id": "turn.bank",
+        "margin": 0.22264800716263344,
+        "satisfied": true,
+        "t": 4920.029464491086,
+        "unit": "deg"
+      },
+      {
+        "id": "alt.STAR BISO1A[11R] #2 HOBIN",
+        "margin": 22.529581632187455,
+        "satisfied": true,
+        "t": 6055.732320805497,
+        "unit": "ft"
+      },
+      {
+        "id": "alt.STAR BISO1A[11R] #14 NB361",
+        "margin": 26.037285397120332,
+        "satisfied": true,
+        "t": 7088.56383516189,
+        "unit": "ft"
+      },
+      {
+        "id": "gate.altitude",
+        "margin": 26.037285397120332,
+        "satisfied": true,
+        "t": 7088.56383516189,
+        "unit": "ft"
+      },
+      {
+        "id": "alt.STAR BISO1A[BIV1A] #6 BISON",
+        "margin": 31.51961469853486,
+        "satisfied": true,
+        "t": 5865.91502546499,
+        "unit": "ft"
+      },
+      {
+        "id": "alt.STAR BISO1A[11R] #5 DONMO",
+        "margin": 32.95086552002628,
+        "satisfied": true,
+        "t": 6456.608358438012,
+        "unit": "ft"
+      },
+      {
+        "id": "envelope.buffet",
+        "margin": 0.3467634493647891,
+        "satisfied": true,
+        "t": 962.5070801846064,
+        "unit": "g"
+      }
+    ],
+    "nlp_fuel_kg": 3070.13613583424,
+    "nlp_t_end_s": 7088.416778105463,
+    "outcome": "verified",
+    "phase_summary": [
+      {
+        "N": 61,
+        "duration_s": 3955.924307423954,
+        "end_h_ft": 36038.44928157157,
+        "end_mass_kg": 61311.168507555856,
+        "end_station_nm": 565.0832263310724,
+        "end_tas_kt": 433.18262366898745,
+        "id": "cruise[T+832>BIVIM]",
+        "t_end_s": 4787.8340990632
+      },
+      {
+        "N": 8,
+        "duration_s": 165.97478758969967,
+        "end_h_ft": 36038.449281571564,
+        "end_mass_kg": 61208.51939745896,
+        "end_station_nm": 584.03943535749,
+        "end_tas_kt": 434.1773901134503,
+        "id": "cruise[BIVIM>TOSCA]",
+        "t_end_s": 4953.8088866529
+      },
+      {
+        "N": 3,
+        "duration_s": 26.28809664935373,
+        "end_h_ft": 36038.44928157158,
+        "end_mass_kg": 61192.531011001,
+        "end_station_nm": 586.9125082788977,
+        "end_tas_kt": 432.35911192336863,
+        "id": "cruise[TOSCA>TOD]",
+        "t_end_s": 4980.096983302254
+      },
+      {
+        "N": 27,
+        "duration_s": 267.07264825104596,
+        "end_h_ft": 29857.320907232002,
+        "end_mass_kg": 61168.172444560245,
+        "end_station_nm": 612.238164588893,
+        "end_tas_kt": 354.19523206516214,
+        "id": "descent[TOD>NB502]",
+        "t_end_s": 5247.1696315533
+      },
+      {
+        "N": 36,
+        "duration_s": 618.6337917245338,
+        "end_h_ft": 15409.280357449457,
+        "end_mass_kg": 61086.30086164109,
+        "end_station_nm": 666.3763820011601,
+        "end_tas_kt": 314.0048638754963,
+        "id": "descent[NB502>BISON]",
+        "t_end_s": 5865.803423277834
+      },
+      {
+        "N": 9,
+        "duration_s": 189.83068367621124,
+        "end_h_ft": 13411.254582539605,
+        "end_mass_kg": 61048.07708867071,
+        "end_station_nm": 681.2820142207584,
+        "end_tas_kt": 244.1926468760999,
+        "id": "descent[BISON>HOBIN]",
+        "t_end_s": 6055.634106954045
+      },
+      {
+        "N": 4,
+        "duration_s": 98.33008339736344,
+        "end_h_ft": 10249.89210647725,
+        "end_mass_kg": 61028.6193031906,
+        "end_station_nm": 688.9294376194475,
+        "end_tas_kt": 291.28875207401313,
+        "id": "descent[HOBIN>10000ft]",
+        "t_end_s": 6153.964190351408
+      },
+      {
+        "N": 12,
+        "duration_s": 161.00478750530874,
+        "end_h_ft": 8027.654316462238,
+        "end_mass_kg": 60992.90930147552,
+        "end_station_nm": 701.5612211049689,
+        "end_tas_kt": 247.3638467173042,
+        "id": "descent[10000ft>SONTA]",
+        "t_end_s": 6314.968977856717
+      },
+      {
+        "N": 11,
+        "duration_s": 141.6094912957304,
+        "end_h_ft": 5077.4549354694345,
+        "end_mass_kg": 60960.74416437241,
+        "end_station_nm": 711.0879749819986,
+        "end_tas_kt": 238.2416466819563,
+        "id": "descent[SONTA>DONMO]",
+        "t_end_s": 6456.578469152448
+      },
+      {
+        "N": 36,
+        "duration_s": 502.0787060168623,
+        "end_h_ft": 2545.7178353545937,
+        "end_mass_kg": 60745.60909022729,
+        "end_station_nm": 743.8409606382643,
+        "end_tas_kt": 229.90853732559194,
+        "id": "descent[DONMO>F1]",
+        "t_end_s": 6958.65717516931
+      },
+      {
+        "N": 2,
+        "duration_s": 7.0,
+        "end_h_ft": 2452.449519926761,
+        "end_mass_kg": 60743.77868296437,
+        "end_station_nm": 744.2875258362302,
+        "end_tas_kt": 229.60903864475,
+        "id": "transit[F1]",
+        "t_end_s": 6965.65717516931
+      },
+      {
+        "N": 2,
+        "duration_s": 26.545089961359846,
+        "end_h_ft": 2366.631050716358,
+        "end_mass_kg": 60736.8948582611,
+        "end_station_nm": 745.9282225721875,
+        "end_tas_kt": 215.29114208261757,
+        "id": "config F1[F1>F5#1]",
+        "t_end_s": 6992.20226513067
+      },
+      {
+        "N": 2,
+        "duration_s": 4.0,
+        "end_h_ft": 2366.624589156094,
+        "end_mass_kg": 60735.87125378387,
+        "end_station_nm": 746.1656732232161,
+        "end_tas_kt": 212.4450383342864,
+        "id": "transit[F5#1]",
+        "t_end_s": 6996.20226513067
+      },
+      {
+        "N": 2,
+        "duration_s": 0.5001632144639654,
+        "end_h_ft": 2366.619142109574,
+        "end_mass_kg": 60735.74360287656,
+        "end_station_nm": 746.1951406740596,
+        "end_tas_kt": 212.08488612439507,
+        "id": "config F2[F5#1>F5#2]",
+        "t_end_s": 6996.702428345134
+      },
+      {
+        "N": 2,
+        "duration_s": 6.0,
+        "end_h_ft": 2366.614419524314,
+        "end_mass_kg": 60734.21851555913,
+        "end_station_nm": 746.5447259199703,
+        "end_tas_kt": 207.74854054853046,
+        "id": "transit[F5#2]",
+        "t_end_s": 7002.702428345134
+      },
+      {
+        "N": 2,
+        "duration_s": 0.5000998272413824,
+        "end_h_ft": 2366.61007598685,
+        "end_mass_kg": 60734.09190203877,
+        "end_station_nm": 746.5735370906771,
+        "end_tas_kt": 207.3858419657065,
+        "id": "config F5[F5#2>NB362]",
+        "t_end_s": 7003.202528172375
+      },
+      {
+        "N": 4,
+        "duration_s": 58.213983254749905,
+        "end_h_ft": 2052.7397849931954,
+        "end_mass_kg": 60719.43084505483,
+        "end_station_nm": 749.7885065884614,
+        "end_tas_kt": 183.42886401181326,
+        "id": "config F5[NB362>F15#1]",
+        "t_end_s": 7061.416511427125
+      },
+      {
+        "N": 2,
+        "duration_s": 4.0,
+        "end_h_ft": 2052.73857520913,
+        "end_mass_kg": 60718.45047069756,
+        "end_station_nm": 749.9899360903784,
+        "end_tas_kt": 180.48594047983914,
+        "id": "transit[F15#1]",
+        "t_end_s": 7065.416511427125
+      },
+      {
+        "N": 2,
+        "duration_s": 0.5001901007497451,
+        "end_h_ft": 2052.737472331873,
+        "end_mass_kg": 60718.32823450415,
+        "end_station_nm": 750.0148924413953,
+        "end_tas_kt": 180.11084066276615,
+        "id": "config F10[F15#1>F15#2]",
+        "t_end_s": 7065.916701527875
+      },
+      {
+        "N": 2,
+        "duration_s": 4.0,
+        "end_h_ft": 2052.7364436844214,
+        "end_mass_kg": 60717.35370776579,
+        "end_station_nm": 750.2125688852003,
+        "end_tas_kt": 177.0502482384451,
+        "id": "transit[F15#2]",
+        "t_end_s": 7069.916701527875
+      },
+      {
+        "N": 2,
+        "duration_s": 0.5000737054629949,
+        "end_h_ft": 2052.7354711825287,
+        "end_mass_kg": 60717.23224526413,
+        "end_station_nm": 750.2370408659884,
+        "end_tas_kt": 176.66004369317082,
+        "id": "config F15[F15#2>GEAR]",
+        "t_end_s": 7070.416775233339
+      },
+      {
+        "N": 2,
+        "duration_s": 8.0,
+        "end_h_ft": 2052.734556021766,
+        "end_mass_kg": 60715.30204641685,
+        "end_station_nm": 750.6202669385901,
+        "end_tas_kt": 169.22464333107547,
+        "id": "transit[GEAR]",
+        "t_end_s": 7078.416775233339
+      },
+      {
+        "N": 6,
+        "duration_s": 10.000002872124417,
+        "end_h_ft": 2052.732001772373,
+        "end_mass_kg": 60712.92910663242,
+        "end_station_nm": 751.0735920561325,
+        "end_tas_kt": 158.55790035531155,
+        "id": "config F15+GEAR[GEAR>NB361]",
+        "t_end_s": 7088.416778105463
+      }
+    ],
+    "phases": 23,
+    "reason": "replay accepted",
+    "replay": {
+      "accepted": true,
+      "fuel_error_kg": 0.48476223923353245,
+      "fuel_nlp_kg": 3070.13613583424,
+      "fuel_replay_kg": 3070.6208980734737,
+      "max_crossing_time_error_s": 0.1732078194618225,
+      "max_defect": {
+        "V_mps": 0.05898272196488108,
+        "h_m": 1.241126697419304,
+        "m_kg": 0.4502060325394268,
+        "s_m": 37.04392066935543
+      },
+      "reason": "accepted",
+      "replay_wall_s": 0.2274371,
+      "rhs_evaluations": 108088,
+      "t_gate_nlp_s": 7088.416778105463,
+      "t_gate_replay_s": 7088.56383516189,
+      "worst_crossing": "NB502"
+    },
+    "reported_round": 1,
+    "rounds": [
+      {
+        "build_wall_s": 2.3458512000070186,
+        "constraints": 2634,
+        "intervals": 203,
+        "iterations": 149,
+        "objective_kg": 3070.8586244492976,
+        "solve_wall_s": 134.08699350000825,
+        "status": "Solve_Succeeded",
+        "success": true,
+        "variables": 1536,
+        "warm": false
+      },
+      {
+        "build_wall_s": 2.457841700001154,
+        "constraints": 3074,
+        "intervals": 239,
+        "iterations": 29,
+        "objective_kg": 3070.5734219130854,
+        "solve_wall_s": 31.23993199999677,
+        "status": "Solve_Succeeded",
+        "success": true,
+        "variables": 1788,
+        "warm": true
+      }
+    ],
+    "smooth_model_replay": {
+      "fuel_error_kg": 0.07482671087927883,
+      "max_crossing_time_error_s": 0.24435198307037354,
+      "max_s_defect_m": 46.47888234583661
+    },
+    "solve_wall_total_s": 165.32692550000502,
+    "tie_tolerance_kg": 5.0,
+    "variables_last": 1788,
+    "wall_s": 170.67237430000387
+  },
+  "nlp_start_s": 831.9097916392453
+}

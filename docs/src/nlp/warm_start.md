@@ -5,9 +5,9 @@ Solver-side warm start (plan §3, "Scaling and initialization"). CasADi-free, te
 - `PhaseRecord`, per phase:
   - identity, normalized mesh, start time and duration, stations, anchor;
   - states at the nodes (and collocation midpoints), controls;
-  - Ipopt multipliers: `lam_x` of the duration, states and controls; `lam_g` of the defects (end and midpoint), the linkage, every path constraint by name and node (`lam_path`) and at the midpoints (`lam_path_mid`), every event by name.
+  - Ipopt multipliers: `lam_x` of the duration, sparse phase-start time (`lam_t0`), states and controls; `lam_g` of the defects (end and midpoint), the state and time linkages (`lam_link`, `lam_tlink`), every path constraint by name and node (`lam_path`) and at the midpoints (`lam_path_mid`), every event by name.
   - Multipliers are kept in the solver's scaled space; the scales are fixed per quantity, so they stay meaningful across solves.
-- `WarmStart`: the records, transcription, gate station, objective.
+- `WarmStart`: the records, transcription, gate station, objective, plus soft-constraint state (`SoftSlack`, `soft_slacks` keyed by native margin id in physical units for replay agreement, `soft_slack_vars` and `lam_soft_slack` in penalty units for warm starts; seeded from `native.margins` in `guess_from_trajectory`).
   - `duals_optimal`: the multipliers come from an optimal solve; those of an acceptable stop or a failure are never used for a dual warm start. A record of another transcription is never a dual warm start either.
   - `partial`: spliced across a structure change (phases filled, remapped or dropped, spans rescaled by more than 2 %); a dual warm start from it uses moderate Ipopt options.
 - `remesh(record, tau)`: states are interpolated linearly in normalized time; controls are taken at the new interval midpoints.

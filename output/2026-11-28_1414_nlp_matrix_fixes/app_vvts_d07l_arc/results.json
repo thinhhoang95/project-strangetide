@@ -1,0 +1,216 @@
+{
+  "drift_attribution": [
+    {
+      "fix": "BUNVI",
+      "native_replay_late_s": 0.023748099803981404,
+      "smooth (NLP surrogates)": 0.058697819709834675,
+      "smooth, no frame terms": 0.1223276257515522,
+      "smooth, uniform h grid (no kink clusters)": 0.05917257070547066,
+      "t_nlp_s": 421.9393299557781
+    },
+    {
+      "fix": "FF07L",
+      "native_replay_late_s": 0.03841477632522583,
+      "smooth (NLP surrogates)": 0.08346384763717651,
+      "smooth, no frame terms": 0.18103951215744019,
+      "smooth, uniform h grid (no kink clusters)": 0.08452951908111572,
+      "t_nlp_s": 496.4087939140534
+    }
+  ],
+  "native": {
+    "fuel_from_nlp_start_kg": 248.59533115616796,
+    "fuel_kg": 248.59533115616796,
+    "outcome": "verified_feasible",
+    "t_gate_s": 495.6550357195484,
+    "time_from_nlp_start_s": 495.6550357195484,
+    "wall_s": 0.3610361000028206
+  },
+  "nlp": {
+    "build_wall_total_s": 3.3765053000097396,
+    "candidate_objective_kg": 240.77225724206073,
+    "fallback_objective_kg": 248.59533115616796,
+    "fallback_returned": false,
+    "improved_on_fallback": true,
+    "intervals": 56,
+    "iterations_total": 78,
+    "margins": [
+      {
+        "id": "alt.ROUTE D129N",
+        "margin": -2.200631045136268e-11,
+        "satisfied": true,
+        "t": 0.0,
+        "unit": "ft"
+      },
+      {
+        "id": "turn.bank",
+        "margin": 0.1600519872774394,
+        "satisfied": true,
+        "t": 420.3538299909129,
+        "unit": "deg"
+      },
+      {
+        "id": "alt.FINAL D07L #2 FF07L",
+        "margin": 29.14164161165161,
+        "satisfied": true,
+        "t": 496.4472086903786,
+        "unit": "ft"
+      },
+      {
+        "id": "envelope.buffet_reserve",
+        "margin": 0.44244782040187536,
+        "satisfied": true,
+        "t": 0.0,
+        "unit": "g"
+      },
+      {
+        "id": "envelope.buffet",
+        "margin": 0.5690595820564893,
+        "satisfied": true,
+        "t": 496.4472086903786,
+        "unit": "g"
+      },
+      {
+        "id": "envelope.lift",
+        "margin": 0.7065987475667203,
+        "satisfied": true,
+        "t": 496.4472086903786,
+        "unit": "g"
+      },
+      {
+        "id": "envelope.min_speed",
+        "margin": 0.9357784433939047,
+        "satisfied": true,
+        "t": 496.4472086903786,
+        "unit": "kt"
+      },
+      {
+        "id": "envelope.speed_limit",
+        "margin": 0.9998628648,
+        "satisfied": true,
+        "t": 296.5847062122259,
+        "unit": "kt"
+      },
+      {
+        "id": "gate.altitude",
+        "margin": 109.14164161165165,
+        "satisfied": true,
+        "t": 496.4472086903786,
+        "unit": "ft"
+      },
+      {
+        "id": "alt.APPTR D07L.D129N #4 BUNVI",
+        "margin": 110.9277798019212,
+        "satisfied": true,
+        "t": 421.96307805558206,
+        "unit": "ft"
+      },
+      {
+        "id": "envelope.load",
+        "margin": 1.401004906479699,
+        "satisfied": true,
+        "t": 420.3538299909129,
+        "unit": "g"
+      },
+      {
+        "id": "config.speedbrake_flap",
+        "margin": 4.0,
+        "satisfied": true,
+        "t": 370.48261126719103,
+        "unit": "detent"
+      }
+    ],
+    "nlp_fuel_kg": 240.73384780230845,
+    "nlp_t_end_s": 496.4087939140534,
+    "outcome": "verified",
+    "phase_summary": [
+      {
+        "N": 38,
+        "duration_s": 355.9422525451499,
+        "end_h_ft": 3000.431602273417,
+        "end_mass_kg": 60795.41924942475,
+        "end_station_nm": 24.14105954330345,
+        "end_tas_kt": 230.748018477851,
+        "id": "cruise[START>TOD]",
+        "t_end_s": 355.9422525451499
+      },
+      {
+        "N": 14,
+        "duration_s": 65.99707741062815,
+        "end_h_ft": 2111.512937158344,
+        "end_mass_kg": 60778.74131113369,
+        "end_station_nm": 28.327986484343118,
+        "end_tas_kt": 223.87605570482873,
+        "id": "descent[TOD>BUNVI]",
+        "t_end_s": 421.9393299557781
+      },
+      {
+        "N": 4,
+        "duration_s": 74.46946395827528,
+        "end_h_ft": 1509.109235819464,
+        "end_mass_kg": 60759.26615219769,
+        "end_station_nm": 33.12914658280929,
+        "end_tas_kt": 201.67445278803672,
+        "id": "descent[BUNVI>FF07L]",
+        "t_end_s": 496.4087939140534
+      }
+    ],
+    "phases": 3,
+    "reason": "replay accepted",
+    "replay": {
+      "accepted": true,
+      "fuel_error_kg": 0.038409439752285834,
+      "fuel_nlp_kg": 240.73384780230845,
+      "fuel_replay_kg": 240.77225724206073,
+      "max_crossing_time_error_s": 0.03841477632522583,
+      "max_defect": {
+        "V_mps": 0.02375235998610492,
+        "h_m": 0.04316606950368396,
+        "m_kg": 0.03029346081893891,
+        "s_m": 6.863039780080726
+      },
+      "reason": "accepted",
+      "replay_wall_s": 0.025247,
+      "rhs_evaluations": 9673,
+      "t_gate_nlp_s": 496.4087939140534,
+      "t_gate_replay_s": 496.4472086903786,
+      "worst_crossing": "FF07L"
+    },
+    "reported_round": 1,
+    "rounds": [
+      {
+        "build_wall_s": 1.6655501000059303,
+        "constraints": 730,
+        "intervals": 52,
+        "iterations": 51,
+        "objective_kg": 240.86623305866485,
+        "solve_wall_s": 11.839614199998323,
+        "status": "Solve_Succeeded",
+        "success": true,
+        "variables": 379,
+        "warm": false
+      },
+      {
+        "build_wall_s": 1.7109552000038093,
+        "constraints": 782,
+        "intervals": 56,
+        "iterations": 27,
+        "objective_kg": 240.8141110774873,
+        "solve_wall_s": 7.007997900000191,
+        "status": "Solve_Succeeded",
+        "success": true,
+        "variables": 407,
+        "warm": true
+      }
+    ],
+    "smooth_model_replay": {
+      "fuel_error_kg": 0.0108197523659328,
+      "max_crossing_time_error_s": 0.08346384763717651,
+      "max_s_defect_m": 9.173332191552618
+    },
+    "solve_wall_total_s": 18.847612099998514,
+    "tie_tolerance_kg": 5.0,
+    "variables_last": 407,
+    "wall_s": 22.307400000005146
+  },
+  "nlp_start_s": 0.0
+}

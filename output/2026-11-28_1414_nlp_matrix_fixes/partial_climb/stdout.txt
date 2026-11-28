@@ -1,0 +1,25 @@
+power throttling (EcoQoS) disabled: yes
+native optimizer: verified_feasible, fuel 2041.66 kg, t 2945.8 s, 1.1 s
+1 phases, 26 intervals, start t=1144.21 s at station 120.833 NM
+  cruise[T+1144>SYNA]              N= 26 guess  1801.5 s
+weather surrogate 39 x 65 x 3 (s, h, t) samples (1 slope kinks clustered in h) (time-invariant: fitted on (s, h)); off-grid error: wind 0 m/s (at s 0 NM, h 0 m), T 0.0133195 K, p 7.13591e-06 %, Hp 0.00102919 m
+--- SGN-HAN NLP: verified (replay accepted, but the replayed objective 2041.68 kg (spliced behind the fallback's prefix) does not beat the verified fallback's 2041.66 kg by the tie tolerance 5 kg)
+  ipopt Solve_Succeeded, 9 it, solve 1.04 s, build 1.67 s, J 890.30 kg, 187 vars, 391 cons, 26 intervals [cold]
+    callbacks: f 0.00 g 0.02 grad_f 0.00 jac_g 0.25 hess_l 0.76 s
+  ipopt Solve_Succeeded, 9 it, solve 1.21 s, build 1.72 s, J 890.30 kg, 215 vars, 451 cons, 30 intervals [warm]
+    callbacks: f 0.00 g 0.02 grad_f 0.00 jac_g 0.30 hess_l 0.88 s
+  replay accepted: accepted; fuel nlp 890.30 / replay 890.30 kg, gate t 2945.78 / 2945.75 s, max crossing err 0.032 s (SYNA), defects s 6.87 m, h 0.00 m, V 0.015 m/s, m 0.020 kg
+  local error cruise[T+1144>SYNA]                max 1.34 sum 2.79 (30 intervals)
+  smooth (NLP surrogates): weather surrogate 39 x 65 x 3 (s, h, t) samples (1 slope kinks clustered in h) (time-invariant: fitted on (s, h)); off-grid error: wind 0 m/s (at s 0 NM, h 0 m), T 0.0133195 K, p 7.13591e-06 %, Hp 0.00102919 m
+  smooth, uniform h grid (no kink clusters): weather surrogate 39 x 58 x 3 (s, h, t) samples (0 slope kinks clustered in h) (time-invariant: fitted on (s, h)); off-grid error: wind 0 m/s (at s 0 NM, h 0 m), T 0.162652 K, p 0.000557973 %, Hp 0.0184036 m
+  smooth, no frame terms: weather surrogate 39 x 65 x 3 (s, h, t) samples (1 slope kinks clustered in h) (time-invariant: fitted on (s, h)); off-grid error: wind 0 m/s (at s 0 NM, h 0 m), T 0.0133195 K, p 7.13591e-06 %, Hp 0.00102919 m
+
+drift attribution (crossing time minus the NLP's, s; frozen NLP controls):
+| fix | NLP t s | native replay | smooth (NLP surrogates) | smooth, uniform h grid (no kink clusters) | smooth, no frame terms | 
+|---|---|---|---|---|---|
+| SYNA | 2945.78 | -0.032 | -0.022 | 0.014 | 0.466 | 
+  cruise[T+1144>SYNA]              N= 30 guess  1801.5 s  ->   1801.6 s, end s 334.00 NM, h 34991 ft, V 426.7 kt TAS, m 56027.8
+| run | outcome | Ipopt iterations | solve s | build s | NLP fuel kg | replay fuel kg | replay gate s | crossing err s | fuel err kg | max s defect m | intervals |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| SGN-HAN, cold from the native optimum | verified | 18 (2 solves) | 2.24 | 3.39 | 890.30 | 890.30 | 2945.8 | 0.032 | 0.005 | 6.9 | 30 |
+native from the NLP start (t=1144.2 s): fuel 890.28 kg, time 1801.5 s
