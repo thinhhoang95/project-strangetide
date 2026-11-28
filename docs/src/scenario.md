@@ -8,6 +8,7 @@
     - `"weather": {"grib": [files...], "region": "auto" | "all" | {"lat": [s, n], "lon": [w, e]}, "margin_deg": 3, "vertical_wind": false, "outside": "error" | "clamp"}`; file paths are relative to the scenario;
     - attached once the route is compiled: `"auto"` crops the grid to the route's box plus the margin;
     - every route sample point must lie inside the grid and the epoch inside the forecast times (`weather.coverage`), unless `"outside": "clamp"` (warning, edge values held);
+    - once the scenario is complete, one baseline rollout checks the predicted flight with the same policy: every point inside the grid (the route moves after attachment: turns sized from predicted speeds, resolved terminations, a mid-route start) and the whole flight, start to arrival, inside the forecast times (not for a single valid time, which is a steady field). Slower optimizer candidates can still run past the last time; they are held and counted in `clamped_samples()`;
     - `geoid_undulation` applies to both models;
     - `STRANGETIDE_AIRAC_DIR` (environment) overrides a scenario's `airac` path, so several checkouts can share one licensed cycle.
   - route:

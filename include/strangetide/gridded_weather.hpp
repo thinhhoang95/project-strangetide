@@ -19,11 +19,14 @@
 //    dynamics' material derivative is consistent with the sampled wind.
 // Vertical velocity: omega (Pa/s) becomes w = -omega / (rho g) at each level
 // when `vertical_wind` is on; a geometric vertical velocity ("wz", m/s) is
-// used as is. Off (the default) samples zero vertical wind.
+// used as is (per time and level, wz first). It is used only when every level
+// at every time carries one; else it is zero everywhere (warning). Off (the
+// default) samples zero vertical wind.
 // Edges: outside the grid or the forecast times a sample is clamped to the
-// nearest edge (zero derivative across it) and counted (`clamped_samples`);
-// the scenario loader checks the route's coverage up front. A periodic grid
-// wraps across the antimeridian and the 0/360 seam.
+// nearest edge (zero derivative across it) and counted (`clamped_samples`); a
+// single valid time is a steady field and never clamps in time. The scenario
+// loader checks the route's and the predicted flight's coverage up front. A
+// periodic grid wraps across the antimeridian and the 0/360 seam.
 
 #include <atomic>
 #include <cstdint>
@@ -48,7 +51,8 @@ class GriddedWeather final : public WeatherModel {
 public:
     // From decoded fields: isobaric (level type 100) "gh" (or "z"), "t", "u",
     // "v", optionally "w"/"wz", on one grid, at one or more valid times. Levels
-    // present for every variable and time are used (others are reported).
+    // present for every variable and time are used (others are reported);
+    // layers (a second fixed surface) and missing levels are ignored (warning).
     static std::shared_ptr<GriddedWeather> build(const std::vector<grib2::Field>& fields,
                                                  const GriddedWeatherOptions& options, Diagnostics& diags);
     // Read and build from GRIB2 files (fields may be spread over files).
@@ -74,6 +78,10 @@ public:
     // Bounds over every node (certified: interpolation is a convex combination).
     [[nodiscard]] double max_wind_speed() const { return max_wind_; }       // horizontal, m/s
     [[nodiscard]] double max_temperature() const { return max_temperature_; }  // K, at the levels
+    // Largest temperature (K) a sample at or above h_msl_min (m) can return: the
+    // node temperatures and the standard-lapse warming below each column's
+    // lowest level (certified the same way).
+    [[nodiscard]] double max_temperature_above(double h_msl_min) const;
     [[nodiscard]] long long clamped_samples() const { return clamped_.load(std::memory_order_relaxed); }
 
     GriddedWeather(const GriddedWeather&) = delete;
@@ -89,7 +97,9 @@ private:
         double v[kOut];   // value at H
         double dH[kOut];  // derivative with respect to H
     };
-    void column(std::size_t t, int i, int j, double H, ColumnValue& out) const;
+    // `layer`: the layer found by a previous column at the same H (a hint; -1 =
+    // none), updated to this column's.
+    void column(std::size_t t, int i, int j, double H, int& layer, ColumnValue& out) const;
     [[nodiscard]] const float* node(std::size_t t, int i, int j) const;
 
     Coverage coverage_;
@@ -99,6 +109,7 @@ private:
     int levels_ = 0;
     double geoid_ = 0;
     double max_wind_ = 0, max_temperature_ = 0;
+    double max_bottom_ = 0;         // K: max over columns of T(0) + lapse * Z(0)
     std::string version_ = "gridded-weather/1";
     mutable std::atomic<long long> clamped_{0};
 };

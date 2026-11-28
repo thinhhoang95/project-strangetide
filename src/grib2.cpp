@@ -43,9 +43,9 @@ class BitReader {
 public:
     BitReader(const std::uint8_t* data, std::size_t size) : data_(data), size_(size), total_(size * 8) {}
 
-    std::uint32_t read(int n) {
+    std::uint32_t read(int n) {  // n <= 32 (callers validate widths; wider reads fail)
         if (n <= 0) return 0;
-        if (pos_ + static_cast<std::size_t>(n) > total_) {
+        if (n > 32 || pos_ + static_cast<std::size_t>(n) > total_) {
             overrun_ = true;
             pos_ = total_;
             return 0;
@@ -109,8 +109,9 @@ struct Header {
 };
 
 struct GridParse {
-    LatLonGrid grid;
+    LatLonGrid grid;  // as stored (a closing column included)
     bool i_negative = false, j_positive = false, consecutive_j = false, boustrophedon = false;
+    bool closing_column = false;  // Lo1 = Lo2: the last column repeats the first
 };
 
 std::optional<GridParse> parse_grid(Span s3, std::string& why) {
@@ -160,8 +161,15 @@ std::optional<GridParse> parse_grid(Span s3, std::string& why) {
     }
     g.grid.lat_south = std::min(la1, la2);
     const double lat_span = std::abs(la2 - la1);
+    if (lat_span > 0 && (la2 > la1) != g.j_positive) {  // else the rows would be silently flipped
+        why = "the scanning mode's row direction (flag table 3.4 bit 2) disagrees with La1 and La2";
+        return std::nullopt;
+    }
     const double lon_west = g.i_negative ? lo2 : lo1;
     double lon_span = wrap360d((g.i_negative ? lo1 - lo2 : lo2 - lo1));
+    // First and last points on one meridian: a global grid closing on itself.
+    g.closing_column = lon_span < 1e-6 || lon_span > 360.0 - 1e-6;
+    if (g.closing_column) lon_span = 360.0;
     const bool di_given = (flags & 0x20) != 0 && di_raw != 0xFFFFFFFFu;
     const bool dj_given = (flags & 0x10) != 0 && dj_raw != 0xFFFFFFFFu;
     g.grid.dj = dj_given ? static_cast<double>(dj_raw) * unit : lat_span / (g.grid.nj - 1);
@@ -175,20 +183,24 @@ std::optional<GridParse> parse_grid(Span s3, std::string& why) {
         why = "latitude span does not match Nj and Dj";
         return std::nullopt;
     }
-    if (lon_span < 1e-9 && g.grid.ni > 1) lon_span = 360.0;  // first and last point coincide
     if (std::abs(lon_span - (g.grid.ni - 1) * g.grid.di) > 0.1 * g.grid.di) {
         why = "longitude span does not match Ni and Di";
+        return std::nullopt;
+    }
+    if (g.closing_column && g.grid.ni < 3) {
+        why = "grid needs at least 2 x 2 points";
         return std::nullopt;
     }
     g.grid.lon_west = wrap360d(lon_west);
     return g;
 }
 
-double level_value(const std::uint8_t* p) {  // scale factor (1 octet, signed) + scaled value (4 octets)
+// Scale factor (1 octet) + scaled value (4 octets), both sign-and-magnitude
+// (as NCEP g2c); either all ones means missing.
+double level_value(const std::uint8_t* p) {
+    if (p[0] == 0xFF || be(p + 1, 4) == 0xFFFFFFFFu) return std::numeric_limits<double>::quiet_NaN();
     const auto scale = sm(p, 1);
-    const std::uint64_t raw = be(p + 1, 4);
-    if (raw == 0xFFFFFFFFu) return std::numeric_limits<double>::quiet_NaN();
-    return static_cast<double>(raw) * std::pow(10.0, -static_cast<double>(scale));
+    return static_cast<double>(sm(p + 1, 4)) * std::pow(10.0, -static_cast<double>(scale));
 }
 
 std::int64_t time_unit_seconds(int code) {  // code table 4.4
@@ -208,6 +220,8 @@ struct Product {
     int category = 0, number = 0;
     int level_type = 0;
     double level = 0;
+    int level_type2 = 255;
+    double level2 = std::numeric_limits<double>::quiet_NaN();
     std::int64_t forecast_seconds = 0;
     int ensemble_member = -1;
     int tmpl = 0;
@@ -239,6 +253,8 @@ std::optional<Product> parse_product(Span s4, std::string& why) {
     pr.forecast_seconds = sm(p + 18, 4) * unit;
     pr.level_type = p[22];
     pr.level = level_value(p + 23);
+    pr.level_type2 = p[28];  // second fixed surface (octets 29-34): a layer unless 255
+    if (pr.level_type2 != 255) pr.level2 = level_value(p + 29);
     if (pr.tmpl == 1) pr.ensemble_member = p[35];
     return pr;
 }
@@ -277,13 +293,16 @@ bool unpack(Span s5, Span s7, std::size_t n, std::vector<float>& out, std::strin
     out.assign(n, 0.0f);
     auto value = [&](double x) { return static_cast<float>((R + x * bscale) * dscale); };
 
-    if (nbits == 0) {  // constant field
-        std::fill(out.begin(), out.end(), value(0.0));
-        return true;
-    }
+    if (n == 0) return true;  // every point bit-mapped out
     if (nbits > 32) {
         why = "more than 32 bits per value";
         return false;
+    }
+    // Constant field. In complex packing (5.2/5.3) octet 20 is the width of the
+    // group references instead, and a constant field has no groups (below).
+    if (nbits == 0 && (tmpl == 0 || tmpl == 42)) {
+        std::fill(out.begin(), out.end(), value(0.0));
+        return true;
     }
 
     if (tmpl == 0) {
@@ -325,6 +344,11 @@ bool unpack(Span s5, Span s7, std::size_t n, std::vector<float>& out, std::strin
             return false;
         }
         const bool msb = (flags & AEC_DATA_MSB) != 0;
+        // AEC_DATA_SIGNED: libaec writes two's complement samples of `nbits`
+        // bits (sign-extended to the sample bytes); undo it from `nbits`.
+        const bool is_signed = (flags & AEC_DATA_SIGNED) != 0;
+        const std::uint64_t mask = (std::uint64_t{1} << nbits) - 1;
+        const std::int64_t sign = std::int64_t{1} << (nbits - 1);
         for (std::size_t k = 0; k < n; ++k) {
             const unsigned char* b = buf.data() + k * nbytes;
             std::uint32_t x = 0;
@@ -333,7 +357,12 @@ bool unpack(Span s5, Span s7, std::size_t n, std::vector<float>& out, std::strin
             } else {
                 for (std::size_t q = nbytes; q-- > 0;) x = (x << 8) | b[q];
             }
-            out[k] = value(x);
+            if (is_signed) {
+                const auto s = static_cast<std::int64_t>(x & mask);
+                out[k] = value(static_cast<double>((s ^ sign) - sign));
+            } else {
+                out[k] = value(x);
+            }
         }
         return true;
     }
@@ -362,7 +391,20 @@ bool unpack(Span s5, Span s7, std::size_t n, std::vector<float>& out, std::strin
         why = "spatial differencing order " + std::to_string(order) + " is not 1 or 2";
         return false;
     }
-    if (ng == 0 || ng > n) {
+    if (spatial && ext_bytes > 4) {
+        why = "spatial differencing descriptors of " + std::to_string(ext_bytes) +
+              " octets are not supported (at most 4)";
+        return false;
+    }
+    if (gw_bits > 32 || gl_bits > 32) {
+        why = "group width or length fields wider than 32 bits";
+        return false;
+    }
+    if (ng == 0) {  // constant field (as NCEP g2c)
+        std::fill(out.begin(), out.end(), value(0.0));
+        return true;
+    }
+    if (ng > n) {
         why = "invalid number of groups";
         return false;
     }
@@ -370,8 +412,11 @@ bool unpack(Span s5, Span s7, std::size_t n, std::vector<float>& out, std::strin
     BitReader br(data, dlen);
     std::int64_t ival1 = 0, ival2 = 0, minsd = 0;
     if (spatial) {
-        ival1 = br.read_signed(8 * ext_bytes);
-        if (order == 2) ival2 = br.read_signed(8 * ext_bytes);
+        // The first original values are unsigned (NCEP g2c and ecCodes read them
+        // so; g2c also writes them with a clear top bit); only the overall
+        // minimum of the differences is sign-and-magnitude (template 7.3 note 4).
+        ival1 = br.read(8 * ext_bytes);
+        if (order == 2) ival2 = br.read(8 * ext_bytes);
         minsd = br.read_signed(8 * ext_bytes);
     }
     std::vector<std::uint32_t> gref(ng), gwidth(ng), glen(ng);
@@ -391,6 +436,8 @@ bool unpack(Span s5, Span s7, std::size_t n, std::vector<float>& out, std::strin
 
     std::vector<std::int64_t> ival(n, 0);
     std::vector<std::uint8_t> missing(n, 0);
+    // A zero-width group is missing when its reference is all ones in `nbits`
+    // bits (0 for nbits = 0), as NCEP g2c and ecCodes decide it.
     const std::uint32_t ref_missing = nbits >= 32 ? 0xFFFFFFFFu : ((1u << nbits) - 1u);
     std::size_t k = 0;
     for (std::size_t g = 0; g < ng; ++g) {
@@ -445,6 +492,20 @@ bool unpack(Span s5, Span s7, std::size_t n, std::vector<float>& out, std::strin
     }
     for (std::size_t q = 0; q < n; ++q) out[q] = missing[q] ? kMissing : value(static_cast<double>(ival[q]));
     return true;
+}
+
+// Removes the last canonical column of a grid whose last column repeats the
+// first (Lo1 = Lo2), leaving a periodic grid.
+void drop_closing_column(Field& f) {
+    const auto ni = static_cast<std::size_t>(f.grid.ni), nj = static_cast<std::size_t>(f.grid.nj);
+    std::vector<float> v;
+    v.reserve((ni - 1) * nj);
+    for (std::size_t j = 0; j < nj; ++j) {
+        v.insert(v.end(), f.values.begin() + static_cast<std::ptrdiff_t>(j * ni),
+                 f.values.begin() + static_cast<std::ptrdiff_t>(j * ni + ni - 1));
+    }
+    f.values = std::move(v);
+    f.grid.ni -= 1;
 }
 
 // Values in scanning order -> canonical order (south to north, west to east).
@@ -559,8 +620,15 @@ std::vector<Field> decode(const std::uint8_t* data, std::size_t size, const Read
         Header h;
         h.discipline = msg[6];
         Span s1, s3, s4, s5;
-        std::vector<std::uint8_t> bitmap;  // bit per grid point, 1 = value present
-        bool have_bitmap = false;
+        // The last bit-map defined in this message (bit per grid point, 1 =
+        // present), kept for "previously defined" (254) until a grid of another
+        // size replaces it.
+        std::vector<std::uint8_t> bitmap;
+        bool bitmap_defined = false;
+        std::size_t bitmap_points = 0;
+        bool have_bitmap = false;  // the current field's bit-map applies
+        bool skip_field = false;   // the current field cannot be decoded (reported)
+        auto declared_points = [&] { return s3.len >= 10 ? static_cast<std::size_t>(be(s3.p + 6, 4)) : 0; };
         std::size_t p = 16;
         while (p + 4 <= total - 4) {
             const auto len = static_cast<std::size_t>(be(msg + p, 4));
@@ -580,20 +648,34 @@ std::vector<Field> decode(const std::uint8_t* data, std::size_t size, const Read
                 }
             } else if (num == 3) {
                 s3 = sec;
+                if (bitmap_defined && declared_points() != bitmap_points) bitmap_defined = false;
             } else if (num == 4) {
                 s4 = sec;
+                have_bitmap = false;
+                skip_field = false;
             } else if (num == 5) {
                 s5 = sec;
             } else if (num == 6) {
                 const int ind = len >= 6 ? sec.p[5] : 255;
                 if (ind == 0) {
                     bitmap.assign(sec.p + 6, sec.p + len);
+                    bitmap_defined = true;
+                    bitmap_points = declared_points();
                     have_bitmap = true;
                 } else if (ind == 255) {
                     have_bitmap = false;
-                } else if (ind != 254) {  // 254: the previous bit-map applies
+                } else if (ind == 254) {  // the previous bit-map applies
+                    if (bitmap_defined) {
+                        have_bitmap = true;
+                    } else {
+                        diags.error("grib2.corrupt", "\"previously defined\" bit-map (254) with none defined before "
+                                                     "it in the message at byte " + std::to_string(off),
+                                    source);
+                        skip_field = true;
+                    }
+                } else {  // predefined by the centre: the field cannot be placed on its grid
                     unsupported("predefined bit-map " + std::to_string(ind));
-                    have_bitmap = false;
+                    skip_field = true;
                 }
             } else if (num == 7) {
                 if (!s1 || !s3 || !s4 || !s5) {
@@ -602,8 +684,11 @@ std::vector<Field> decode(const std::uint8_t* data, std::size_t size, const Read
                     return;
                 }
                 std::string why;
-                const auto grid = parse_grid(s3, why);
-                if (!grid) {
+                std::optional<GridParse> grid;
+                if (!skip_field) grid = parse_grid(s3, why);
+                if (skip_field) {
+                    // reported at section 6
+                } else if (!grid) {
                     unsupported(why);
                 } else if (const auto prod = parse_product(s4, why); !prod) {
                     unsupported(why);
@@ -618,6 +703,8 @@ std::vector<Field> decode(const std::uint8_t* data, std::size_t size, const Read
                     f.forecast_seconds = prod->forecast_seconds;
                     f.level_type = prod->level_type;
                     f.level = prod->level;
+                    f.level_type2 = prod->level_type2;
+                    f.level2 = prod->level2;
                     f.product_template = prod->tmpl;
                     f.packing_template = s5.len >= 11 ? static_cast<int>(be(s5.p + 9, 2)) : -1;
                     f.ensemble_member = prod->ensemble_member;
@@ -638,6 +725,11 @@ std::vector<Field> decode(const std::uint8_t* data, std::size_t size, const Read
                         if (declared != npts) {
                             diags.error("grib2.corrupt", "grid declares " + std::to_string(declared) +
                                                              " points but Ni x Nj = " + std::to_string(npts), source);
+                        } else if (have_bitmap && bitmap.size() < (npts + 7) / 8) {
+                            diags.error("grib2.corrupt", f.name + " at byte " + std::to_string(off) + ": the bit-map has " +
+                                                             std::to_string(bitmap.size() * 8) + " bits for " +
+                                                             std::to_string(npts) + " grid points",
+                                        source);
                         } else if (!unpack(s5, sec, nvalues, packed, why)) {
                             if (why.find("not supported") != std::string::npos) unsupported(why);
                             else diags.error("grib2.corrupt", f.name + " at byte " + std::to_string(off) + ": " + why, source);
@@ -647,8 +739,7 @@ std::vector<Field> decode(const std::uint8_t* data, std::size_t size, const Read
                             if (have_bitmap) {
                                 std::size_t q = 0;
                                 for (std::size_t n = 0; n < npts; ++n) {
-                                    const std::size_t byte = n >> 3;
-                                    const bool present = byte < bitmap.size() && (bitmap[byte] & (0x80 >> (n & 7)));
+                                    const bool present = (bitmap[n >> 3] & (0x80 >> (n & 7))) != 0;
                                     if (present) {
                                         if (q < packed.size()) scan[n] = packed[q];
                                         ++q;
@@ -665,6 +756,7 @@ std::vector<Field> decode(const std::uint8_t* data, std::size_t size, const Read
                                             source);
                             } else {
                                 f.values = to_canonical(scan, *grid);
+                                if (grid->closing_column) drop_closing_column(f);
                                 fields.push_back(options.region ? crop(f, *options.region) : std::move(f));
                             }
                         }
@@ -720,6 +812,7 @@ std::vector<MessageInfo> inventory(const std::uint8_t* data, std::size_t size, D
                 cur.forecast_seconds = unit > 0 ? sm(s + 18, 4) * unit : 0;
                 cur.level_type = s[22];
                 cur.level = level_value(s + 23);
+                cur.level_type2 = s[28];
             } else if (num == 5 && len >= 11) {
                 cur.packing_template = static_cast<int>(be(s + 9, 2));
             } else if (num == 7) {
