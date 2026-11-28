@@ -39,6 +39,10 @@ struct WindowSpec {
     Kind kind = Kind::Time;
     std::string id;         // the simulator's margin id ("rta.<leg>", "alt.<leg>", "gate.speed", ...)
     double lower = -kInf, upper = kInf;  // as enforced (insets applied): s; m in `datum`; m/s CAS or Mach
+    // Un-insetted met bounds (published +- tolerance), used to compute the NLP's
+    // predicted shortfall identically to MarginRecord::slack() when `soft` is set.
+    double met_lower = -kInf, met_upper = kInf;
+    bool soft = false;      // Problem::soft enables slack + quadratic/linear penalty on this window
     AltitudeDatum datum = AltitudeDatum::Qnh;
     double setting = phys::p0;
     bool mach = false;      // speed: bound on Mach (else CAS; IAS converted with the phase-end calibration)
@@ -59,6 +63,9 @@ struct SpeedCapSpec {
     // Vmin clean + 10 kt) - backoff at every node (Vmin clean from the node's
     // mass and air data), as effective_speed_limit_cas() applies it.
     bool speed_limit_floor = false;
+    bool soft = false;      // Problem::soft.speed on procedure.speed_persistence.*
+    std::string soft_id;    // native margin id ("procedure.speed_persistence.<leg>") when soft
+    double tolerance = 0;   // native margin tolerance (m/s CAS or Mach) for slack measurement
 };
 
 struct PhaseSpec {

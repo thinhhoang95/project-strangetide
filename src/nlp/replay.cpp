@@ -643,8 +643,7 @@ NlpReplayReport Replayer::run() {
                spec_.gate_leg, t);
     }
     if (!reached) record("gate.reached", "termination", "state", -1.0, 0.0, spec_.gate_leg, t);
-    // Soft constraints: penalty and UNABLE list as the simulator reports them
-    // (acceptance below still requires every one met: the NLP enforces them hard).
+    // Soft constraints: penalty and UNABLE list as the simulator reports them.
     tr_.penalty = 0;
     for (const MarginRecord& m : tr_.margins) {
         if (!m.soft || m.met()) continue;
@@ -666,6 +665,51 @@ NlpReplayReport Replayer::run() {
          << "(resolution " << rep.resolution << " s): a sampled check, not an interval bound";
     rep.verification_note = note.str();
     const double fuel_tol = std::max(tol_.fuel_absolute, tol_.fuel_fraction * rep.fuel_nlp);
+    // Soft-constraint agreement, matching native verify_replay(): over the union
+    // of soft margins and NLP predicted slacks, met vs missed must agree (so an
+    // unmodeled miss rejects the iterate) and shortfalls must agree within the
+    // slack tolerances.
+    std::string slack_disagreement;
+    auto check_soft = [&](const std::string& id, const MarginRecord* r, const SoftSlack* c) {
+        if (!slack_disagreement.empty()) return;
+        const double sc = c ? c->slack : 0.0;
+        const double sr = r ? r->slack() : 0.0;
+        if (!std::isfinite(sc) || !std::isfinite(sr)) {
+            slack_disagreement = id + " (non-finite)";
+            return;
+        }
+        if (sc == 0.0 && sr == 0.0) return;
+        const std::string unit = r ? r->unit : (c ? c->unit : std::string());
+        if (c && r && !c->unit.empty() && c->unit != r->unit) {
+            slack_disagreement = id + " (unit " + c->unit + " vs " + r->unit + ")";
+            return;
+        }
+        const double tol_s = id.rfind("rta.", 0) == 0                     ? tol_.slack_time
+                             : (r && r->kind == "altitude") || unit == "ft" ? tol_.slack_altitude
+                             : unit == "Mach"                              ? tol_.slack_speed / 600.0
+                                                                           : tol_.slack_speed;
+        if ((sc > 0.0) != (sr > 0.0) || !(std::abs(sr - sc) <= tol_s)) {
+            std::ostringstream os;
+            if (sc == 0.0 && sr > 0.0) {
+                os << "replay missed soft constraint " << id << " (penalty " << tr_.penalty
+                   << " kg); NLP predicted zero slack";
+            } else {
+                os << "replay disagrees on the shortfall of " << id << " (nlp " << sc << " vs replay " << sr << " "
+                   << unit << ")";
+            }
+            slack_disagreement = os.str();
+        }
+    };
+    for (const MarginRecord& m : tr_.margins) {
+        if (!m.soft) continue;
+        const auto it = sol_.soft_slacks.find(m.id);
+        check_soft(m.id, &m, it != sol_.soft_slacks.end() ? &it->second : nullptr);
+    }
+    for (const auto& [id, s] : sol_.soft_slacks) {
+        if (s.slack <= 0.0) continue;
+        const MarginRecord* r = tr_.margin(id);
+        if (!r || !r->soft) check_soft(id, r, &s);
+    }
     // Every comparison is written so that a NaN fails it.
     if (!rep.reason.empty()) {
         // integration failure, already set
@@ -679,19 +723,8 @@ NlpReplayReport Replayer::run() {
         const auto v = tr_.violations();
         rep.reason = "replay found " + std::to_string(v.size()) + " violated constraint(s), first " +
                      (v.empty() ? std::string() : v.front()->id);
-    } else if (!tr_.all_met()) {
-        // A soft constraint missed: the NLP enforces every window as a hard
-        // constraint, so a slack in replay is a disagreement, never a solution
-        // that could displace a zero-slack fallback.
-        std::string first;
-        for (const MarginRecord& m : tr_.margins) {
-            if (!m.met()) {
-                first = m.id;
-                break;
-            }
-        }
-        rep.reason = "replay missed soft constraint " + first + " (penalty " + std::to_string(tr_.penalty) +
-                     " kg); the NLP enforces it as hard";
+    } else if (!slack_disagreement.empty()) {
+        rep.reason = slack_disagreement;
     } else if (!(rep.max_crossing_time_error <= tol_.crossing_time)) {
         rep.reason = "crossing-time disagreement exceeds tolerance (" + rep.worst_crossing + ")";
     } else if (!(rep.fuel_error <= fuel_tol) || !std::isfinite(rep.fuel_replay)) {
@@ -762,11 +795,20 @@ FallbackComparison compare_with_fallback(const Problem& problem, const ArrivalSp
         return c;
     }
     c.candidate_objective = c.trajectory.objective;
-    c.improved = c.candidate_objective < fallback.objective - c.tie_tolerance;
+    const int cand_class = c.trajectory.all_met() ? 0 : 1;
+    const int fb_class = fallback.all_met() ? 0 : 1;
+    c.improved = cand_class < fb_class ||
+                 (cand_class == fb_class && c.candidate_objective < fallback.objective - c.tie_tolerance);
     if (!c.improved) {
-        os << "the replayed objective " << c.candidate_objective << " kg" << (c.spliced ? " (spliced behind the fallback's prefix)" : "")
-           << " does not beat the verified fallback's " << fallback.objective << " kg by the tie tolerance "
-           << c.tie_tolerance << " kg";
+        if (cand_class > fb_class) {
+            os << "the replayed trajectory carries soft-constraint slack (penalty " << c.trajectory.penalty
+               << " kg) and cannot displace a zero-slack fallback";
+        } else {
+            os << "the replayed objective " << c.candidate_objective << " kg"
+               << (c.spliced ? " (spliced behind the fallback's prefix)" : "")
+               << " does not beat the verified fallback's " << fallback.objective << " kg by the tie tolerance "
+               << c.tie_tolerance << " kg";
+        }
         c.reason = os.str();
     }
     return c;

@@ -41,11 +41,13 @@ def test_refine_verified_beats_native():
 
 
 @needs_nlp
-def test_refine_failure_keeps_native_fallback():
-    # constraints_soft_altitude: the native optimum uses slack; the NLP enforces
-    # soft constraints as hard and fails, so the native trajectory is returned.
-    sc = st.load_scenario(SCENARIOS_DIR / "constraints_soft_altitude.json")
+def test_refine_keeps_native_fallback_when_not_better():
+    # constraints_soft_rta (both use slack on the RTA): the NLP is replay-verified
+    # but its penalized objective does not beat the native one, so the native
+    # trajectory is kept (output/2026-11-28_1414_nlp_matrix_fixes).
+    sc = st.load_scenario(SCENARIOS_DIR / "constraints_soft_rta.json")
     native = st.optimize(sc)
-    res = nlp.refine(sc, native, max_iter=60)
-    assert res.outcome != nlp.NlpOutcome.Verified
-    assert not res.improved
+    res = nlp.refine(sc, native, refine_rounds=1)
+    assert res.replay_accepted, res.reason
+    assert res.fallback and not res.improved
+    assert res.trajectory.fuel_used == native.trajectory.fuel_used

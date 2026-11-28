@@ -85,6 +85,8 @@ std::vector<double> node_weights(const std::vector<double>& tau) {
 void clear_duals(PhaseRecord& r) {
     r.has_duals = false;
     r.lam_duration = 0;
+    r.lam_t0 = 0;
+    r.lam_tlink = 0;
     r.lam_x.assign(r.x.size(), NlpX{});
     r.lam_xm.assign(r.xm.size(), NlpX{});
     r.lam_u.assign(r.u.size(), NlpU{});
@@ -255,6 +257,7 @@ WarmStart primal_only(const WarmStart& w) {
     WarmStart o = w;
     o.has_duals = false;
     o.duals_optimal = false;
+    o.lam_soft_slack.clear();
     for (PhaseRecord& r : o.phases) clear_duals(r);
     return o;
 }
@@ -403,7 +406,10 @@ WarmStart splice_warm_start(const WarmStart& prev, const ArrivalSpec& spec, cons
                                              [&](const PhaseRecord& q) { return q.id == P.id; });
                 const bool same_pred = k > 0 && !last_matched.empty() && last_matched == spec.phases[k - 1].id &&
                                        it != prev.phases.begin() && std::prev(it)->id == last_matched;
-                if (!same_pred) r.lam_link = NlpX{};
+                if (!same_pred) {
+                    r.lam_link = NlpX{};
+                    r.lam_tlink = 0.0;
+                }
             }
             rep.matched.push_back(P.id);
         } else if (opt.unmatched == SpliceOptions::Unmatched::DistanceToGate && P.kind != PhaseKind::Hold &&
@@ -464,6 +470,11 @@ WarmStart splice_warm_start(const WarmStart& prev, const ArrivalSpec& spec, cons
     }
     out.t_end = t;
     if (!out.phases.empty() && !out.phases.front().x.empty()) out.phases.front().x.front() = spec.x0;
+    out.soft_slacks = prev.soft_slacks;
+    for (const auto& [id, s] : guess.soft_slacks) out.soft_slacks.try_emplace(id, s);
+    out.soft_slack_vars = prev.soft_slack_vars;
+    for (const auto& [id, v] : guess.soft_slack_vars) out.soft_slack_vars.try_emplace(id, v);
+    if (opt.keep_duals) out.lam_soft_slack = prev.lam_soft_slack;
     out.partial = !rep.filled.empty() || !rep.remapped.empty() || !rep.dropped.empty() || rescaled;
     if (report) *report = rep;
     return out;

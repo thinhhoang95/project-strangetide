@@ -93,13 +93,25 @@ ModelConstants make_model_constants(const AircraftModel& ac, const ModelOptions&
 
 // Smooth surrogates for one route / weather / aircraft.
 struct SurrogateOptions {
-    double ds = 10 * units::nm;          // station spacing on straight legs
-    double ds_turn = 1.0 * units::nm;    // on arcs and holding patterns (azimuth changes quickly)
+    double ds = 10 * units::nm;          // route station spacing on straight legs
+    double ds_turn = 1.0 * units::nm;    // route spacing on arcs and holding patterns (azimuth changes quickly)
+    double ds_weather = 10 * units::nm;  // weather station spacing (synoptic fields do not vary on turn-arc scales)
     double h_lo = -600.0, h_hi = 13600.0, dh = 250.0;  // ellipsoidal height grid, m
-    // Cluster height points (+-25, 60, 125 m) around slope kinks of the weather
-    // fields (wind layers, tropopause, isobaric levels), found numerically.
+    // Cluster height points (+-25, 60, 125 m) around the strongest slope kinks
+    // of the weather fields (wind layers, tropopause, isobaric levels), capped at
+    // `max_kinks` so a gridded forecast with dozens of levels stays compact.
     bool cluster_kinks = true;
-    double dt = 1800.0;                  // s, weather time grid
+    int max_kinks = 6;
+    double dt = 3600.0;                  // s, weather time grid
+    int time_degree = 2;                 // B-spline degree along time when 3D (1..3)
+    // When time-varying weather is linear in time over [t_fit_lo, t_fit_hi]
+    // (default: [t_lo, t_hi]) within these residuals, fit it as a 2D (s, h)
+    // affine-in-time table w(t_ref) + (t - t_ref) dw/dt (exact on a single
+    // gridded-forecast interval, ~2x faster CasADi callbacks).
+    double t_fit_lo = kNaN, t_fit_hi = kNaN;
+    double time_affine_wind_tol = 0.5;   // m/s
+    double time_affine_temp_tol = 0.2;   // K
+    double time_affine_hp_tol = 5.0;     // m
     // Aircraft tables: samples of the multilinear interpolant per cell (first
     // build: 4 gives a 0.84 s gate disagreement in replay, 8 gives 0.22 s).
     int table_subdivisions = 8;
@@ -107,9 +119,14 @@ struct SurrogateOptions {
 
 struct Surrogates {
     // Weather samples identical at every time: the tables are (s, h) only and
-    // the time derivative is zero (a gridded forecast keeps (s, h, t)).
+    // the time derivative is zero.
     bool time_invariant = false;
-    SmoothTable weather;                              // (s, h[, t]) -> kWeatherFields
+    // Weather linear in time within tolerance: `weather` is 2D (s, h) with
+    // 2*kWeatherFields outputs [w(t_ref), dw/dt], `weather_ds` and `weather_dh`
+    // are 2D with 2*kWindDerivFields outputs, and `weather_dt` is empty.
+    bool time_affine = false;
+    double t_ref = 0.0;
+    SmoothTable weather;                              // (s, h[, t]) -> kWeatherFields (or 2*kWeatherFields if affine)
     SmoothTable weather_ds, weather_dh, weather_dt;   // derivatives of the wind vector (east, north, up)
     SmoothTable route;                                // s -> kRouteFields
     SmoothTable route_curvature;                      // s -> path curvature (exact on arcs, piecewise linear, 50 m ramps)
@@ -194,7 +211,8 @@ StageEval<typename M::S> stage_eval(const typename M::S* x, const typename M::S*
     const S& sb = u[kSb];
 
     S w[kWeatherFields];
-    look.weather(s, h, t, w);
+    S dt[kWindDerivFields];
+    look.weather_and_dt(s, h, t, w, dt);
     S r[kRouteFields];
     look.route(s, r);
     o.p = M::exp(w[kLnP]);
@@ -233,10 +251,9 @@ StageEval<typename M::S> stage_eval(const typename M::S* x, const typename M::S*
 
     // Material derivative of the wind vector along the path, projected on the
     // air-velocity direction e_V = (cos g sin psi, cos g cos psi, sin g).
-    S ds[kWindDerivFields], dh[kWindDerivFields], dt[kWindDerivFields];
+    S ds[kWindDerivFields], dh[kWindDerivFields];
     look.wind_d(0, s, h, t, ds);
     look.wind_d(1, s, h, t, dh);
-    look.wind_d(2, s, h, t, dt);
     S dw[kWindDerivFields];
     for (std::size_t i = 0; i < kWindDerivFields; ++i) dw[i] = ds[i] * o.sdot + dh[i] * o.hdot + dt[i];
     const S spsi = sa * cd + ca * sd, cpsi = ca * cd - sa * sd;
@@ -309,6 +326,7 @@ struct DoubleMath {
 struct SmoothLookup {
     const Surrogates* sg = nullptr;
     void weather(double s, double h, double t, double* out) const;
+    void weather_and_dt(double s, double h, double t, double* out, double* dt) const;
     void wind_d(int dim, double s, double h, double t, double* out) const;
     void route(double s, double* out) const;
     double curvature(double s) const;

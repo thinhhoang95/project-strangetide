@@ -1,0 +1,188 @@
+{
+  "drift_attribution": [
+    {
+      "fix": "SYNA",
+      "native_replay_late_s": -0.03217692066982636,
+      "smooth (NLP surrogates)": -0.02241985498540089,
+      "smooth, no frame terms": 0.4658472537994385,
+      "smooth, uniform h grid (no kink clusters)": 0.013613283634185791,
+      "t_nlp_s": 2945.7846704337
+    }
+  ],
+  "native": {
+    "fuel_from_nlp_start_kg": 890.2836199020167,
+    "fuel_kg": 2041.6632222764674,
+    "outcome": "verified_feasible",
+    "t_gate_s": 2945.7532023764006,
+    "time_from_nlp_start_s": 1801.5472641570186,
+    "wall_s": 1.129728999992949
+  },
+  "nlp": {
+    "build_wall_total_s": 3.3869262999942293,
+    "candidate_objective_kg": 2041.6804718442727,
+    "fallback_objective_kg": 2041.6632222764674,
+    "fallback_returned": true,
+    "improved_on_fallback": false,
+    "intervals": 30,
+    "iterations_total": 18,
+    "margins": [
+      {
+        "id": "envelope.buffet_reserve",
+        "margin": 0.34444468643777815,
+        "satisfied": true,
+        "t": 1144.205938219382,
+        "unit": "g"
+      },
+      {
+        "id": "envelope.buffet",
+        "margin": 0.5952735051442817,
+        "satisfied": true,
+        "t": 1501.9694128251529,
+        "unit": "g"
+      },
+      {
+        "id": "envelope.load",
+        "margin": 1.446540528656517,
+        "satisfied": true,
+        "t": 1553.9924673953872,
+        "unit": "g"
+      },
+      {
+        "id": "envelope.lift",
+        "margin": 1.876552813315419,
+        "satisfied": true,
+        "t": 1501.9694128251529,
+        "unit": "g"
+      },
+      {
+        "id": "turn.bank",
+        "margin": 6.535305718782262,
+        "satisfied": true,
+        "t": 1553.9924673953872,
+        "unit": "deg"
+      },
+      {
+        "id": "envelope.bank",
+        "margin": 14.535305718782263,
+        "satisfied": true,
+        "t": 1553.9924673953872,
+        "unit": "deg"
+      },
+      {
+        "id": "envelope.bank_available",
+        "margin": 15.092615480702971,
+        "satisfied": true,
+        "t": 1553.9924673953872,
+        "unit": "deg"
+      },
+      {
+        "id": "envelope.mmo",
+        "margin": 0.07986451908164849,
+        "satisfied": true,
+        "t": 1144.205938219382,
+        "unit": "Mach"
+      },
+      {
+        "id": "envelope.ceiling",
+        "margin": 4800.000157283695,
+        "satisfied": true,
+        "t": 1554.9924673953872,
+        "unit": "ft"
+      },
+      {
+        "id": "envelope.min_speed",
+        "margin": 63.2899491355815,
+        "satisfied": true,
+        "t": 1239.0258714938197,
+        "unit": "kt"
+      },
+      {
+        "id": "envelope.vmo",
+        "margin": 100.33622288075331,
+        "satisfied": true,
+        "t": 1144.205938219382,
+        "unit": "kt"
+      },
+      {
+        "id": "fuel.reserve",
+        "margin": 137.77197518244066,
+        "satisfied": true,
+        "t": 2945.75249351303,
+        "unit": "kg"
+      }
+    ],
+    "nlp_fuel_kg": 890.2961178287078,
+    "nlp_t_end_s": 2945.7846704337,
+    "outcome": "verified",
+    "phase_summary": [
+      {
+        "N": 30,
+        "duration_s": 1801.5787322143178,
+        "end_h_ft": 34991.08059442721,
+        "end_mass_kg": 56027.776726823555,
+        "end_station_nm": 334.0024721337271,
+        "end_tas_kt": 426.6796892042351,
+        "id": "cruise[T+1144>SYNA]",
+        "t_end_s": 2945.7846704337
+      }
+    ],
+    "phases": 1,
+    "reason": "replay accepted, but the replayed objective 2041.68 kg (spliced behind the fallback's prefix) does not beat the verified fallback's 2041.66 kg by the tie tolerance 5 kg",
+    "replay": {
+      "accepted": true,
+      "fuel_error_kg": 0.00475164111412596,
+      "fuel_nlp_kg": 890.2961178287078,
+      "fuel_replay_kg": 890.3008694698219,
+      "max_crossing_time_error_s": 0.03217692066982636,
+      "max_defect": {
+        "V_mps": 0.015278057848860271,
+        "h_m": 2.9487218853319064e-06,
+        "m_kg": 0.019593030701798853,
+        "s_m": 6.869967375532724
+      },
+      "reason": "accepted",
+      "replay_wall_s": 0.0558733,
+      "rhs_evaluations": 27481,
+      "t_gate_nlp_s": 2945.7846704337,
+      "t_gate_replay_s": 2945.75249351303,
+      "worst_crossing": "SYNA"
+    },
+    "reported_round": 1,
+    "rounds": [
+      {
+        "build_wall_s": 1.6712486000033095,
+        "constraints": 391,
+        "intervals": 26,
+        "iterations": 9,
+        "objective_kg": 890.3039615669032,
+        "solve_wall_s": 1.0390359000011813,
+        "status": "Solve_Succeeded",
+        "success": true,
+        "variables": 187,
+        "warm": false
+      },
+      {
+        "build_wall_s": 1.7156776999909198,
+        "constraints": 451,
+        "intervals": 30,
+        "iterations": 9,
+        "objective_kg": 890.2963850469987,
+        "solve_wall_s": 1.205701400001999,
+        "status": "Solve_Succeeded",
+        "success": true,
+        "variables": 215,
+        "warm": true
+      }
+    ],
+    "smooth_model_replay": {
+      "fuel_error_kg": 0.008692797950061504,
+      "max_crossing_time_error_s": 0.02241985498540089,
+      "max_s_defect_m": 4.8922838907456025
+    },
+    "solve_wall_total_s": 2.2447373000031803,
+    "tie_tolerance_kg": 5.0,
+    "variables_last": 215,
+    "wall_s": 5.76884780000546
+  },
+  "nlp_start_s": 1144.205938219382
+}

@@ -185,7 +185,11 @@ std::vector<double> weather_kink_heights(const Problem& P, const std::vector<dou
                                          const std::vector<double>& times, const SurrogateOptions& o) {
     constexpr double step = 25.0;
     const auto n = static_cast<std::size_t>(std::floor((o.h_hi - o.h_lo) / step)) + 1;
-    std::vector<double> kinks;
+    struct Kink {
+        double h = 0;
+        double score = 0;
+    };
+    std::vector<Kink> kinks;
     const std::size_t fields[] = {kTemp, kWEast, kWNorth, kLapse};
     const double floor_of[] = {0.01, 0.02, 0.02, 1e-4};  // K, m/s, m/s, - (second difference on 25 m)
     std::vector<std::array<double, 4>> col(n);
@@ -207,17 +211,29 @@ std::vector<double> weather_kink_heights(const Problem& P, const std::vector<dou
                     const double background = std::max(d2[j - 2], d2[j + 2]);
                     if (pair < 4.0 * background + floor_of[f]) continue;
                     const double off = d2[j + 1] >= d2[j - 1] ? step * d2[j + 1] / pair : -step * d2[j - 1] / pair;
-                    kinks.push_back(o.h_lo + step * static_cast<double>(j) + off);
+                    kinks.push_back({o.h_lo + step * static_cast<double>(j) + off, pair / floor_of[f]});
                 }
             }
         }
     }
-    std::sort(kinks.begin(), kinks.end());
-    std::vector<double> merged;
-    for (double k : kinks) {
-        if (merged.empty() || k - merged.back() > 100.0) merged.push_back(k);
+    std::sort(kinks.begin(), kinks.end(), [](const Kink& a, const Kink& b) { return a.h < b.h; });
+    std::vector<Kink> merged;
+    for (const Kink& k : kinks) {
+        if (merged.empty() || k.h - merged.back().h > 100.0) {
+            merged.push_back(k);
+        } else if (k.score > merged.back().score) {
+            merged.back() = k;
+        }
     }
-    return merged;
+    if (o.max_kinks > 0 && static_cast<int>(merged.size()) > o.max_kinks) {
+        std::sort(merged.begin(), merged.end(), [](const Kink& a, const Kink& b) { return a.score > b.score; });
+        merged.resize(static_cast<std::size_t>(o.max_kinks));
+        std::sort(merged.begin(), merged.end(), [](const Kink& a, const Kink& b) { return a.h < b.h; });
+    }
+    std::vector<double> out;
+    out.reserve(merged.size());
+    for (const Kink& k : merged) out.push_back(k.h);
+    return out;
 }
 
 Surrogates build_surrogates(const Problem& P, double s_lo, double s_hi, double t_lo, double t_hi,
@@ -228,8 +244,79 @@ Surrogates build_surrogates(const Problem& P, double s_lo, double s_hi, double t
     s_hi = std::min(L, s_hi);
     const std::vector<double> sgrid = station_grid(P.route, s_lo, s_hi, o);
     const std::vector<double> tgrid = uniform_grid(t_lo, t_hi, o.dt, 2);
+    // Cheap probes for time-invariance and time-affinity before sampling the full
+    // grid: 2D (s, h) surrogates (time-invariant or affine-in-time) keep the
+    // turn-resolved `sgrid` so wind derivatives stay smooth across arcs, while
+    // full 3D (s, h, t) surrogates use the coarser synoptic spacing `ds_weather`.
+    bool probe_ti = true;
+    bool probe_aff = false;
+    const bool custom_fit = std::isfinite(o.t_fit_lo) && std::isfinite(o.t_fit_hi) && o.t_fit_hi > o.t_fit_lo;
+    std::vector<double> tfit;
+    {
+        for (int qs = 0; qs < 5 && probe_ti; ++qs) {
+            const double s = sgrid[static_cast<std::size_t>(qs) * (sgrid.size() - 1) / 4];
+            const PathPoint pp = P.route.point_at(s);
+            for (int qh = 0; qh < 5 && probe_ti; ++qh) {
+                const double h = o.h_lo + (o.h_hi - o.h_lo) * (qh / 4.0);
+                const WeatherPoint w0 = sample_weather(P, pp, h, tgrid.front());
+                for (std::size_t jt = 1; jt < tgrid.size() && probe_ti; ++jt) {
+                    const WeatherPoint wt = sample_weather(P, pp, h, tgrid[jt]);
+                    for (std::size_t f = 0; f < kWeatherFields; ++f) {
+                        if (wt.f[f] != w0.f[f]) {
+                            probe_ti = false;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (!probe_ti && o.time_affine_wind_tol > 0) {
+            tfit = custom_fit ? uniform_grid(o.t_fit_lo, o.t_fit_hi, o.dt, 3) : tgrid;
+            const std::size_t ntf = tfit.size();
+            double t_mean = 0.0;
+            for (double t : tfit) t_mean += t;
+            t_mean /= static_cast<double>(ntf);
+            double s_tt = 0.0;
+            for (double t : tfit) s_tt += (t - t_mean) * (t - t_mean);
+            if (s_tt > 0.0) {
+                double rw = 0, rT = 0, rhp = 0;
+                std::vector<WeatherPoint> col(ntf);
+                for (int qs = 0; qs < 5; ++qs) {
+                    const double s = sgrid[static_cast<std::size_t>(qs) * (sgrid.size() - 1) / 4];
+                    const PathPoint pp = P.route.point_at(s);
+                    for (int qh = 0; qh < 9; ++qh) {
+                        const double h = o.h_lo + (o.h_hi - o.h_lo) * (qh / 8.0);
+                        double w0[kWeatherFields] = {}, wt[kWeatherFields] = {};
+                        for (std::size_t j = 0; j < ntf; ++j) {
+                            col[j] = sample_weather(P, pp, h, tfit[j]);
+                            const double dtj = tfit[j] - t_mean;
+                            for (std::size_t f = 0; f < kWeatherFields; ++f) {
+                                w0[f] += col[j].f[f];
+                                wt[f] += dtj * col[j].f[f];
+                            }
+                        }
+                        for (std::size_t f = 0; f < kWeatherFields; ++f) {
+                            w0[f] /= static_cast<double>(ntf);
+                            wt[f] /= s_tt;
+                        }
+                        for (std::size_t j = 0; j < ntf; ++j) {
+                            const double dtj = tfit[j] - t_mean;
+                            for (std::size_t f : {kWEast, kWNorth, kWUp}) {
+                                rw = std::max(rw, std::abs(col[j].f[f] - (w0[f] + dtj * wt[f])));
+                            }
+                            rT = std::max(rT, std::abs(col[j].f[kTemp] - (w0[kTemp] + dtj * wt[kTemp])));
+                            rhp = std::max(rhp, std::abs(col[j].f[kHp] - (w0[kHp] + dtj * wt[kHp])));
+                        }
+                    }
+                }
+                probe_aff = rw <= o.time_affine_wind_tol && rT <= o.time_affine_temp_tol && rhp <= o.time_affine_hp_tol;
+            }
+        }
+    }
+    std::vector<double> wsgrid =
+        (probe_ti || probe_aff) ? sgrid : uniform_grid(s_lo, s_hi, o.ds_weather > 0 ? o.ds_weather : o.ds, 4);
     int kinks = 0;
-    const std::vector<double> hgrid = height_grid(P, sgrid, tgrid, o, &kinks);
+    const std::vector<double> hgrid = height_grid(P, wsgrid, tgrid, o, &kinks);
     sg.s_lo = sgrid.front();
     sg.s_hi = sgrid.back();
     sg.s_grid = sgrid;
@@ -238,24 +325,15 @@ Surrogates build_surrogates(const Problem& P, double s_lo, double s_hi, double t
     sg.t_lo = tgrid.front();
     sg.t_hi = tgrid.back();
 
-    std::vector<PathPoint> pts(sgrid.size());
-    for (std::size_t i = 0; i < sgrid.size(); ++i) pts[i] = P.route.point_at(sgrid[i]);
-
-    std::vector<double> wv;
-    wv.reserve(sgrid.size() * hgrid.size() * tgrid.size() * kWeatherFields);
     std::vector<double> rv;
-    for (std::size_t i = 0; i < sgrid.size(); ++i) {
-        for (double h : hgrid) {
-            for (double t : tgrid) {
-                const WeatherPoint w = sample_weather(P, pts[i], h, t);
-                wv.insert(wv.end(), w.f, w.f + kWeatherFields);
-            }
-        }
-        const WeatherPoint w0 = sample_weather(P, pts[i], 0.0, tgrid.front());
+    rv.reserve(sgrid.size() * kRouteFields);
+    for (double s : sgrid) {
+        const PathPoint pp = P.route.point_at(s);
+        const WeatherPoint w0 = sample_weather(P, pp, 0.0, tgrid.front());
         rv.push_back(w0.geoid);
-        rv.push_back(direction_radius(pts[i].position.lat_deg * units::deg, pts[i].azimuth_deg * units::deg));
-        rv.push_back(pts[i].azimuth_deg * units::deg);
-        const double lat = pts[i].position.lat_deg * units::deg;
+        rv.push_back(direction_radius(pp.position.lat_deg * units::deg, pp.azimuth_deg * units::deg));
+        rv.push_back(pp.azimuth_deg * units::deg);
+        const double lat = pp.position.lat_deg * units::deg;
         rv.push_back(geo::meridian_radius(lat));
         rv.push_back(geo::normal_radius(lat));
         rv.push_back(std::tan(lat));
@@ -266,37 +344,104 @@ Surrogates build_surrogates(const Problem& P, double s_lo, double s_hi, double t
         const double prev = rv[(i - 1) * kRouteFields + kAzimuth];
         az = prev + geo::wrap_pi(az - prev);
     }
-    // Time-invariant weather (every time sample equal): fit (s, h) only.
-    {
-        const std::size_t nt = tgrid.size();
-        bool same = true;
-        for (std::size_t b = 0; b + kWeatherFields * nt <= wv.size() && same; b += kWeatherFields * nt) {
-            for (std::size_t j = 1; j < nt && same; ++j) {
-                for (std::size_t f = 0; f < kWeatherFields; ++f) {
-                    if (wv[b + j * kWeatherFields + f] != wv[b + f]) {
-                        same = false;
-                        break;
-                    }
+
+    // Weather sampling & temporal reduction:
+    //  1) time-invariant: 2D (sgrid, hgrid) sampled once (fast, exact on turns);
+    //  2) time-affine over [t_fit_lo, t_fit_hi]: 2D (wsgrid, hgrid) with 2x outputs [w(t_ref), dw/dt];
+    //  3) general time-varying: 3D (wsgrid, hgrid, tgrid) with degree (3, 3, time_degree).
+    std::vector<double> wv;
+    double affine_res_w = 0, affine_res_T = 0, affine_res_hp = 0;
+    auto sample_grid = [&](const std::vector<double>& sg_, const std::vector<double>& tg_) {
+        std::vector<double> out;
+        out.reserve(sg_.size() * hgrid.size() * tg_.size() * kWeatherFields);
+        for (double s : sg_) {
+            const PathPoint pp = P.route.point_at(s);
+            for (double h : hgrid) {
+                for (double t : tg_) {
+                    const WeatherPoint w = sample_weather(P, pp, h, t);
+                    out.insert(out.end(), w.f, w.f + kWeatherFields);
                 }
             }
         }
-        sg.time_invariant = same;
-        if (same) {
-            std::vector<double> w2;
-            w2.reserve(wv.size() / nt);
-            for (std::size_t b = 0; b < wv.size(); b += kWeatherFields * nt) {
-                for (std::size_t f = 0; f < kWeatherFields; ++f) w2.push_back(wv[b + f]);
+        return out;
+    };
+    if (probe_ti) {
+        sg.time_invariant = true;
+        wv = sample_grid(wsgrid, {tgrid.front()});
+    } else {
+        if (probe_aff && !tfit.empty()) {
+            const std::size_t ntf = tfit.size();
+            const std::vector<double> wfit = sample_grid(wsgrid, tfit);
+            double t_mean = 0.0;
+            for (double t : tfit) t_mean += t;
+            t_mean /= static_cast<double>(ntf);
+            double s_tt = 0.0;
+            for (double t : tfit) s_tt += (t - t_mean) * (t - t_mean);
+            if (s_tt > 0.0) {
+                const std::size_t nsh = wsgrid.size() * hgrid.size();
+                std::vector<double> wa;
+                wa.reserve(nsh * 2 * kWeatherFields);
+                for (std::size_t p = 0; p < nsh; ++p) {
+                    const std::size_t base = p * ntf * kWeatherFields;
+                    double w0[kWeatherFields] = {}, wt[kWeatherFields] = {};
+                    for (std::size_t j = 0; j < ntf; ++j) {
+                        const double dtj = tfit[j] - t_mean;
+                        for (std::size_t f = 0; f < kWeatherFields; ++f) {
+                            const double v = wfit[base + j * kWeatherFields + f];
+                            w0[f] += v;
+                            wt[f] += dtj * v;
+                        }
+                    }
+                    for (std::size_t f = 0; f < kWeatherFields; ++f) {
+                        w0[f] /= static_cast<double>(ntf);
+                        wt[f] /= s_tt;
+                    }
+                    for (std::size_t j = 0; j < ntf; ++j) {
+                        const double dtj = tfit[j] - t_mean;
+                        for (std::size_t f : {kWEast, kWNorth, kWUp}) {
+                            const double e = std::abs(wfit[base + j * kWeatherFields + f] - (w0[f] + dtj * wt[f]));
+                            affine_res_w = std::max(affine_res_w, e);
+                        }
+                        affine_res_T = std::max(affine_res_T,
+                                                std::abs(wfit[base + j * kWeatherFields + kTemp] - (w0[kTemp] + dtj * wt[kTemp])));
+                        affine_res_hp = std::max(affine_res_hp,
+                                                 std::abs(wfit[base + j * kWeatherFields + kHp] - (w0[kHp] + dtj * wt[kHp])));
+                    }
+                    wa.insert(wa.end(), w0, w0 + kWeatherFields);
+                    wa.insert(wa.end(), wt, wt + kWeatherFields);
+                }
+                if (affine_res_w <= o.time_affine_wind_tol && affine_res_T <= o.time_affine_temp_tol &&
+                    affine_res_hp <= o.time_affine_hp_tol) {
+                    sg.time_affine = true;
+                    sg.t_ref = t_mean;
+                    wv = std::move(wa);
+                } else {
+                    wsgrid = uniform_grid(s_lo, s_hi, o.ds_weather > 0 ? o.ds_weather : o.ds, 4);
+                }
             }
-            wv = std::move(w2);
+        }
+        if (!sg.time_affine && wv.empty()) {
+            wv = sample_grid(wsgrid, tgrid);
         }
     }
     const std::vector<int> wind = {static_cast<int>(kWEast), static_cast<int>(kWNorth), static_cast<int>(kWUp)};
     if (sg.time_invariant) {
-        sg.weather = SmoothTable::fit("weather", {sgrid, hgrid}, wv, static_cast<int>(kWeatherFields));
+        sg.weather = SmoothTable::fit("weather", {wsgrid, hgrid}, wv, static_cast<int>(kWeatherFields));
         sg.weather_ds = sg.weather.derivative(0).select_outputs(wind);
         sg.weather_dh = sg.weather.derivative(1).select_outputs(wind);
+    } else if (sg.time_affine) {
+        const std::vector<int> wind_aff = {static_cast<int>(kWEast),
+                                           static_cast<int>(kWNorth),
+                                           static_cast<int>(kWUp),
+                                           static_cast<int>(kWeatherFields + kWEast),
+                                           static_cast<int>(kWeatherFields + kWNorth),
+                                           static_cast<int>(kWeatherFields + kWUp)};
+        sg.weather = SmoothTable::fit("weather", {wsgrid, hgrid}, wv, static_cast<int>(2 * kWeatherFields));
+        sg.weather_ds = sg.weather.derivative(0).select_outputs(wind_aff);
+        sg.weather_dh = sg.weather.derivative(1).select_outputs(wind_aff);
     } else {
-        sg.weather = SmoothTable::fit("weather", {sgrid, hgrid, tgrid}, wv, static_cast<int>(kWeatherFields));
+        const std::vector<int> deg = {3, 3, std::clamp(o.time_degree, 1, 3)};
+        sg.weather = SmoothTable::fit("weather", {wsgrid, hgrid, tgrid}, wv, static_cast<int>(kWeatherFields), 2, deg);
         sg.weather_ds = sg.weather.derivative(0).select_outputs(wind);
         sg.weather_dh = sg.weather.derivative(1).select_outputs(wind);
         sg.weather_dt = sg.weather.derivative(2).select_outputs(wind);
@@ -327,13 +472,14 @@ Surrogates build_surrogates(const Problem& P, double s_lo, double s_hi, double t
     // Off-grid check against the WeatherModel at cell midpoints: every station
     // cell, every height cell and (time-varying weather) every time cell.
     std::vector<double> tmid;
+    const std::vector<double>& tcheck = sg.time_affine && tfit.size() >= 2 ? tfit : tgrid;
     if (sg.time_invariant) {
         tmid.push_back(0.5 * (tgrid[0] + tgrid[1]));
     } else {
-        for (std::size_t q = 0; q + 1 < tgrid.size(); ++q) tmid.push_back(0.5 * (tgrid[q] + tgrid[q + 1]));
+        for (std::size_t q = 0; q + 1 < tcheck.size(); ++q) tmid.push_back(0.5 * (tcheck[q] + tcheck[q + 1]));
     }
-    for (std::size_t i = 0; i + 1 < sgrid.size(); ++i) {
-        const double s = 0.5 * (sgrid[i] + sgrid[i + 1]);
+    for (std::size_t i = 0; i + 1 < wsgrid.size(); ++i) {
+        const double s = 0.5 * (wsgrid[i] + wsgrid[i + 1]);
         const PathPoint pp = P.route.point_at(s);
         for (std::size_t j = 0; j + 1 < hgrid.size(); ++j) {
             for (const double t : tmid) {
@@ -372,9 +518,11 @@ Surrogates build_surrogates(const Problem& P, double s_lo, double s_hi, double t
     sg.checks.push_back(check_surrogate(sg.buffet, ac.buffet_onset_cl, -1, true, coprime_at_least(9, sub), &diags));
 
     std::ostringstream os;
-    os << "weather surrogate " << sgrid.size() << " x " << hgrid.size() << " x " << tgrid.size()
+    os << "weather surrogate " << wsgrid.size() << " x " << hgrid.size() << " x " << tgrid.size()
        << " (s, h, t) samples (" << kinks << " slope kinks clustered in h)"
-       << (sg.time_invariant ? " (time-invariant: fitted on (s, h))" : "")
+       << (sg.time_invariant ? " (time-invariant: fitted on (s, h))"
+           : sg.time_affine  ? " (time-affine: fitted on (s, h))"
+                             : " (3D; affine res w=" + std::to_string(affine_res_w) + " m/s)")
        << "; off-grid error: wind " << sg.max_wind_error << " m/s (at s "
        << sg.max_wind_error_at[0] / units::nm << " NM, h " << sg.max_wind_error_at[1] << " m), T " << sg.max_temp_error
        << " K, p " << 100 * sg.max_p_rel_error << " %, Hp " << sg.max_hp_error << " m";
@@ -385,16 +533,54 @@ Surrogates build_surrogates(const Problem& P, double s_lo, double s_hi, double t
 // ---------------------------------------------------------------------------
 
 void SmoothLookup::weather(double s, double h, double t, double* out) const {
+    if (sg->time_affine) {
+        const double x[2] = {s, h};
+        double v[2 * kWeatherFields];
+        sg->weather.eval(std::span<const double>(x, 2), std::span<double>(v, 2 * kWeatherFields));
+        const double dt = t - sg->t_ref;
+        for (std::size_t i = 0; i < kWeatherFields; ++i) out[i] = v[i] + dt * v[kWeatherFields + i];
+        return;
+    }
     const double x[3] = {s, h, t};
     sg->weather.eval(std::span<const double>(x, sg->time_invariant ? 2 : 3), std::span<double>(out, kWeatherFields));
 }
 
+void SmoothLookup::weather_and_dt(double s, double h, double t, double* out, double* dt_out) const {
+    if (sg->time_affine) {
+        const double x[2] = {s, h};
+        double v[2 * kWeatherFields];
+        sg->weather.eval(std::span<const double>(x, 2), std::span<double>(v, 2 * kWeatherFields));
+        const double dt = t - sg->t_ref;
+        for (std::size_t i = 0; i < kWeatherFields; ++i) out[i] = v[i] + dt * v[kWeatherFields + i];
+        dt_out[0] = v[kWeatherFields + kWEast];
+        dt_out[1] = v[kWeatherFields + kWNorth];
+        dt_out[2] = v[kWeatherFields + kWUp];
+        return;
+    }
+    weather(s, h, t, out);
+    wind_d(2, s, h, t, dt_out);
+}
+
 void SmoothLookup::wind_d(int dim, double s, double h, double t, double* out) const {
-    const double x[3] = {s, h, t};
     if (dim == 2 && sg->time_invariant) {
         for (std::size_t i = 0; i < kWindDerivFields; ++i) out[i] = 0.0;
         return;
     }
+    if (sg->time_affine) {
+        if (dim == 2) {
+            double dummy[kWeatherFields];
+            weather_and_dt(s, h, t, dummy, out);
+            return;
+        }
+        const double x[2] = {s, h};
+        double v[2 * kWindDerivFields];
+        const SmoothTable& tb = dim == 0 ? sg->weather_ds : sg->weather_dh;
+        tb.eval(std::span<const double>(x, 2), std::span<double>(v, 2 * kWindDerivFields));
+        const double dt = t - sg->t_ref;
+        for (std::size_t i = 0; i < kWindDerivFields; ++i) out[i] = v[i] + dt * v[kWindDerivFields + i];
+        return;
+    }
+    const double x[3] = {s, h, t};
     const SmoothTable& tb = dim == 0 ? sg->weather_ds : dim == 1 ? sg->weather_dh : sg->weather_dt;
     tb.eval(std::span<const double>(x, sg->time_invariant ? 2 : 3), std::span<double>(out, kWindDerivFields));
 }

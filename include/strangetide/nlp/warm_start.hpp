@@ -47,6 +47,8 @@ struct PhaseRecord {
 
     bool has_duals = false;
     double lam_duration = 0;
+    double lam_t0 = 0;
+    double lam_tlink = 0;
     std::vector<NlpX> lam_x;           // N + 1
     std::vector<NlpX> lam_xm;          // N
     std::vector<NlpU> lam_u;           // N
@@ -58,6 +60,11 @@ struct PhaseRecord {
     std::map<std::string, double> lam_event;              // per event-constraint name
 
     [[nodiscard]] int intervals() const { return static_cast<int>(tau.size()) - 1; }
+};
+
+struct SoftSlack {
+    double slack = 0;  // shortfall beyond tolerance, in `unit` (s, ft, kt or Mach)
+    std::string unit;  // "s", "ft", "kt", "Mach"
 };
 
 struct WarmStart {
@@ -75,6 +82,12 @@ struct WarmStart {
     double t0 = 0, t_end = 0;
     double objective = kNaN;
     std::vector<PhaseRecord> phases;
+    // Soft-constraint shortfalls predicted by the NLP (keyed by native margin id,
+    // against the un-insetted met bounds) and the NLP slack variables / bound
+    // multipliers (in penalty units: s, ft or kt-equivalent) for warm starts.
+    std::map<std::string, SoftSlack> soft_slacks;
+    std::map<std::string, double> soft_slack_vars;
+    std::map<std::string, double> lam_soft_slack;
 
     [[nodiscard]] const PhaseRecord* find(const std::string& id) const;
     [[nodiscard]] std::size_t size() const { return phases.size(); }

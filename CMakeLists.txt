@@ -75,9 +75,9 @@ add_executable(strangetide src/main.cpp src/leg_sweep.cpp)
 target_link_libraries(strangetide PRIVATE strangetide_core strangetide_warnings)
 
 # EXPERIMENTAL, unsupported: the sparse multiphase NLP (milestone 5). It is
-# accepted on 4 of 13 scenarios and falls back to the native optimizer on the
-# rest (output/2026-11-28_1200_nlp_scenario_matrix), so it is off by default
-# and no supported target depends on it. ON builds the CasADi-free support
+# replay-verified on all 13 scenarios (output/2026-11-28_1414_nlp_matrix_fixes)
+# but takes 0.5-300 s against 0.1-9 s native, with the GFS solve near Ipopt's
+# 300 s wall limit, so it is off by default and no supported target depends on it. ON builds the CasADi-free support
 # library (smooth table surrogates, the reduced along-path model, the phase
 # sequence, warm-start splicing, replay acceptance) and its tests, in every
 # toolchain; the solver itself also needs STRANGETIDE_WITH_CASADI.

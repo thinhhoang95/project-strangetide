@@ -2,7 +2,7 @@
 
 C2 surrogates of gridded data for the NLP (plan §3, "Smooth functions"). CasADi-free.
 
-- `SmoothTable::fit(name, grid, values, outputs, pad, max_degree)`: tensor-product cubic B-spline interpolation (not-a-knot), 1–4 axes, multi-output; `max_degree` 1 gives the piecewise-linear interpolant (the path curvature table).
+- `SmoothTable::fit(name, grid, values, outputs, pad, max_degree)` (and the per-axis `max_degrees` overload): tensor-product cubic B-spline interpolation (not-a-knot), 1–4 axes, multi-output; `max_degree` 1 gives the piecewise-linear interpolant (the path curvature table) and per-axis degrees allow lower degree along a coarse axis (e.g., quadratic time on 3D weather).
   - Coefficients use the layout of `casadi::Function::bspline`: first axis fastest, outputs interleaved fastest. The native evaluator and the CasADi function therefore evaluate the same spline.
   - Padding: `pad` (2) extra knots per side, valued by the unpadded spline's own end polynomials. Inside the data domain the result equals the unpadded fit; beyond it, it continues smoothly. Trial iterates near an edge get finite, differentiable values; CasADi's B-spline returns 0 outside its knots.
   - Padded evaluation outside the declared domain sets `out_of_domain`.

@@ -1,8 +1,8 @@
 #pragma once
 
 // Sparse multiphase NLP on CasADi/Ipopt (plan section 3 and milestone 5).
-// EXPERIMENTAL, unsupported: accepted on 4 of 13 scenarios, native fallback on
-// the rest (output/2026-11-28_1200_nlp_scenario_matrix). Built only with
+// EXPERIMENTAL, unsupported: replay-verified on all 13 scenarios
+// (output/2026-11-28_1414_nlp_matrix_fixes), but slow (0.5-300 s per solve). Built only with
 // -DSTRANGETIDE_EXPERIMENTAL_NLP=ON -DSTRANGETIDE_WITH_CASADI=ON (library
 // strangetide_nlp; on Windows MinGW g++ only). strangetide_core never depends
 // on it.
@@ -160,6 +160,18 @@ struct NlpResult {
 casadi::Function make_stage_function(const Surrogates& surrogates, const ModelConstants& constants,
                                      const casadi::Dict& options = casadi::Dict());
 
+// One constraint or variable-bound violation at a candidate point (in the NLP's
+// scaled residual units for constraints, physical units for variable bounds).
+struct ConstraintViolation {
+    std::string phase;  // phase id
+    std::string kind;   // "bound", "defect", "defect_mid", "link", "path", "path_mid", "event"
+    std::string name;   // variable or constraint name
+    int index = -1;     // node or interval index (-1 for phase scalars and events)
+    double value = 0;
+    double lb = -kInf, ub = kInf;
+    double violation = 0;  // excess beyond [lb, ub] (> 0, or +inf if non-finite)
+};
+
 // One NLP instance (structure, data and solver).
 class ArrivalNlp {
 public:
@@ -172,6 +184,11 @@ public:
     // use the Ipopt warm-start options. The iterate is unpacked into
     // `solution` (with multipliers).
     NlpSolveStats solve(const WarmStart& init, bool warm, WarmStart& solution);
+
+    // Evaluate every variable bound (before clamping) and every NLP constraint
+    // (at the clamped point Ipopt receives) at `point`; returns all entries
+    // whose violation exceeds `tol`. Does not construct the Ipopt solver.
+    [[nodiscard]] std::vector<ConstraintViolation> evaluate(const WarmStart& point, double tol = 1e-6) const;
 
     // Change the bounds of one event window without rebuilding the solver (same
     // structure): `id` as in WindowSpec::id; `mach` selects the basis of a
@@ -205,10 +222,14 @@ private:
 // same flight. A non-verified iterate never replaces `fallback`.
 struct ArrivalOptions {
     int refine_rounds = 0;
+    // Extra refinement rounds attempted only when every converged round so far
+    // was rejected by replay (e.g. crossing-time drift on a long flight);
+    // skipped once a round verifies.
+    int extra_refine_if_unverified = 2;
     // m, m, m/s, kg per interval. A speed error persists: 0.002 m/s over a
     // 4000 s cruise is 8 m, so the speed tolerance is the tight one.
     NlpX refine_tolerance = {2.0, 0.5, 0.002, 0.02};
-    int max_intervals_per_phase = 64;
+    int max_intervals_per_phase = 96;
 };
 NlpResult solve_arrival(const Problem& problem, const ProfileParams& profile, ArrivalSpec spec, const WarmStart& init,
                         bool warm, const NlpSettings& settings, const ArrivalOptions& options = {},

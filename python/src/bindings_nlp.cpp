@@ -81,7 +81,11 @@ NlpResult nlp_refine(const Problem& problem, const OptimizationResult& native, c
     s.transcription = o.hermite_simpson ? nlp::Transcription::HermiteSimpson : nlp::Transcription::MultipleShooting;
     nlp::ArrivalOptions ao;
     ao.refine_rounds = o.refine_rounds;
-    const Trajectory* fallback = native.outcome == OptimizationOutcome::VerifiedFeasible ? &native.trajectory : nullptr;
+    // A verified native result (with or without soft-constraint slack) is the
+    // fallback; replay ranks a zero-slack trajectory ahead of one with slack.
+    const bool verified = native.outcome == OptimizationOutcome::VerifiedFeasible ||
+                          native.outcome == OptimizationOutcome::VerifiedWithSlack;
+    const Trajectory* fallback = verified ? &native.trajectory : nullptr;
     return nlp::solve_arrival(problem, native.best, *spec, guess, false, s, ao, fallback);
 }
 

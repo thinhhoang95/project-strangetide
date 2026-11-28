@@ -1,10 +1,10 @@
 """EXPERIMENTAL, unsupported: the sparse multiphase NLP (CasADi/Ipopt).
 
 The NLP refines a native optimization result; the native trajectory is kept
-unless a replay-verified NLP trajectory beats it over the same flight. On the
-13 bundled scenarios it is accepted on 4 and falls back on the rest
-(output/2026-11-28_1200_nlp_scenario_matrix), and it takes tens of seconds to
-minutes per solve, so treat it as a research tool.
+unless a replay-verified NLP trajectory beats it over the same flight. It is
+replay-verified on all 13 bundled scenarios
+(output/2026-11-28_1414_nlp_matrix_fixes), but takes up to minutes per solve,
+so treat it as a research tool.
 
 It exists only in builds configured with ``-DSTRANGETIDE_EXPERIMENTAL_NLP=ON
 -DSTRANGETIDE_WITH_CASADI=ON -DSTRANGETIDE_BUILD_PYTHON=ON`` (on Windows a

@@ -19,6 +19,7 @@
 #include <map>
 #include <nlohmann/json.hpp>
 #include <sstream>
+#include <tuple>
 
 #include "strangetide/nlp/arrival_nlp.hpp"
 #include "strangetide/report.hpp"
@@ -931,7 +932,10 @@ int cmd_sgn_han(const Args& a) {
     if (a.opt.count("sub")) s.surrogate.table_subdivisions = std::stoi(a.get("sub"));
     ArrivalOptions ao;
     ao.refine_rounds = std::stoi(a.get("refine", "1"));
-    const Trajectory* fb = nat.outcome == OptimizationOutcome::VerifiedFeasible ? &nat.trajectory : nullptr;
+    const Trajectory* fb = (nat.outcome == OptimizationOutcome::VerifiedFeasible ||
+                            nat.outcome == OptimizationOutcome::VerifiedWithSlack)
+                               ? &nat.trajectory
+                               : nullptr;
     const NlpResult r = solve_arrival(v.problem, v.profile, v.spec, v.guess, false, s, ao, fb);
     print_result("SGN-HAN NLP", r);
     json attribution = json::array();
@@ -1052,6 +1056,105 @@ int cmd_rewarm(const Args& a) {
     return 0;
 }
 
+// Diagnostic: evaluate every NLP variable bound and constraint at the native
+// seed (before Ipopt runs) and print every violation per phase.
+int seed_check_one(const std::string& path) {
+    Diagnostics d;
+    auto sc = load_scenario_file(path, d);
+    if (!sc) {
+        std::cerr << d.to_string() << "\n";
+        return 1;
+    }
+    const OptimizationResult nat = optimize(sc->problem, sc->baseline, sc->optimizer);
+    std::cout << "=== " << path << " ===\n";
+    std::cout << "native: " << to_string(nat.outcome) << ", fuel " << fmt(nat.trajectory.fuel_used, 2) << " kg, t "
+              << fmt(nat.trajectory.t_end, 1) << " s, config_req=" << (configuration_required(sc->problem) ? 1 : 0)
+              << ", descent_req=" << (descent_required(sc->problem, nat.best) ? 1 : 0)
+              << ", cruise_hp=" << fmt(nat.best.cruise_pressure_altitude / units::ft, 0) << " ft"
+              << ", soft(t/a/s)=" << sc->problem.soft.time << "/" << sc->problem.soft.altitude << "/"
+              << sc->problem.soft.speed << "\n";
+    SpecOptions so;
+    so.start_time = kNaN;
+    so.cruise_mach_lo = sc->optimizer.bounds.mach_min;
+    so.cruise_mach_hi = sc->optimizer.bounds.mach_max;
+    const Variant v = make_variant(path, sc->problem, nat.best, sc->optimizer.rollout, so);
+    std::cout << "native events (mode/phase/config):\n";
+    for (const EventRecord& e : v.dense.events) {
+        if (e.kind == "mode" || e.kind == "phase" || e.kind == "config") {
+            std::cout << "  t=" << fmt(e.t, 1) << " s=" << fmt(e.station / units::nm, 2) << " NM [" << e.kind << "] "
+                      << e.detail << "\n";
+        }
+    }
+    std::cout << v.spec.note << "\n";
+    for (const PhaseSpec& ph : v.spec.phases) {
+        std::cout << "  " << ph.id << " N=" << ph.intervals() << " dur=" << fmt(ph.duration_guess, 1) << " ["
+                  << fmt(ph.duration_lb, 1) << "," << fmt(ph.duration_ub, 1) << "] s="
+                  << fmt(ph.s_begin_guess / units::nm, 2) << "->" << fmt(ph.s_end_guess / units::nm, 2)
+                  << " NM gam=[" << fmt(ph.gamma_min / units::deg, 1) << "," << fmt(ph.gamma_max / units::deg, 1)
+                  << "] lvl=" << ph.level << " bank=" << (ph.max_bank < 1e10 ? fmt(ph.max_bank / units::deg, 1) : "inf")
+                  << " caps=";
+        for (const SpeedCapSpec& c : ph.caps) {
+            std::cout << c.id << (c.lower ? ">=" : "<=")
+                      << (c.mach ? fmt(c.value, 3) + "M" : fmt(c.value / units::kt, 1) + "kt") << " ";
+        }
+        if (!ph.end_windows.empty()) {
+            std::cout << "wins=";
+            for (const WindowSpec& w : ph.end_windows) {
+                std::cout << w.id << "[" << (w.lower > -1e100 ? fmt(w.lower, 2) : "-inf") << ","
+                          << (w.upper < 1e100 ? fmt(w.upper, 2) : "+inf") << "] ";
+            }
+        }
+        std::cout << "\n";
+    }
+    NlpSettings s = experiment_settings();
+    ArrivalNlp nlp(v.problem, v.profile, v.spec, s);
+    const auto viols = nlp.evaluate(v.guess, 1e-4);
+    std::cout << "seed constraint/bound violations (>" << 1e-4 << "): " << viols.size() << " rows\n";
+    struct Agg {
+        int count = 0;
+        double max_viol = 0;
+        ConstraintViolation worst;
+    };
+    std::map<std::tuple<std::string, std::string, std::string>, Agg> agg;
+    for (const ConstraintViolation& cv : viols) {
+        auto& a2 = agg[{cv.phase, cv.kind, cv.name}];
+        ++a2.count;
+        if (cv.violation > a2.max_viol) {
+            a2.max_viol = cv.violation;
+            a2.worst = cv;
+        }
+    }
+    for (const auto& [k, ag] : agg) {
+        const ConstraintViolation& w = ag.worst;
+        std::cout << "  " << std::setw(32) << std::left << w.phase << std::setw(8) << w.kind << std::setw(36) << w.name
+                  << " count=" << std::setw(3) << std::right << ag.count << " worst=" << fmt(w.violation, 4)
+                  << " (at idx " << w.index << ": val=" << fmt(w.value, 4) << " ["
+                  << (w.lb > -1e100 ? fmt(w.lb, 4) : "-inf") << ", " << (w.ub < 1e100 ? fmt(w.ub, 4) : "+inf") << "])\n";
+    }
+    const NlpReplayReport gr = replay_nlp(v.problem, v.profile, v.spec, v.guess, s.replay);
+    std::cout << "seed replay: " << (gr.accepted ? "accepted" : "REJECTED") << " (" << gr.reason << "); fuel "
+              << fmt(gr.fuel_replay, 2) << " kg, gate t " << fmt(gr.t_gate_replay, 1) << " s, max xing err "
+              << fmt(gr.max_crossing_time_error, 3) << " s\n";
+    for (const MarginRecord* m : gr.trajectory.violations()) {
+        std::cout << "  seed replay violated: " << m->id << " " << m->margin << " " << m->unit << " at t=" << m->t << "\n";
+    }
+    return 0;
+}
+
+int cmd_seed_check(const Args& a) {
+    if (a.opt.count("all")) {
+        std::vector<std::string> files;
+        for (const auto& e : std::filesystem::directory_iterator("data/scenarios")) {
+            if (e.path().extension() == ".json") files.push_back(e.path().string());
+        }
+        std::sort(files.begin(), files.end());
+        int rc = 0;
+        for (const std::string& f : files) rc |= seed_check_one(f);
+        return rc;
+    }
+    return seed_check_one(a.get("scenario", "data/scenarios/sgn_han_b738.json"));
+}
+
 int main(int argc, char** argv) {
     const Args a = parse(argc, argv);
     std::cout << "power throttling (EcoQoS) disabled: " << (disable_power_throttling() ? "yes" : "NO") << "\n";
@@ -1063,7 +1166,8 @@ int main(int argc, char** argv) {
         if (a.cmd == "warm-small") return cmd_warm_small(a);
         if (a.cmd == "warm-structure") return cmd_warm_structure(a);
         if (a.cmd == "sgn-han") return cmd_sgn_han(a);
-        std::cerr << "usage: strangetide_nlp_experiments solve|compare|warm-small|warm-structure|sgn-han [--out DIR]\n";
+        if (a.cmd == "seed-check") return cmd_seed_check(a);
+        std::cerr << "usage: strangetide_nlp_experiments solve|compare|warm-small|warm-structure|sgn-han|seed-check [--out DIR]\n";
         return 1;
     } catch (const std::exception& e) {
         std::cerr << "error: " << e.what() << "\n";

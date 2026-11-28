@@ -132,13 +132,16 @@ A run can start anywhere along the route in any phase and end at any fix or posi
   - First-build arrival: 1193.35 kg vs the native 1249.66 kg (−4.5 %), arriving 176 s later.
   - SGN-HAN is now replay-verified (crossing error 0.22 s, was 4.7 s): −58.9 kg (−1.35 % of the whole flight), 27.7 s later. The fix: height knots around the tropopause and wind kinks, exact Earth-frame terms, and exact arc curvature.
   - Warm starts: 3–5× fewer Ipopt iterations; the cold wind-change solves now converge.
-- Generalization check on all 13 scenarios (`output/2026-11-28_1200_nlp_scenario_matrix`): accepted 4 / 13 (−27 to −111 kg, the two largest by flying slower under fuel-only objectives), fallback 9 / 13; no wrong trajectory accepted.
-  - 6 infeasible or stalled from a feasible native seed (leg types, partial flights, SID, approach): replay shows Vfe/VMO/bank violations, so the path constraints at the seed are suspect.
-  - 2 soft-constraint cases infeasible (the NLP makes soft constraints hard); GFS SGN-HAN hits the 300 s wall time.
-  - Solve 34–159 s where it converges, against 3–7 s native.
+- Generalization check on all 13 scenarios:
+  - Baseline (`output/2026-11-28_1200_nlp_scenario_matrix`): accepted 4 / 13 (−27 to −111 kg), fallback 9 / 13; no wrong trajectory accepted.
+  - After matrix fixes (`output/2026-11-28_1414_nlp_matrix_fixes`, report [2026-11-28_gemini_nlp_matrix_fixes.md](reviews/2026-11-28_gemini_nlp_matrix_fixes.md)): **accepted 13 / 13 (100 %)** with unchanged replay acceptance tolerances and zero native-side edits; all 201 ctests pass.
+    - Group 1 (6 infeasible/stalled scenarios): fixed spurious flap/gear transits on clean-gate flights, inconsistent `cruise_mach_min` bounds below crossover or against tighter speed caps/windows, mid-pullout climb-to-cruise start times, and descent altitude insets applied to level phases.
+    - Group 2 (2 soft-constraint scenarios): modelled `Problem::soft` with per-margin nonnegative slack variables and the native `w(s² + a s)` penalty, paired with `ReplayTolerances`-equivalent shortfall agreement and class-0/class-1 ranking in `replay.cpp`. On `constraints_soft_altitude`, total objective drops −52.7 % (fuel −254.1 kg, XRAY shortfall 1,477 ft vs ~2,190 ft); on `constraints_soft_rta`, the replay-verified NLP keeps the slightly lower-objective native fallback (`36,883 kg` vs `37,091 kg`).
+    - Group 3 (`sgn_han_b738_gfs`): released `cruise_mach_min` on bank-limited cruise arcs, capped weather kinks to the top 6, added exact 2D `time_affine` weather reduction (build 23.8 s → 2.9 s), introduced explicit sparse phase-start time variables (~2.4× faster per Ipopt iteration), and raised `max_intervals_per_phase` to 96 with up to 2 extra unverified refinement rounds. Converges in 216 + 26 + 16 it (297.2 s solve, 0.436 s crossing error, −65.1 kg fuel vs native).
+    - Solve time: 0.5–50 s on short/medium flights, 165 s on analytic SGN-HAN, 297 s on GFS SGN-HAN (against 0.1–8.5 s native).
 - Open:
   - Acceptance still re-flies the reduced model, so the 12-state flyability bridge is not built.
-  - Solve time: about 0.2 s per Ipopt iteration in the MX Hessian.
+  - Solve time: about 0.2 s per Ipopt iteration on first-build (72 intervals) and ~1.1 s/it on 207-interval GFS SGN-HAN in the MX Hessian.
   - Not tried: Fatrop, other phase-sequence templates, a feasibility-first native seed.
   - The roadmap: [Codex consult](reviews/2026-11-28_codex_nlp_consult.md).
 
