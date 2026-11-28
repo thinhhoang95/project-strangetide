@@ -1,0 +1,32 @@
+power throttling (EcoQoS) disabled: yes
+native optimizer: verified_feasible, fuel 657.74 kg, t 410.6 s, 0.3 s
+3 phases, 19 intervals, start t=0 s at station 0 NM
+  climb[START>10000ft]             N=  8 guess   118.4 s
+  climb[10000ft>CLB1]              N=  4 guess   111.7 s
+  climb[CLB1>CLB2]                 N=  7 guess   180.5 s
+weather surrogate 18 x 78 x 2 (s, h, t) samples (3 slope kinks clustered in h) (time-invariant: fitted on (s, h)); off-grid error: wind 0.00295843 m/s (at s 18.3542 NM, h 12.5 m), T 0.0133195 K, p 6.8176e-06 %, Hp 0.0298162 m
+--- SGN-HAN NLP: verified (replay accepted)
+  ipopt Solve_Succeeded, 26 it, solve 2.45 s, build 1.80 s, J 419.00 kg, 148 vars, 262 cons, 19 intervals [cold]
+    callbacks: f 0.00 g 0.04 grad_f 0.00 jac_g 0.53 hess_l 1.85 s
+  ipopt Solve_Succeeded, 3 it, solve 0.34 s, build 1.74 s, J 418.96 kg, 162 vars, 288 cons, 21 intervals [warm]
+    callbacks: f 0.00 g 0.01 grad_f 0.00 jac_g 0.10 hess_l 0.23 s
+  replay accepted: accepted; fuel nlp 418.50 / replay 418.51 kg, gate t 477.09 / 477.08 s, max crossing err 0.015 s (CLB1), defects s 3.02 m, h 0.35 m, V 0.027 m/s, m 0.010 kg
+  local error climb[START>10000ft]               max 0.01 sum 0.03 (8 intervals)
+  local error climb[10000ft>CLB1]                max 1.06 sum 1.06 (5 intervals)
+  local error climb[CLB1>CLB2]                   max 1.98 sum 1.98 (8 intervals)
+  smooth (NLP surrogates): weather surrogate 18 x 78 x 2 (s, h, t) samples (3 slope kinks clustered in h) (time-invariant: fitted on (s, h)); off-grid error: wind 0.00295843 m/s (at s 18.3542 NM, h 12.5 m), T 0.0133195 K, p 6.8176e-06 %, Hp 0.0298162 m
+  smooth, uniform h grid (no kink clusters): weather surrogate 18 x 58 x 2 (s, h, t) samples (0 slope kinks clustered in h) (time-invariant: fitted on (s, h)); off-grid error: wind 0.0458209 m/s (at s 4.73656 NM, h 22.807 m), T 0.162652 K, p 0.000532995 %, Hp 0.0376181 m
+  smooth, no frame terms: weather surrogate 18 x 78 x 2 (s, h, t) samples (3 slope kinks clustered in h) (time-invariant: fitted on (s, h)); off-grid error: wind 0.00295843 m/s (at s 18.3542 NM, h 12.5 m), T 0.0133195 K, p 6.8176e-06 %, Hp 0.0298162 m
+
+drift attribution (crossing time minus the NLP's, s; frozen NLP controls):
+| fix | NLP t s | native replay | smooth (NLP surrogates) | smooth, uniform h grid (no kink clusters) | smooth, no frame terms | 
+|---|---|---|---|---|---|
+| CLB1 | 233.22 | 0.015 | -0.000 | -0.001 | 0.014 | 
+| CLB2 | 477.09 | -0.004 | -0.043 | -0.045 | 0.015 | 
+  climb[START>10000ft]             N=  8 guess   118.4 s  ->    117.6 s, end s 9.19 NM, h 10209 ft, V 290.6 kt TAS, m 59755.8
+  climb[10000ft>CLB1]              N=  5 guess   111.7 s  ->    115.6 s, end s 18.99 NM, h 11143 ft, V 276.6 kt TAS, m 59683.8
+  climb[CLB1>CLB2]                 N=  8 guess   180.5 s  ->    243.9 s, end s 38.43 NM, h 11143 ft, V 222.1 kt TAS, m 59581.5
+| run | outcome | Ipopt iterations | solve s | build s | NLP fuel kg | replay fuel kg | replay gate s | crossing err s | fuel err kg | max s defect m | intervals |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| SGN-HAN, cold from the native optimum | verified | 29 (2 solves) | 2.79 | 3.53 | 418.50 | 418.51 | 477.1 | 0.015 | 0.010 | 3.0 | 21 |
+native from the NLP start (t=0.0 s): fuel 657.74 kg, time 410.6 s

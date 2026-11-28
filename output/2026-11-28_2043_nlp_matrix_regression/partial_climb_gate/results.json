@@ -1,0 +1,216 @@
+{
+  "drift_attribution": [
+    {
+      "fix": "CLB1",
+      "native_replay_late_s": 0.01538108264057314,
+      "smooth (NLP surrogates)": -8.60415974557327e-06,
+      "smooth, no frame terms": 0.013566295058296873,
+      "smooth, uniform h grid (no kink clusters)": -0.001116924137903652,
+      "t_nlp_s": 233.222998804152
+    },
+    {
+      "fix": "CLB2",
+      "native_replay_late_s": -0.003972734182411841,
+      "smooth (NLP surrogates)": -0.043382426783409755,
+      "smooth, no frame terms": 0.015207350254058838,
+      "smooth, uniform h grid (no kink clusters)": -0.04506500956074433,
+      "t_nlp_s": 477.0870284107033
+    }
+  ],
+  "native": {
+    "fuel_from_nlp_start_kg": 657.7444481151397,
+    "fuel_kg": 657.7444481151397,
+    "outcome": "verified_feasible",
+    "t_gate_s": 410.5967804894321,
+    "time_from_nlp_start_s": 410.5967804894321,
+    "wall_s": 0.34066149999853224
+  },
+  "nlp": {
+    "build_wall_total_s": 3.5336799999931827,
+    "candidate_objective_kg": 418.51255652166583,
+    "fallback_objective_kg": 657.7444481151397,
+    "fallback_returned": false,
+    "improved_on_fallback": true,
+    "intervals": 21,
+    "iterations_total": 29,
+    "margins": [
+      {
+        "id": "gate.altitude",
+        "margin": 27.887469279244154,
+        "satisfied": true,
+        "t": 477.08305567652087,
+        "unit": "ft"
+      },
+      {
+        "id": "envelope.buffet",
+        "margin": 0.3886345078261352,
+        "satisfied": true,
+        "t": 477.08305567652087,
+        "unit": "g"
+      },
+      {
+        "id": "envelope.speed_limit",
+        "margin": 0.6455809286047974,
+        "satisfied": true,
+        "t": 36.40085945833974,
+        "unit": "kt"
+      },
+      {
+        "id": "envelope.lift",
+        "margin": 0.7108010809880799,
+        "satisfied": true,
+        "t": 477.08305567652087,
+        "unit": "g"
+      },
+      {
+        "id": "envelope.min_speed",
+        "margin": 1.0379818213739307,
+        "satisfied": true,
+        "t": 477.08305567652087,
+        "unit": "kt"
+      },
+      {
+        "id": "envelope.load",
+        "margin": 1.459776928233226,
+        "satisfied": true,
+        "t": 233.69514233915243,
+        "unit": "g"
+      },
+      {
+        "id": "turn.bank",
+        "margin": 8.941397915732457,
+        "satisfied": true,
+        "t": 233.69514233915243,
+        "unit": "deg"
+      },
+      {
+        "id": "speed.LEG 1 CLB1",
+        "margin": 11.434580036143867,
+        "satisfied": true,
+        "t": 233.2383798867926,
+        "unit": "kt"
+      },
+      {
+        "id": "envelope.bank",
+        "margin": 16.94139791573246,
+        "satisfied": true,
+        "t": 233.69514233915243,
+        "unit": "deg"
+      },
+      {
+        "id": "envelope.bank_available",
+        "margin": 17.49870767765326,
+        "satisfied": true,
+        "t": 233.69514233915243,
+        "unit": "deg"
+      },
+      {
+        "id": "alt.LEG 1 CLB1",
+        "margin": 5945.699042909548,
+        "satisfied": true,
+        "t": 233.2383798867926,
+        "unit": "ft"
+      },
+      {
+        "id": "envelope.vmo",
+        "margin": 94.71915347239784,
+        "satisfied": true,
+        "t": 146.50832807605724,
+        "unit": "kt"
+      }
+    ],
+    "nlp_fuel_kg": 418.5023109527028,
+    "nlp_t_end_s": 477.0870284107033,
+    "outcome": "verified",
+    "phase_summary": [
+      {
+        "N": 8,
+        "duration_s": 117.60343783335897,
+        "end_h_ft": 10209.03630057495,
+        "end_mass_kg": 59755.777763704624,
+        "end_station_nm": 9.193559776639292,
+        "end_tas_kt": 290.621002409589,
+        "id": "climb[START>10000ft]",
+        "t_end_s": 117.60343783335897
+      },
+      {
+        "N": 5,
+        "duration_s": 115.61956097079305,
+        "end_h_ft": 11142.712258068932,
+        "end_mass_kg": 59683.80938946328,
+        "end_station_nm": 18.98549311906,
+        "end_tas_kt": 276.6060525238445,
+        "id": "climb[10000ft>CLB1]",
+        "t_end_s": 233.222998804152
+      },
+      {
+        "N": 8,
+        "duration_s": 243.86402960655127,
+        "end_h_ft": 11142.714916229193,
+        "end_mass_kg": 59581.4976890473,
+        "end_station_nm": 38.42523972013101,
+        "end_tas_kt": 222.08825338813452,
+        "id": "climb[CLB1>CLB2]",
+        "t_end_s": 477.0870284107033
+      }
+    ],
+    "phases": 3,
+    "reason": "replay accepted",
+    "replay": {
+      "accepted": true,
+      "fuel_error_kg": 0.010245568963000551,
+      "fuel_nlp_kg": 418.5023109527028,
+      "fuel_replay_kg": 418.51255652166583,
+      "max_crossing_time_error_s": 0.01538108264057314,
+      "max_defect": {
+        "V_mps": 0.027483808333641946,
+        "h_m": 0.345549187431061,
+        "m_kg": 0.010380912266555242,
+        "s_m": 3.020893348599202
+      },
+      "reason": "accepted",
+      "replay_wall_s": 0.0180759,
+      "rhs_evaluations": 8070,
+      "t_gate_nlp_s": 477.0870284107033,
+      "t_gate_replay_s": 477.08305567652087,
+      "worst_crossing": "CLB1"
+    },
+    "reported_round": 1,
+    "rounds": [
+      {
+        "build_wall_s": 1.7981681999954162,
+        "constraints": 262,
+        "intervals": 19,
+        "iterations": 26,
+        "objective_kg": 418.99692322978785,
+        "solve_wall_s": 2.4500098999997135,
+        "status": "Solve_Succeeded",
+        "success": true,
+        "variables": 148,
+        "warm": false
+      },
+      {
+        "build_wall_s": 1.7355117999977665,
+        "constraints": 288,
+        "intervals": 21,
+        "iterations": 3,
+        "objective_kg": 418.96033076046467,
+        "solve_wall_s": 0.3413189999992028,
+        "status": "Solve_Succeeded",
+        "success": true,
+        "variables": 162,
+        "warm": true
+      }
+    ],
+    "smooth_model_replay": {
+      "fuel_error_kg": 0.00348408045101678,
+      "max_crossing_time_error_s": 0.043382426783409755,
+      "max_s_defect_m": 4.579014686540177
+    },
+    "solve_wall_total_s": 2.7913288999989163,
+    "tie_tolerance_kg": 5.0,
+    "variables_last": 162,
+    "wall_s": 6.388736599998083
+  },
+  "nlp_start_s": 0.0
+}
