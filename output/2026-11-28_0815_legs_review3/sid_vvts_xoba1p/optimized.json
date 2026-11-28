@@ -1,0 +1,531 @@
+{
+  "crossings": [
+    {
+      "cas_kt": 220.00000000000006,
+      "fix": "DER07R",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 220.1784073510366,
+      "ias_kt": 220.00000000000006,
+      "leg_id": "DEP VVTS RW07R",
+      "mach": 0.33385584626656795,
+      "mass_kg": 66000.0,
+      "path": {
+        "course_true_deg": 69.10843624204074,
+        "leg_type": "IF",
+        "magnetic_variation_deg": 0.0
+      },
+      "pressure_altitude_ft": 216.1869225098409,
+      "qnh_altitude_ft": 100.00000000000132,
+      "station_nm": 0.0,
+      "t_s": 0.0,
+      "utc": "2026-11-28T01:00:00.000Z"
+    },
+    {
+      "cas_kt": 224.4467149538922,
+      "fix": "(540)",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 224.3204128825784,
+      "ias_kt": 224.4467149538922,
+      "leg_id": "SID XOBA1P[07R] #1",
+      "mach": 0.34323506485134053,
+      "mass_kg": 65980.55756009696,
+      "path": {
+        "course_published_deg": 70.0,
+        "course_true_deg": 69.0,
+        "leg_type": "VA",
+        "magnetic_variation_deg": -1.0,
+        "predicted_drift_deg": -3.943068491010024,
+        "resolved_length_nm": 0.41255728622739596,
+        "termination_offset_nm": -0.002304073321745887
+      },
+      "pressure_altitude_ft": 653.3869867275151,
+      "qnh_altitude_ft": 537.549842774577,
+      "station_nm": 0.5531579817225358,
+      "t_s": 8.98812529765108,
+      "utc": "2026-11-28T01:00:08.988Z"
+    },
+    {
+      "cas_kt": 227.49918088100128,
+      "fix": "SG",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 254.21887997338428,
+      "ias_kt": 227.49918088100128,
+      "leg_id": "SID XOBA1P[07R] #2 SG",
+      "mach": 0.3824166027341212,
+      "mass_kg": 65800.4930408494,
+      "path": {
+        "leg_type": "DF"
+      },
+      "pressure_altitude_ft": 5938.76591038658,
+      "qnh_altitude_ft": 5827.157293288736,
+      "station_nm": 5.228448291088948,
+      "t_s": 79.126320417053,
+      "utc": "2026-11-28T01:01:19.126Z"
+    },
+    {
+      "cas_kt": 227.84037228732416,
+      "fix": "D102J",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 241.08726882615593,
+      "ias_kt": 227.84037228732416,
+      "leg_id": "SID XOBA1P[07R] #3 D102J",
+      "mach": 0.42651974984323787,
+      "mass_kg": 65604.36951754238,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 11760.749560142214,
+      "qnh_altitude_ft": 11653.798776393412,
+      "station_nm": 11.003506572155308,
+      "t_s": 169.38856334546566,
+      "utc": "2026-11-28T01:02:49.389Z"
+    },
+    {
+      "cas_kt": 279.9516470590623,
+      "fix": "(INTC)",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 317.52443037745263,
+      "ias_kt": 279.9516470590623,
+      "leg_id": "SID XOBA1P[07R] #4",
+      "mach": 0.5545157458166167,
+      "mass_kg": 65389.59724509359,
+      "path": {
+        "course_published_deg": 221.0,
+        "course_true_deg": 220.0,
+        "leg_type": "VI",
+        "magnetic_variation_deg": -1.0,
+        "mean_drift_deg": 2.0436701859369077,
+        "predicted_drift_deg": 1.9644742866005889
+      },
+      "pressure_altitude_ft": 14999.99643539536,
+      "qnh_altitude_ft": 14895.637186255539,
+      "station_nm": 24.971946602617855,
+      "t_s": 347.7673592500245,
+      "utc": "2026-11-28T01:05:47.767Z"
+    },
+    {
+      "cas_kt": 280.00253062943546,
+      "fix": "XOBAV",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 319.0684226188038,
+      "ias_kt": 280.00253062943546,
+      "leg_id": "SID XOBA1P[07R] #5 XOBAV",
+      "mach": 0.5546136385739158,
+      "mass_kg": 65185.848451484,
+      "path": {
+        "course_published_deg": 182.0,
+        "course_true_deg": 181.0,
+        "leg_type": "CF",
+        "magnetic_variation_deg": -1.0
+      },
+      "pressure_altitude_ft": 14999.999999999996,
+      "qnh_altitude_ft": 14895.640753712016,
+      "station_nm": 52.973680444500715,
+      "t_s": 663.9686780414353,
+      "utc": "2026-11-28T01:11:03.969Z"
+    }
+  ],
+  "diagnostics": [
+    {
+      "code": "leg.heading_unmeasured",
+      "message": "the heading flown on SID XOBA1P[07R] #1 was not measured: its straight part is too short (turning throughout)",
+      "source": "SID XOBA1P[07R] #1"
+    }
+  ],
+  "elapsed_s": 663.9686780414353,
+  "epoch": "2026-11-28T01:00:00.000Z",
+  "eta": "2026-11-28T01:11:03.969Z",
+  "events": [
+    {
+      "detail": "2026-11-28T01:00:00.000Z",
+      "kind": "start",
+      "station_nm": 0.0,
+      "t_s": 0.0
+    },
+    {
+      "detail": "VNAV path (start): no descent",
+      "kind": "path",
+      "station_nm": 0.0,
+      "t_s": 0.0
+    },
+    {
+      "detail": "CLIMB (start)",
+      "kind": "mode",
+      "station_nm": 0.0,
+      "t_s": 0.0
+    },
+    {
+      "detail": "DER07R (DEP VVTS RW07R)",
+      "kind": "crossing",
+      "station_nm": 0.0,
+      "t_s": 0.0
+    },
+    {
+      "detail": "(540) (SID XOBA1P[07R] #1)",
+      "kind": "crossing",
+      "station_nm": 0.5531579817225358,
+      "t_s": 8.98812529765108
+    },
+    {
+      "detail": "SG (SID XOBA1P[07R] #2 SG)",
+      "kind": "crossing",
+      "station_nm": 5.228448291088948,
+      "t_s": 79.126320417053
+    },
+    {
+      "detail": "D102J (SID XOBA1P[07R] #3 D102J)",
+      "kind": "crossing",
+      "station_nm": 11.003506572155308,
+      "t_s": 169.38856334546566
+    },
+    {
+      "detail": "CRUISE (cruise level capture)",
+      "kind": "mode",
+      "station_nm": 13.817710109061224,
+      "t_s": 212.63913427681592
+    },
+    {
+      "detail": "(INTC) (SID XOBA1P[07R] #4)",
+      "kind": "crossing",
+      "station_nm": 24.971946602617855,
+      "t_s": 347.7673592500245
+    },
+    {
+      "detail": "XOBAV (SID XOBA1P[07R] #5 XOBAV)",
+      "kind": "crossing",
+      "station_nm": 52.973680444500715,
+      "t_s": 663.9686780414353
+    },
+    {
+      "detail": "gate XOBAV",
+      "kind": "terminate",
+      "station_nm": 52.973680444500715,
+      "t_s": 663.9686780414353
+    }
+  ],
+  "feasible": true,
+  "fuel_used_kg": 814.151548515998,
+  "margins": [
+    {
+      "id": "envelope.vmo",
+      "informational": false,
+      "kind": "placard",
+      "leg_id": "SID XOBA1P[07R] #5 XOBAV",
+      "margin": 59.94617824457917,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 367.7673592500245,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.mmo",
+      "informational": false,
+      "kind": "placard",
+      "leg_id": "SID XOBA1P[07R] #5 XOBAV",
+      "margin": 0.26528772920101884,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 367.7673592500245,
+      "tolerance": 0.0001,
+      "unit": "Mach"
+    },
+    {
+      "id": "envelope.min_speed",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "SID XOBA1P[07R] #1",
+      "margin": 15.876565688297234,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 0.0,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.lift",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "SID XOBA1P[07R] #1",
+      "margin": 0.7630807542401068,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 0.0,
+      "tolerance": 0.001,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.buffet",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "SID XOBA1P[07R] #1",
+      "margin": 0.573731219169092,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 0.0,
+      "tolerance": 0.001,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.bank",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "SID XOBA1P[07R] #4",
+      "margin": 10.128895010390348,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 193.38856334546566,
+      "tolerance": 0.05,
+      "unit": "deg"
+    },
+    {
+      "id": "envelope.bank_available",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "SID XOBA1P[07R] #4",
+      "margin": 9.27998052718874,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 193.38856334546566,
+      "tolerance": 0.05,
+      "unit": "deg"
+    },
+    {
+      "id": "envelope.load",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "SID XOBA1P[07R] #1",
+      "margin": 1.3,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 0.0,
+      "tolerance": 0.001,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.ceiling",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "SID XOBA1P[07R] #5 XOBAV",
+      "margin": 26000.000000000004,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 567.7673592500246,
+      "tolerance": 1.0,
+      "unit": "ft"
+    },
+    {
+      "id": "envelope.speed_limit",
+      "informational": false,
+      "kind": "procedure",
+      "leg_id": "SID XOBA1P[07R] #3 D102J",
+      "margin": 22.16016284663726,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 135.126320417053,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "route.corridor",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "SID XOBA1P[07R] #3 D102J",
+      "margin": 0.26481346522397353,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 131.126320417053,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.DEP VVTS RW07R",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "DEP VVTS RW07R",
+      "margin": 1.0,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 0.0,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "leg.termination.SID XOBA1P[07R] #1",
+      "informational": false,
+      "kind": "termination",
+      "leg_id": "SID XOBA1P[07R] #1",
+      "margin": 0.09769592667825412,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 8.98812529765108,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.SID XOBA1P[07R] #1",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "SID XOBA1P[07R] #1",
+      "margin": 0.9806734926225082,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 8.98812529765108,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.SID XOBA1P[07R] #2 SG",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "SID XOBA1P[07R] #2 SG",
+      "margin": 0.997024200242987,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 79.126320417053,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.SID XOBA1P[07R] #3 D102J",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "SID XOBA1P[07R] #3 D102J",
+      "margin": 0.9618127225207547,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 169.38856334546566,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "envelope.buffet_reserve",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "SID XOBA1P[07R] #4",
+      "margin": 0.4485860466028988,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 212.63913427681592,
+      "tolerance": 0.001,
+      "unit": "g"
+    },
+    {
+      "id": "leg.heading.SID XOBA1P[07R] #4",
+      "informational": false,
+      "kind": "termination",
+      "leg_id": "SID XOBA1P[07R] #4",
+      "margin": 4.417792350883328,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 347.7673592500245,
+      "tolerance": 0.05,
+      "unit": "deg"
+    },
+    {
+      "id": "passage.SID XOBA1P[07R] #4",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "SID XOBA1P[07R] #4",
+      "margin": 0.9911446608439571,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 347.7673592500245,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.SID XOBA1P[07R] #5 XOBAV",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "SID XOBA1P[07R] #5 XOBAV",
+      "margin": 0.999999856458031,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 663.9686780414353,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "fuel.reserve",
+      "informational": false,
+      "kind": "fuel",
+      "leg_id": "SID XOBA1P[07R] #5 XOBAV",
+      "margin": 3835.848451484002,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 663.9686780414353,
+      "tolerance": 0.1,
+      "unit": "kg"
+    }
+  ],
+  "objective": {
+    "fuel_kg": 814.151548515998,
+    "soft_penalty_kg": 0.0,
+    "time_cost_kg_per_s": 0.0,
+    "time_s": 663.9686780414353,
+    "total": 814.151548515998
+  },
+  "profile": {
+    "config_sequence": 0,
+    "cruise_mach": 0.78,
+    "cruise_pressure_altitude_ft": 15000.0,
+    "decel_station_nm": 5.3995680345572356e+296,
+    "description": "FL150 M0.780, VNAV PATH descent 280 kt, config F1>F5>GEAR>F15",
+    "tod_station_nm": 5.3995680345572356e+296
+  },
+  "schema": "strangetide.result/1",
+  "status": "reached_gate",
+  "unable": [],
+  "versions": {
+    "integrator": "RK4 (event-aligned)",
+    "model": "B738-PRIOR@0.1.0",
+    "weather": "scenario-column-weather/1"
+  },
+  "vertical_path": {
+    "builds": 1,
+    "built_nm_to_go": 52.9736804445004,
+    "constraints": [],
+    "cruise_pressure_altitude_ft": 15000.0,
+    "decel_nm_to_go": null,
+    "markers": [],
+    "notes": [],
+    "points_station_nm_alt_ft_cas_kt_kind": [],
+    "reason": "start",
+    "segments": [],
+    "tod_nm_to_go": null
+  },
+  "work": {
+    "event_localizations": 6,
+    "rhs_evaluations": 748,
+    "steps": 169,
+    "wall_time_s": 0.0015621
+  }
+}

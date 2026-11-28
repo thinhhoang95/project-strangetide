@@ -1,0 +1,60 @@
+warning [plan.manual_termination] leg 7 (VM , LEG 7 VM) ends by manual termination (vectors); the route leaves it after 13.0 NM (at LEG 7 VM)
+info [compile.predicted_speed] fix transitions sized from the predicted ground speed at each fix (at compile)
+info [profile.vnav] no descent before the end (at profile)
+info [compile.termination] 4 conditional terminations (altitude, heading drift) resolved by 2 prediction rollout(s); last change 0.000 NM, 0.275 deg drift (at compile)
+scenario: Inline path terminators in friendly form: CA, CR, VI, CF, VD, DF and VM
+legs:
+  IF DEP (LEG 0 DEP)
+  CA  (LEG 1 CA) alt AT OR ABOVE 1200 FT
+  CR  (LEG 2 CR)
+  VI  (LEG 3 VI)
+  CF WPT1 (LEG 4 WPT1)
+  VD  (LEG 5 VD)
+  DF WPT2 (LEG 6 WPT2) alt AT OR BELOW FL150
+  VM  (LEG 7 VM)
+baseline: FL150 M0.780, VNAV PATH descent 280 kt, config F1>F2>GEAR>F3>FULL
+status reached_gate, all constraints satisfied
+  ETA 2026-11-28T02:17:48.154Z (+1068.2 s), fuel 952.8 kg, objective 952.8
+  RK4 (event-aligned): 271 steps, 1176 RHS evaluations, 8 event localizations, 2.4 ms wall
+  model SYN-TWIN-1@0.1.0, weather scenario-column-weather/1
+  VNAV PATH: 1 path build(s)
+fix              t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+DEP                0.0  2026-11-28T02:00:00.000Z       100    220.0   0.333    230.5     58000  0.00
+(1200)            17.1  2026-11-28T02:00:17.078Z      1200    228.8   0.353    240.2     57964  0.00  term -0.00 NM
+(NAV2 R120)      175.1  2026-11-28T02:02:55.061Z     FL131    227.7   0.437    305.5     57654  0.00
+(INTC)           256.6  2026-11-28T02:04:16.562Z     FL150    265.5   0.527    352.2     57561  0.00  drift 3.9 deg
+WPT1             408.4  2026-11-28T02:06:48.391Z     FL150    280.0   0.555    365.1     57460  0.00
+(NAV D40.0)      482.2  2026-11-28T02:08:02.190Z     FL150    280.0   0.555    365.8     57414  0.00  drift 4.7 deg
+WPT2             866.1  2026-11-28T02:14:26.076Z     FL150    280.0   0.555    382.4     57173  0.00
+(VECTORS)       1068.2  2026-11-28T02:17:48.154Z     FL150    280.0   0.555    380.7     57047  0.00  drift -1.7 deg
+VNAV path (start, built at 101.9 NM to go, mass 58000 kg), cruise FL150
+  markers:
+  segment        from NM    to NM   from ft    to ft    angle   geo ang      CAS kt
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             69.95  kt           802.2  LEG 6 WPT2
+envelope.mmo                            0.2653  Mach         802.2  LEG 6 WPT2
+envelope.min_speed                       37.35  kt             0.0  LEG 1 CA
+envelope.lift                            1.252  g              0.0  LEG 1 CA
+envelope.buffet                          0.801  g              0.0  LEG 1 CA
+envelope.bank                             9.58  deg          195.9  LEG 3 VI
+envelope.bank_available                  10.56  deg          195.9  LEG 3 VI
+envelope.load                            1.300  g              0.0  LEG 1 CA
+envelope.ceiling                       24800.0  ft           538.2  LEG 6 WPT2
+envelope.speed_limit                     15.84  kt            41.1  LEG 2 CR
+route.corridor                           0.984  NM           207.9  LEG 3 VI
+passage.LEG 0 DEP                        1.000  NM             0.0  LEG 0 DEP
+leg.termination.LEG 1 CA                 0.100  NM            17.1  LEG 1 CA
+passage.LEG 1 CA                         1.000  NM            17.1  LEG 1 CA
+passage.LEG 2 CR                         0.998  NM           175.1  LEG 2 CR
+envelope.buffet_reserve                  0.719  g            191.9  LEG 3 VI
+leg.heading.LEG 3 VI                      4.92  deg          256.6  LEG 3 VI
+passage.LEG 3 VI                         0.998  NM           256.6  LEG 3 VI
+passage.LEG 4 WPT1                       0.998  NM           408.4  LEG 4 WPT1
+leg.heading.LEG 5 VD                      4.67  deg          482.2  LEG 5 VD
+passage.LEG 5 VD                         0.999  NM           482.2  LEG 5 VD
+passage.LEG 6 WPT2                       0.996  NM           866.1  LEG 6 WPT2
+alt.LEG 6 WPT2                            -0.0  ft           866.1  LEG 6 WPT2
+leg.heading.LEG 7 VM                      4.87  deg         1068.2  LEG 7 VM
+passage.LEG 7 VM                         1.000  NM          1068.2  LEG 7 VM
+fuel.reserve                            3697.2  kg          1068.2  LEG 7 VM
+  wrote output/2026-11-28_0815_legs_review3/legs_inline_friendly\baseline.csv and .json

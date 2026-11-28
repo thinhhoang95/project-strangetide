@@ -28,3 +28,4 @@ strangetide fly data/scenarios/legs_inline_friendly.json --out output/2026-11-28
 
 - **Heading margins** (5 deg minus the mean heading error): VI 4.91, VD 4.98, VM 4.83 deg.
 - Fuel 952.9 kg, 1068.3 s.
+- **Rerun** after the review-3 leg fixes: [2026-11-28_0815_legs_review3/legs_inline_friendly](../../2026-11-28_0815_legs_review3/legs_inline_friendly/RESULTS.md) (small changes in the heading measurement and the two-sided `leg.termination`).

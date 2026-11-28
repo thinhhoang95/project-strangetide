@@ -11,14 +11,14 @@
     - `geoid_undulation` applies to both models;
     - `STRANGETIDE_AIRAC_DIR` (environment) overrides a scenario's `airac` path, so several checkouts can share one licensed cycle.
   - route:
-    - inline `legs` with `fix`, `position`, `type`, `fly_over`, `corridor`, `altitude`, `speed`, `rta`, `hold`, `vertical_angle` (final-approach angle, 0.5 to 10 deg, e.g. `"3 deg"`);
-    - path terminators in friendly form (the type is inferred from the keys, except AF and PI): `course` / `heading` (`"095"` magnetic, `"095T"` true), `until` (`"at or above 1500 ft"`, `"intercept"`, `"vectors"`), `dme` with `navaid`, `radial`, `distance` (FC; PI outbound), `radius` (AF), `pt_course` and `limit` (PI), `manual` (`"3 NM"`, `"2 min"`), `direct: true` (DF), `turn`;
+    - inline `legs` with `fix` (without a `position`: the fix of that identifier earlier on the route, else `schema.position`), `position`, `type`, `fly_over`, `corridor`, `altitude`, `speed`, `rta`, `hold`, `vertical_angle` (final-approach angle, 0.5 to 10 deg, e.g. `"3 deg"`);
+    - path terminators in friendly form (the type is inferred from the keys: `radius`/`arc` AF, `pt_course` PI, a course with `manual` FM): `course` / `heading` (`"095"` magnetic, `"095T"` true), `until` (`"at or above 1500 ft"`, `"intercept"`, `"vectors"`), `dme` with `navaid`, `radial`, `distance` (FC; PI outbound), `radius` (AF), `pt_course` and `limit` (PI), `manual` (`"3 NM"`, `"2 min"`), `direct: true` (DF), `turn`;
     - `navaid`: an identifier from the root or route `navaids` object (`{"NAV": {"position", "declination"}}`) or a fix on the route, or an object;
     - `magnetic_variation` (`"1.5W"`, `-1.5`) on a leg, the route or the scenario; else the navaid's declination; else magnetic is taken as true (warning);
     - or an AIRAC request (`allow_airway_reversal` optional): `departure`, `departure_runway`, `sid`, `sid_transition` for a departure from the runway end, `missed_approach`, and `magnetic_variation` (overrides the station declinations);
     - root `holds: [{fix, ...}]` and `rta: [{fix, earliest|latest|time}]` attach by fix identifier.
   - holds:
-    - fields `turn`, `inbound_course` (default: the arriving course), `leg_time` / `leg_distance`, `exit`, `laps`, `exit_time` (EFC), `max_laps`, `speed_limit`, and the exit `altitude`;
+    - fields `turn`, `inbound_course` (default: the arriving course; magnetic like leg courses when a route or scenario `magnetic_variation` is declared, `"T"` true, `"M"` magnetic), `leg_time` / `leg_distance`, `exit`, `laps`, `exit_time` (EFC), `max_laps`, `speed_limit`, and the exit `altitude`;
     - `exit` is `laps` (HM), `time` or `altitude` (HA).
   - `end`: a route fix, or any position (the plan is cut there with a TF/RF leg to `END`; a point on a transition snaps to its fix). An `end` object also carries the end conditions (`altitude`, `speed`, `flap`, `gear_down`, `passage_tolerance`), as `gate` does.
   - initial: only `altitude` and `speed` are required. Defaults, each with an info diagnostic:
@@ -27,7 +27,7 @@
     - `fuel`: `plan_fuel`;
     - `flap`: `auto_flap_detent` when absent or `"auto"`;
     - `altitude_datum`: inferred from the transition altitude;
-    - `vertical_speed` and `heading` are optional.
+    - `vertical_speed` and `heading` are optional (`heading` follows the same magnetic rule as a hold's `inbound_course`).
   - profile: anything absent comes from `plan_vertical_profile` (optimizer). `descent_mode`: `"path"` (default) or `"speed"`; in path mode `tod_distance_to_gate` / `decel_distance_to_gate` are not used (info `profile.path_mode`).
   - constraints:
     - `rta` on a leg or by fix: `"at 06:30Z"`, `"at 06:30Z ±15 s"`, `"at or after ..."`, `"between ... and ..."`, or `{at [, tolerance]}`, `{at_or_after}`, `{at_or_before}`, `{earliest, latest}`;
@@ -38,6 +38,8 @@
     - `constraints`: `{"soft": ["rta","altitude","speed"], "weights": {"rta": {"w","a"}, ...}}` (hard vs soft, see [simulator](simulator.md)).
 - Without `compile.design_ground_speed`, one prediction rollout sizes each fix's turn from its predicted ground speed (×1.1 + 10 kt), as an FMS does (`compile.predicted_speed`).
 - Conditional terminations (CA/FA/VA altitude, heading-leg drift) are resolved by a fixed point on the same prediction rollouts: compile at the predicted point (first: the initial altitude and 700 ft/NM), fly, move each termination by its `termination_offset` and each drift to the measured mean, recompile; until every change is within 0.1 NM and 0.5 deg, at most 6 rollouts (`compile.termination`, or `compile.termination_not_converged`). If the predicted turn sizes do not fit, the terminations are still moved with the first sizing.
+  - When the fuel is planned, the terminations are resolved at a provisional planned fuel (the climb depends on the mass), and checked again (up to 3 more rollouts) after the final `plan_fuel`.
+  - Rollouts after the first stop 120 s after the last conditional leg's crossing (`SimSettings::max_duration`; a full rollout if that crossing is not reached).
 - `compile.manual_termination` (distance) sets the FM/VM default.
 - The design-speed retry (200/160/130 kt) also caps the procedure legs' own design speeds.
 - `auto_flap_detent`: the cleanest detent with the minimum operating speed at least 5 kt below the initial speed, else the cleanest feasible one (-1: none, an error). It is redone at the planned fuel.

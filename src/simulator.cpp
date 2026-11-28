@@ -610,7 +610,9 @@ private:
     }
 
     // Heading legs are flown as their predicted ground track: accumulate the
-    // heading actually flown on each one's straight part.
+    // heading actually flown on each one's straight part, in steady flight only
+    // (wings level within 2 deg, and before the roll into the next turn begins:
+    // the guidance anticipates curvature `anticipation_time` ahead).
     void track_headings(const FullEval& f) {
         const double t = f.pt.t;
         const double dt = std::isnan(prev_accept_t_) ? 0.0 : t - prev_accept_t_;
@@ -619,6 +621,9 @@ private:
         if (dt <= 0.0 || seg.role != "leg" || seg.leg_index < 0) return;
         const PlanLeg& leg = route_.plan().legs[static_cast<std::size_t>(seg.leg_index)];
         if (!is_heading_leg(leg.type) || !leg.path.course_deg) return;
+        if (std::abs(f.pt.ctx.bank) > 2.0 * units::deg) return;
+        const double lookahead = (S_.gains.anticipation_time + 1.0) * std::max(f.pt.ctx.air.ground_speed, 30.0);
+        if (seg.s_end - f.pt.proj.station < lookahead) return;
         HeadingTrack& h = heading_tracks_[seg.leg_index];
         const double psi = f.pt.ctx.psi / units::deg;
         h.dev += geo::wrap180(psi - *leg.path.course_deg) * dt;
@@ -627,8 +632,9 @@ private:
     }
 
     // At a CA/FA/VA termination: how far before (+) or after (-) the compiled
-    // turn the altitude was reached; late is a hard failure of the static
-    // resolution (the profile flown differs from the one predicted).
+    // turn the altitude was reached; beyond the tolerance either way is a hard
+    // failure of the static resolution (the profile flown differs from the one
+    // predicted).
     void termination_margin(std::size_t j, const PlanLeg& leg, const Point& pt, CrossingRecord& r) {
         for (Termination& t : terms_) {
             if (t.crossing != j) continue;
@@ -645,15 +651,19 @@ private:
                 offset = -deficit / std::max(gradient, 300.0 * units::ft / units::nm);
             }
             r.termination_offset = offset;
+            // Two-sided: the static turn is valid only if the altitude is reached
+            // within the tolerance of it, neither late (turning below the altitude)
+            // nor early (a real CA/FA/VA would already have turned).
             const double tol = leg.path.termination_tolerance / units::nm;
-            record_margin({"leg.termination." + leg.id, "termination", "NM", offset / units::nm, tol, c.leg_index},
+            record_margin({"leg.termination." + leg.id, "termination", "NM", tol - std::abs(offset) / units::nm,
+                           tolerance_for("NM"), c.leg_index},
                           pt.t);
-            if (offset / units::nm < -tol) {
+            if (std::abs(offset) / units::nm > tol) {
                 std::ostringstream os;
                 os.setf(std::ios::fixed);
                 os.precision(2);
-                os << "TERMINATION " << c.fix_ident << ": " << t.window.published << " reached " << -offset / units::nm
-                   << " NM after the compiled turn";
+                os << "TERMINATION " << c.fix_ident << ": " << t.window.published << " reached "
+                   << std::abs(offset) / units::nm << " NM " << (offset < 0 ? "after" : "before") << " the compiled turn";
                 log(pt, "alert", os.str());
             }
             return;
@@ -662,7 +672,14 @@ private:
 
     void heading_margin(const PlanLeg& leg, int leg_index, const Point& pt, CrossingRecord& r) {
         const auto it = heading_tracks_.find(leg_index);
-        if (it == heading_tracks_.end() || it->second.time <= 0.0) return;
+        if (it == heading_tracks_.end() || it->second.time <= 0.0) {
+            // Too short a straight part to measure: the drift prediction is kept.
+            tr_.diagnostics.info("leg.heading_unmeasured",
+                                 "the heading flown on " + leg.id +
+                                     " was not measured: its straight part is too short (turning throughout)",
+                                 leg.id);
+            return;
+        }
         const double mean_dev = it->second.dev / it->second.time;
         r.mean_drift_deg = it->second.drift / it->second.time;
         record_margin({"leg.heading." + leg.id, "termination", "deg", kHeadingTolerance - std::abs(mean_dev),

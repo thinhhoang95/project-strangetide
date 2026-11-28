@@ -123,7 +123,7 @@ ProcLeg parse_leg(LegType type, const std::vector<std::string_view>& f, int line
             min_fields = 18;
             break;
         case LegType::DF: turn = 4; nav = 5; alt = 8; flyover = 15; rnp = 16; min_fields = 16; break;
-        case LegType::RF: turn = 4; nav = 5; radius = 7; alt = 8; rnp = 16; min_fields = 16; break;
+        case LegType::RF: turn = 4; nav = 5; radius = 7; alt = 8; role = 14; rnp = 16; min_fields = 16; break;
         case LegType::HM: case LegType::HA: case LegType::HF:
             turn = 4; nav = 5; course = 8; dist = 9; alt = 10; rnp = 18; min_fields = 18; break;
         case LegType::FA: case LegType::FM: turn = 4; nav = 5; theta = 6; rho = 7; course = 8; alt = 9; min_fields = 17; break;
@@ -351,6 +351,15 @@ const Fix* Database::navaid(std::string_view ident, geo::LatLon near) const {
             best_d = d;
         }
     }
+    // A VOR with the same identifier co-located (within 1 NM) with a closer DME
+    // or NDB record is the station whose declination the radials use.
+    if (best && !best->vor) {
+        for (const Fix* fx : fixes(ident)) {
+            if (fx->kind == FixKind::Navaid && fx->vor && geo::inverse(fx->position, best->position).distance <= 1852.0) {
+                return fx;
+            }
+        }
+    }
     return best;
 }
 
@@ -571,7 +580,20 @@ struct Builder {
         if (const auto it = airport_variation_cache.find(icao); it != airport_variation_cache.end()) return it->second;
         double var = 0.0;
         if (const Airport* ap = db.airport(icao)) {
-            if (const Fix* v = db.nearest_vor(ap->reference)) var = v->declination_deg;
+            if (const Fix* v = db.nearest_vor(ap->reference)) {
+                var = v->declination_deg;
+                const double dist = geo::inverse(v->position, ap->reference).distance;
+                if (dist > 100.0 * units::nm) {
+                    std::ostringstream os;
+                    os << "the VOR nearest " << icao << " (" << v->ident << ") is " << std::lround(dist / units::nm)
+                       << " NM away; its declination " << var
+                       << " deg is used for courses that name no VOR (set magnetic_variation to override)";
+                    diags.warning("airac.magnetic_variation", os.str(), icao);
+                }
+            } else {
+                diags.warning("airac.magnetic_variation",
+                              "no VOR in the database: magnetic courses at " + icao + " are taken as true", icao);
+            }
         }
         airport_variation_cache[icao] = var;
         return var;

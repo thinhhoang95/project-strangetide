@@ -1,0 +1,653 @@
+{
+  "crossings": [
+    {
+      "cas_kt": 220.00000000000006,
+      "fix": "DEP",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 230.5290053235553,
+      "ias_kt": 220.00000000000006,
+      "leg_id": "LEG 0 DEP",
+      "mach": 0.33337395650403373,
+      "mass_kg": 58000.0,
+      "path": {
+        "course_published_deg": 69.0,
+        "course_true_deg": 69.0,
+        "leg_type": "IF",
+        "magnetic_variation_deg": -1.0
+      },
+      "pressure_altitude_ft": 134.13159607567425,
+      "qnh_altitude_ft": 100.00000000000442,
+      "station_nm": 0.0,
+      "t_s": 0.0,
+      "utc": "2026-11-28T02:00:00.000Z"
+    },
+    {
+      "cas_kt": 228.77139864213189,
+      "fix": "(1200)",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 240.2061106710226,
+      "ias_kt": 228.77139864213189,
+      "leg_id": "LEG 1 CA",
+      "mach": 0.35344441583264036,
+      "mass_kg": 57963.94166505947,
+      "path": {
+        "course_published_deg": 70.0,
+        "course_true_deg": 69.0,
+        "leg_type": "CA",
+        "magnetic_variation_deg": -1.0,
+        "resolved_length_nm": 1.1110708324603518,
+        "termination_offset_nm": -0.00019444902794540626
+      },
+      "pressure_altitude_ft": 1233.6369537614587,
+      "qnh_altitude_ft": 1199.7636219684082,
+      "station_nm": 1.1110724877896279,
+      "t_s": 17.07761167628628,
+      "utc": "2026-11-28T02:00:17.078Z"
+    },
+    {
+      "cas_kt": 227.73072387648912,
+      "fix": "(NAV2 R120)",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 305.4839917431991,
+      "ias_kt": 227.73072387648912,
+      "leg_id": "LEG 2 CR",
+      "mach": 0.43739996055224767,
+      "mass_kg": 57654.44641218085,
+      "path": {
+        "course_published_deg": 70.0,
+        "course_true_deg": 69.0,
+        "leg_type": "CR",
+        "magnetic_variation_deg": -1.0
+      },
+      "pressure_altitude_ft": 13119.57019984289,
+      "qnh_altitude_ft": 13088.488770791973,
+      "station_nm": 13.160287714913927,
+      "t_s": 175.06070586093213,
+      "utc": "2026-11-28T02:02:55.061Z"
+    },
+    {
+      "cas_kt": 265.54760444207835,
+      "fix": "(INTC)",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 352.2218210563689,
+      "ias_kt": 265.54760444207835,
+      "leg_id": "LEG 3 VI",
+      "mach": 0.5267319341463781,
+      "mass_kg": 57560.667691575065,
+      "path": {
+        "course_published_deg": 30.0,
+        "course_true_deg": 29.0,
+        "leg_type": "VI",
+        "magnetic_variation_deg": -1.0,
+        "mean_drift_deg": 3.935975977213026,
+        "predicted_drift_deg": 4.151031417667964
+      },
+      "pressure_altitude_ft": 14997.307982845148,
+      "qnh_altitude_ft": 14966.66761813112,
+      "station_nm": 20.555023425560275,
+      "t_s": 256.56153842801115,
+      "utc": "2026-11-28T02:04:16.562Z"
+    },
+    {
+      "cas_kt": 279.9624929226078,
+      "fix": "WPT1",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 365.1037875172166,
+      "ias_kt": 279.9624929226078,
+      "leg_id": "LEG 4 WPT1",
+      "mach": 0.5545366409421351,
+      "mass_kg": 57459.652718762365,
+      "path": {
+        "course_published_deg": 11.0,
+        "course_true_deg": 10.0,
+        "leg_type": "CF",
+        "magnetic_variation_deg": -1.0
+      },
+      "pressure_altitude_ft": 14999.999997823463,
+      "qnh_altitude_ft": 14969.360265440419,
+      "station_nm": 35.830911903905836,
+      "t_s": 408.3907169943967,
+      "utc": "2026-11-28T02:06:48.391Z"
+    },
+    {
+      "cas_kt": 279.9930509471959,
+      "fix": "(NAV D40.0)",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 365.83345374547565,
+      "ias_kt": 279.9930509471959,
+      "leg_id": "LEG 5 VD",
+      "mach": 0.5545954080165205,
+      "mass_kg": 57413.78342007017,
+      "path": {
+        "course_published_deg": 11.0,
+        "course_true_deg": 10.0,
+        "leg_type": "VD",
+        "magnetic_variation_deg": -1.0,
+        "mean_drift_deg": 4.724286407701736,
+        "predicted_drift_deg": 4.998980204289309
+      },
+      "pressure_altitude_ft": 14999.999999997564,
+      "qnh_altitude_ft": 14969.360267615033,
+      "station_nm": 43.334907153678174,
+      "t_s": 482.1903910341359,
+      "utc": "2026-11-28T02:08:02.190Z"
+    },
+    {
+      "cas_kt": 279.96758098505444,
+      "fix": "WPT2",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 382.3964553253801,
+      "ias_kt": 279.96758098505444,
+      "leg_id": "LEG 6 WPT2",
+      "mach": 0.5545464260052104,
+      "mass_kg": 57172.72122996763,
+      "path": {
+        "leg_type": "DF"
+      },
+      "pressure_altitude_ft": 15000.000000000002,
+      "qnh_altitude_ft": 14969.36026761747,
+      "station_nm": 80.5029648848576,
+      "t_s": 866.0760262750764,
+      "utc": "2026-11-28T02:14:26.076Z"
+    },
+    {
+      "cas_kt": 280.0020676965648,
+      "fix": "(VECTORS)",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 380.7283501679859,
+      "ias_kt": 280.0020676965648,
+      "leg_id": "LEG 7 VM",
+      "mach": 0.5546127483000362,
+      "mass_kg": 57047.23459563891,
+      "path": {
+        "course_published_deg": 90.0,
+        "course_true_deg": 89.0,
+        "leg_type": "VM",
+        "magnetic_variation_deg": -1.0,
+        "mean_drift_deg": -1.7031153256945168,
+        "predicted_drift_deg": -1.9158360549328781
+      },
+      "pressure_altitude_ft": 15000.000000000002,
+      "qnh_altitude_ft": 14969.36026761747,
+      "station_nm": 101.8651530770125,
+      "t_s": 1068.1541907506116,
+      "utc": "2026-11-28T02:17:48.154Z"
+    }
+  ],
+  "diagnostics": [],
+  "elapsed_s": 1068.1541907506116,
+  "epoch": "2026-11-28T02:00:00.000Z",
+  "eta": "2026-11-28T02:17:48.154Z",
+  "events": [
+    {
+      "detail": "2026-11-28T02:00:00.000Z",
+      "kind": "start",
+      "station_nm": 0.0,
+      "t_s": 0.0
+    },
+    {
+      "detail": "VNAV path (start): no descent",
+      "kind": "path",
+      "station_nm": 0.0,
+      "t_s": 0.0
+    },
+    {
+      "detail": "CLIMB (start)",
+      "kind": "mode",
+      "station_nm": 0.0,
+      "t_s": 0.0
+    },
+    {
+      "detail": "DEP (LEG 0 DEP)",
+      "kind": "crossing",
+      "station_nm": 0.0,
+      "t_s": 0.0
+    },
+    {
+      "detail": "(1200) (LEG 1 CA)",
+      "kind": "crossing",
+      "station_nm": 1.1110724877896279,
+      "t_s": 17.07761167628628
+    },
+    {
+      "detail": "(NAV2 R120) (LEG 2 CR)",
+      "kind": "crossing",
+      "station_nm": 13.160287714913927,
+      "t_s": 175.06070586093213
+    },
+    {
+      "detail": "CRUISE (cruise level capture)",
+      "kind": "mode",
+      "station_nm": 14.601256343062998,
+      "t_s": 191.91069586026958
+    },
+    {
+      "detail": "(INTC) (LEG 3 VI)",
+      "kind": "crossing",
+      "station_nm": 20.555023425560275,
+      "t_s": 256.56153842801115
+    },
+    {
+      "detail": "WPT1 (LEG 4 WPT1)",
+      "kind": "crossing",
+      "station_nm": 35.830911903905836,
+      "t_s": 408.3907169943967
+    },
+    {
+      "detail": "(NAV D40.0) (LEG 5 VD)",
+      "kind": "crossing",
+      "station_nm": 43.334907153678174,
+      "t_s": 482.1903910341359
+    },
+    {
+      "detail": "WPT2 (LEG 6 WPT2)",
+      "kind": "crossing",
+      "station_nm": 80.5029648848576,
+      "t_s": 866.0760262750764
+    },
+    {
+      "detail": "(VECTORS) (LEG 7 VM)",
+      "kind": "crossing",
+      "station_nm": 101.8651530770125,
+      "t_s": 1068.1541907506116
+    },
+    {
+      "detail": "gate (VECTORS)",
+      "kind": "terminate",
+      "station_nm": 101.8651530770125,
+      "t_s": 1068.1541907506116
+    }
+  ],
+  "feasible": true,
+  "fuel_used_kg": 952.7654043610892,
+  "margins": [
+    {
+      "id": "envelope.vmo",
+      "informational": false,
+      "kind": "placard",
+      "leg_id": "LEG 6 WPT2",
+      "margin": 69.949517373547,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 802.1903910341359,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.mmo",
+      "informational": false,
+      "kind": "placard",
+      "leg_id": "LEG 6 WPT2",
+      "margin": 0.2652941447774376,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 802.1903910341359,
+      "tolerance": 0.0001,
+      "unit": "Mach"
+    },
+    {
+      "id": "envelope.min_speed",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "LEG 1 CA",
+      "margin": 37.351299344585975,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 0.0,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.lift",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "LEG 1 CA",
+      "margin": 1.251804842849672,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 0.0,
+      "tolerance": 0.001,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.buffet",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "LEG 1 CA",
+      "margin": 0.8008638602267479,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 0.0,
+      "tolerance": 0.001,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.bank",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "LEG 3 VI",
+      "margin": 9.584761509564386,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 195.91069586026958,
+      "tolerance": 0.05,
+      "unit": "deg"
+    },
+    {
+      "id": "envelope.bank_available",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "LEG 3 VI",
+      "margin": 10.558270010364387,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 195.91069586026958,
+      "tolerance": 0.05,
+      "unit": "deg"
+    },
+    {
+      "id": "envelope.load",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "LEG 1 CA",
+      "margin": 1.3,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 0.0,
+      "tolerance": 0.001,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.ceiling",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "LEG 6 WPT2",
+      "margin": 24800.0,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 538.1903910341359,
+      "tolerance": 1.0,
+      "unit": "ft"
+    },
+    {
+      "id": "envelope.speed_limit",
+      "informational": false,
+      "kind": "procedure",
+      "leg_id": "LEG 2 CR",
+      "margin": 15.844848496725566,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 41.07761167628628,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "route.corridor",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "LEG 3 VI",
+      "margin": 0.9840648329292344,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 207.91069586026958,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.LEG 0 DEP",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "LEG 0 DEP",
+      "margin": 1.0,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 0.0,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "leg.termination.LEG 1 CA",
+      "informational": false,
+      "kind": "termination",
+      "leg_id": "LEG 1 CA",
+      "margin": 0.0998055509720546,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 17.07761167628628,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.LEG 1 CA",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "LEG 1 CA",
+      "margin": 0.9997969925940253,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 17.07761167628628,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.LEG 2 CR",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "LEG 2 CR",
+      "margin": 0.9984772072367535,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 175.06070586093213,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "envelope.buffet_reserve",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "LEG 3 VI",
+      "margin": 0.7194174420694999,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 191.91069586026958,
+      "tolerance": 0.001,
+      "unit": "g"
+    },
+    {
+      "id": "leg.heading.LEG 3 VI",
+      "informational": false,
+      "kind": "termination",
+      "leg_id": "LEG 3 VI",
+      "margin": 4.916229734095989,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 256.56153842801115,
+      "tolerance": 0.05,
+      "unit": "deg"
+    },
+    {
+      "id": "passage.LEG 3 VI",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "LEG 3 VI",
+      "margin": 0.9979061728649425,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 256.56153842801115,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.LEG 4 WPT1",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "LEG 4 WPT1",
+      "margin": 0.9981340463190518,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 408.3907169943967,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "leg.heading.LEG 5 VD",
+      "informational": false,
+      "kind": "termination",
+      "leg_id": "LEG 5 VD",
+      "margin": 4.665117841163978,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 482.1903910341359,
+      "tolerance": 0.05,
+      "unit": "deg"
+    },
+    {
+      "id": "passage.LEG 5 VD",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "LEG 5 VD",
+      "margin": 0.9986537091978447,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 482.1903910341359,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.LEG 6 WPT2",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "LEG 6 WPT2",
+      "margin": 0.9961955773985541,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 866.0760262750764,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "alt.LEG 6 WPT2",
+      "informational": false,
+      "kind": "altitude",
+      "leg_id": "LEG 6 WPT2",
+      "margin": -2.9839065018796855e-12,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 866.0760262750764,
+      "tolerance": 1.0,
+      "unit": "ft"
+    },
+    {
+      "id": "leg.heading.LEG 7 VM",
+      "informational": false,
+      "kind": "termination",
+      "leg_id": "LEG 7 VM",
+      "margin": 4.867852249408504,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 1068.1541907506116,
+      "tolerance": 0.05,
+      "unit": "deg"
+    },
+    {
+      "id": "passage.LEG 7 VM",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "LEG 7 VM",
+      "margin": 0.9999996000252735,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 1068.1541907506116,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "fuel.reserve",
+      "informational": false,
+      "kind": "fuel",
+      "leg_id": "LEG 7 VM",
+      "margin": 3697.234595638911,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 1068.1541907506116,
+      "tolerance": 0.1,
+      "unit": "kg"
+    }
+  ],
+  "objective": {
+    "fuel_kg": 952.7654043610892,
+    "soft_penalty_kg": 0.0,
+    "time_cost_kg_per_s": 0.0,
+    "time_s": 1068.1541907506116,
+    "total": 952.7654043610892
+  },
+  "profile": {
+    "config_sequence": 0,
+    "cruise_mach": 0.78,
+    "cruise_pressure_altitude_ft": 15000.0,
+    "decel_station_nm": 5.3995680345572356e+296,
+    "description": "FL150 M0.780, VNAV PATH descent 280 kt, config F1>F2>GEAR>F3>FULL",
+    "tod_station_nm": 5.3995680345572356e+296
+  },
+  "schema": "strangetide.result/1",
+  "status": "reached_gate",
+  "unable": [],
+  "versions": {
+    "integrator": "RK4 (event-aligned)",
+    "model": "SYN-TWIN-1@0.1.0",
+    "weather": "scenario-column-weather/1"
+  },
+  "vertical_path": {
+    "builds": 1,
+    "built_nm_to_go": 101.86515307701235,
+    "constraints": [],
+    "cruise_pressure_altitude_ft": 15000.0,
+    "decel_nm_to_go": null,
+    "markers": [],
+    "notes": [],
+    "points_station_nm_alt_ft_cas_kt_kind": [],
+    "reason": "start",
+    "segments": [],
+    "tod_nm_to_go": null
+  },
+  "work": {
+    "event_localizations": 8,
+    "rhs_evaluations": 1176,
+    "steps": 271,
+    "wall_time_s": 0.0023837
+  }
+}

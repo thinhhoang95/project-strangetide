@@ -1,0 +1,116 @@
+warning [plan.transition_radius] turn at SG flown at 80 % of its design radius: the adjacent legs are too short (at SID XOBA1P[07R] #2 SG)
+warning [plan.transition_radius] turn at D102J flown at 80 % of its design radius: the adjacent legs are too short (at SID XOBA1P[07R] #3 D102J)
+info [compile.predicted_speed] fix transitions sized from the predicted ground speed at each fix (at compile)
+info [profile.vnav] no descent before the end (at profile)
+info [compile.termination] 2 conditional terminations (altitude, heading drift) resolved by 3 prediction rollout(s); last change 0.002 NM, 0.079 deg drift (at compile)
+scenario: VVTS departure RWY 07R, SID XOBA1P (VA, DF, TF, VI, CF) to XOBAV
+legs:
+  IF DER07R (DEP VVTS RW07R)
+  VA  (SID XOBA1P[07R] #1) alt at or above 540 ft
+  DF SG (SID XOBA1P[07R] #2 SG)
+  TF D102J (SID XOBA1P[07R] #3 D102J)
+  VI  (SID XOBA1P[07R] #4)
+  CF XOBAV (SID XOBA1P[07R] #5 XOBAV)
+baseline: FL150 M0.780, VNAV PATH descent 280 kt, config F1>F5>GEAR>F15
+status reached_gate, all constraints satisfied
+  ETA 2026-11-28T01:11:03.969Z (+664.0 s), fuel 814.2 kg, objective 814.2
+  RK4 (event-aligned): 169 steps, 748 RHS evaluations, 6 event localizations, 1.7 ms wall
+  model B738-PRIOR@0.1.0, weather scenario-column-weather/1
+  VNAV PATH: 1 path build(s)
+fix              t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+DER07R             0.0  2026-11-28T01:00:00.000Z       100    220.0   0.334    220.2     66000  0.00
+(540)              9.0  2026-11-28T01:00:08.988Z       538    224.4   0.343    224.3     65981  0.00  term -0.00 NM
+SG                79.1  2026-11-28T01:01:19.126Z      5827    227.5   0.382    254.2     65800  0.00
+D102J            169.4  2026-11-28T01:02:49.389Z     FL118    227.8   0.427    241.1     65604  0.00
+(INTC)           347.8  2026-11-28T01:05:47.767Z     FL150    280.0   0.555    317.5     65390  0.00  drift 2.0 deg
+XOBAV            664.0  2026-11-28T01:11:03.969Z     FL150    280.0   0.555    319.1     65186  0.00
+VNAV path (start, built at 53.0 NM to go, mass 66000 kg), cruise FL150
+  markers:
+  segment        from NM    to NM   from ft    to ft    angle   geo ang      CAS kt
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             59.95  kt           367.8  SID XOBA1P[07R] #5 XOBAV
+envelope.mmo                            0.2653  Mach         367.8  SID XOBA1P[07R] #5 XOBAV
+envelope.min_speed                       15.88  kt             0.0  SID XOBA1P[07R] #1
+envelope.lift                            0.763  g              0.0  SID XOBA1P[07R] #1
+envelope.buffet                          0.574  g              0.0  SID XOBA1P[07R] #1
+envelope.bank                            10.13  deg          193.4  SID XOBA1P[07R] #4
+envelope.bank_available                   9.28  deg          193.4  SID XOBA1P[07R] #4
+envelope.load                            1.300  g              0.0  SID XOBA1P[07R] #1
+envelope.ceiling                       26000.0  ft           567.8  SID XOBA1P[07R] #5 XOBAV
+envelope.speed_limit                     22.16  kt           135.1  SID XOBA1P[07R] #3 D102J
+route.corridor                           0.265  NM           131.1  SID XOBA1P[07R] #3 D102J
+passage.DEP VVTS RW07R                   1.000  NM             0.0  DEP VVTS RW07R
+leg.termination.SID XOBA1P[07R] #1       0.098  NM             9.0  SID XOBA1P[07R] #1
+passage.SID XOBA1P[07R] #1               0.981  NM             9.0  SID XOBA1P[07R] #1
+passage.SID XOBA1P[07R] #2 SG            0.997  NM            79.1  SID XOBA1P[07R] #2 SG
+passage.SID XOBA1P[07R] #3 D102J         0.962  NM           169.4  SID XOBA1P[07R] #3 D102J
+envelope.buffet_reserve                  0.449  g            212.6  SID XOBA1P[07R] #4
+leg.heading.SID XOBA1P[07R] #4            4.42  deg          347.8  SID XOBA1P[07R] #4
+passage.SID XOBA1P[07R] #4               0.991  NM           347.8  SID XOBA1P[07R] #4
+passage.SID XOBA1P[07R] #5 XOBAV         1.000  NM           664.0  SID XOBA1P[07R] #5 XOBAV
+fuel.reserve                            3835.8  kg           664.0  SID XOBA1P[07R] #5 XOBAV
+  wrote output/2026-11-28_0815_legs_review3/sid_vvts_xoba1p\baseline.csv and .json
+outcome: verified_feasible - no verified improvement beyond the tie tolerance (5); returning the verified baseline (best candidate replayed at 814.651 vs 814.651)
+rollouts 8, replays 14, wall 0.35 s; prefix cache: 0 resumed, 0 repeated, 7 from the start, 0 % of simulated time skipped
+baseline: feasible (replay-verified), objective 814.2
+accepted: FL150 M0.780, VNAV PATH descent 280 kt, config F1>F5>GEAR>F15
+replay: accepted (accepted), max crossing-time error 0.939 s, fuel error 0.50 kg, replay wall 23.5 ms
+candidates:
+  M0.74 seq 0                feasible   J=814.2
+  M0.77 seq 0                feasible   J=814.2
+  M0.8 seq 0                 feasible   J=814.2
+  refine M0.755              feasible   J=814.2
+  M0.74 seq 1                feasible   J=814.2
+  M0.74 seq 2                feasible   J=814.2
+  M0.74 seq 3                feasible   J=814.2
+  verified by replay         feasible   J=814.2
+  verified by replay         feasible   J=814.2
+  verified by replay         feasible   J=814.2
+  verified by replay         feasible   J=814.2
+  verified by replay         feasible   J=814.2
+  verified by replay         feasible   J=814.2
+  verified by replay         feasible   J=814.2
+  verified by replay         feasible   J=814.2
+  verified by replay         feasible   J=814.2
+  verified by replay         feasible   J=814.2
+  verified by replay         feasible   J=814.2
+  verified by replay         feasible   J=814.2
+  verified by replay         feasible   J=814.2
+status reached_gate, all constraints satisfied
+  ETA 2026-11-28T01:11:03.969Z (+664.0 s), fuel 814.2 kg, objective 814.2
+  RK4 (event-aligned): 169 steps, 748 RHS evaluations, 6 event localizations, 1.6 ms wall
+  model B738-PRIOR@0.1.0, weather scenario-column-weather/1
+  VNAV PATH: 1 path build(s)
+fix              t [s]                       UTC    FL/alt   IAS kt    Mach    GS kt   mass kg  flap
+DER07R             0.0  2026-11-28T01:00:00.000Z       100    220.0   0.334    220.2     66000  0.00
+(540)              9.0  2026-11-28T01:00:08.988Z       538    224.4   0.343    224.3     65981  0.00  term -0.00 NM
+SG                79.1  2026-11-28T01:01:19.126Z      5827    227.5   0.382    254.2     65800  0.00
+D102J            169.4  2026-11-28T01:02:49.389Z     FL118    227.8   0.427    241.1     65604  0.00
+(INTC)           347.8  2026-11-28T01:05:47.767Z     FL150    280.0   0.555    317.5     65390  0.00  drift 2.0 deg
+XOBAV            664.0  2026-11-28T01:11:03.969Z     FL150    280.0   0.555    319.1     65186  0.00
+VNAV path (start, built at 53.0 NM to go, mass 66000 kg), cruise FL150
+  markers:
+  segment        from NM    to NM   from ft    to ft    angle   geo ang      CAS kt
+constraint                              margin  unit         t [s]  leg
+envelope.vmo                             59.95  kt           367.8  SID XOBA1P[07R] #5 XOBAV
+envelope.mmo                            0.2653  Mach         367.8  SID XOBA1P[07R] #5 XOBAV
+envelope.min_speed                       15.88  kt             0.0  SID XOBA1P[07R] #1
+envelope.lift                            0.763  g              0.0  SID XOBA1P[07R] #1
+envelope.buffet                          0.574  g              0.0  SID XOBA1P[07R] #1
+envelope.bank                            10.13  deg          193.4  SID XOBA1P[07R] #4
+envelope.bank_available                   9.28  deg          193.4  SID XOBA1P[07R] #4
+envelope.load                            1.300  g              0.0  SID XOBA1P[07R] #1
+envelope.ceiling                       26000.0  ft           567.8  SID XOBA1P[07R] #5 XOBAV
+envelope.speed_limit                     22.16  kt           135.1  SID XOBA1P[07R] #3 D102J
+route.corridor                           0.265  NM           131.1  SID XOBA1P[07R] #3 D102J
+passage.DEP VVTS RW07R                   1.000  NM             0.0  DEP VVTS RW07R
+leg.termination.SID XOBA1P[07R] #1       0.098  NM             9.0  SID XOBA1P[07R] #1
+passage.SID XOBA1P[07R] #1               0.981  NM             9.0  SID XOBA1P[07R] #1
+passage.SID XOBA1P[07R] #2 SG            0.997  NM            79.1  SID XOBA1P[07R] #2 SG
+passage.SID XOBA1P[07R] #3 D102J         0.962  NM           169.4  SID XOBA1P[07R] #3 D102J
+envelope.buffet_reserve                  0.449  g            212.6  SID XOBA1P[07R] #4
+leg.heading.SID XOBA1P[07R] #4            4.42  deg          347.8  SID XOBA1P[07R] #4
+passage.SID XOBA1P[07R] #4               0.991  NM           347.8  SID XOBA1P[07R] #4
+passage.SID XOBA1P[07R] #5 XOBAV         1.000  NM           664.0  SID XOBA1P[07R] #5 XOBAV
+fuel.reserve                            3835.8  kg           664.0  SID XOBA1P[07R] #5 XOBAV
+  wrote output/2026-11-28_0815_legs_review3/sid_vvts_xoba1p\optimized.csv and .json
