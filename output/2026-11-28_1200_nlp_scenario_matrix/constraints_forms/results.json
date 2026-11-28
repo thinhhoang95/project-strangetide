@@ -1,0 +1,362 @@
+{
+  "drift_attribution": [
+    {
+      "fix": "SYNB",
+      "native_replay_late_s": 0.013450860976945478,
+      "smooth (NLP surrogates)": 0.014295816421281415,
+      "smooth, no frame terms": 0.3924072384832016,
+      "smooth, uniform h grid (no kink clusters)": 0.031593859195481855,
+      "t_nlp_s": 1469.00000737323
+    },
+    {
+      "fix": "MIKE",
+      "native_replay_late_s": 0.1491963267326355,
+      "smooth (NLP surrogates)": 0.15418851375579834,
+      "smooth, no frame terms": 1.2390791773796082,
+      "smooth, uniform h grid (no kink clusters)": 0.1788080930709839,
+      "t_nlp_s": 2337.5701309708475
+    },
+    {
+      "fix": "NOVA",
+      "native_replay_late_s": 0.19676595564124,
+      "smooth (NLP surrogates)": 0.20404395538844255,
+      "smooth, no frame terms": 1.6847022456818195,
+      "smooth, uniform h grid (no kink clusters)": 0.23171634025038657,
+      "t_nlp_s": 2972.7010616841603
+    },
+    {
+      "fix": "SYNG",
+      "native_replay_late_s": 0.4217687249183655,
+      "smooth (NLP surrogates)": 0.5117104053497314,
+      "smooth, no frame terms": 4.534091889858246,
+      "smooth, uniform h grid (no kink clusters)": 0.5750027894973755,
+      "t_nlp_s": 3804.713054174235
+    }
+  ],
+  "native": {
+    "fuel_from_nlp_start_kg": 1459.5060352959626,
+    "fuel_kg": 1459.5060352959626,
+    "outcome": "verified_feasible",
+    "t_gate_s": 3723.881071331543,
+    "time_from_nlp_start_s": 3723.881071331543,
+    "wall_s": 4.847731200003182
+  },
+  "nlp": {
+    "build_wall_total_s": 3.6823911999817938,
+    "candidate_objective_kg": 1363.933624170073,
+    "fallback_objective_kg": 1459.5060352959626,
+    "fallback_returned": false,
+    "improved_on_fallback": true,
+    "intervals": 115,
+    "iterations_total": 88,
+    "margins": [
+      {
+        "id": "rta.LEG 1 SYNB",
+        "margin": -29.013458234206837,
+        "satisfied": true,
+        "t": 1469.0134582342068,
+        "unit": "s"
+      },
+      {
+        "id": "alt.LEG 2 MIKE",
+        "margin": -72.77239691780227,
+        "satisfied": true,
+        "t": 2337.71932729758,
+        "unit": "ft"
+      },
+      {
+        "id": "gate.speedbrake",
+        "margin": -0.0,
+        "satisfied": true,
+        "t": 3805.1348228991533,
+        "unit": "fraction"
+      },
+      {
+        "id": "config.speedbrake_flap",
+        "margin": 0.0,
+        "satisfied": true,
+        "t": 3775.7130549359426,
+        "unit": "detent"
+      },
+      {
+        "id": "gate.flap",
+        "margin": 0.0,
+        "satisfied": true,
+        "t": 3805.1348228991533,
+        "unit": "detent"
+      },
+      {
+        "id": "gate.gear",
+        "margin": 0.0,
+        "satisfied": true,
+        "t": 3805.1348228991533,
+        "unit": "fraction"
+      },
+      {
+        "id": "envelope.buffet_reserve",
+        "margin": 0.1727797766173007,
+        "satisfied": true,
+        "t": 0.0,
+        "unit": "g"
+      },
+      {
+        "id": "gate.altitude",
+        "margin": 30.80501391305488,
+        "satisfied": true,
+        "t": 3805.1348228991533,
+        "unit": "ft"
+      },
+      {
+        "id": "envelope.buffet",
+        "margin": 0.3747329989382252,
+        "satisfied": true,
+        "t": 1318.499362568406,
+        "unit": "g"
+      },
+      {
+        "id": "envelope.lift",
+        "margin": 0.6628316729757777,
+        "satisfied": true,
+        "t": 3805.1348228991533,
+        "unit": "g"
+      },
+      {
+        "id": "envelope.load",
+        "margin": 1.0000780446528048,
+        "satisfied": true,
+        "t": 3797.213057737949,
+        "unit": "g"
+      },
+      {
+        "id": "procedure.speed_persistence.LEG 2 MIKE",
+        "margin": 1.0235211353672937,
+        "satisfied": true,
+        "t": 2810.0357356699,
+        "unit": "kt"
+      }
+    ],
+    "nlp_fuel_kg": 1363.9022644072465,
+    "nlp_t_end_s": 3804.713054174235,
+    "outcome": "verified",
+    "phase_summary": [
+      {
+        "N": 13,
+        "duration_s": 1218.1655993651902,
+        "end_h_ft": 35599.28494448354,
+        "end_mass_kg": 63319.84191721476,
+        "end_station_nm": 142.68425158104625,
+        "end_tas_kt": 448.28812352741335,
+        "id": "cruise[START>TOD]",
+        "t_end_s": 1218.1655993651902
+      },
+      {
+        "N": 13,
+        "duration_s": 250.83440800803953,
+        "end_h_ft": 30781.370968112304,
+        "end_mass_kg": 63303.88308957883,
+        "end_station_nm": 167.36010799770494,
+        "end_tas_kt": 350.4124406400266,
+        "id": "descent[TOD>SYNB]",
+        "t_end_s": 1469.00000737323
+      },
+      {
+        "N": 24,
+        "duration_s": 868.5701235976176,
+        "end_h_ft": 11184.496651726662,
+        "end_mass_kg": 63214.60259768188,
+        "end_station_nm": 232.03119705319577,
+        "end_tas_kt": 293.6110638064535,
+        "id": "descent[SYNB>MIKE]",
+        "t_end_s": 2337.5701309708475
+      },
+      {
+        "N": 8,
+        "duration_s": 629.9541395987368,
+        "end_h_ft": 10178.485895655418,
+        "end_mass_kg": 62889.58656380066,
+        "end_station_nm": 278.81056898833884,
+        "end_tas_kt": 269.34065592652746,
+        "id": "descent[MIKE>10000ft]",
+        "t_end_s": 2967.524270569584
+      },
+      {
+        "N": 13,
+        "duration_s": 5.1767911145763055,
+        "end_h_ft": 10178.481670614468,
+        "end_mass_kg": 62880.287304082005,
+        "end_station_nm": 279.1748368599922,
+        "end_tas_kt": 284.37025289066656,
+        "id": "descent[10000ft>NOVA]",
+        "t_end_s": 2972.7010616841603
+      },
+      {
+        "N": 17,
+        "duration_s": 763.678359979785,
+        "end_h_ft": 2790.457943998226,
+        "end_mass_kg": 62648.63786441621,
+        "end_station_nm": 329.13183093635587,
+        "end_tas_kt": 209.87415398302187,
+        "id": "descent[NOVA>F1]",
+        "t_end_s": 3736.3794216639453
+      },
+      {
+        "N": 2,
+        "duration_s": 8.0,
+        "end_h_ft": 2790.455957530875,
+        "end_mass_kg": 62647.1376177037,
+        "end_station_nm": 329.55114158383014,
+        "end_tas_kt": 203.627792123721,
+        "id": "transit[F1]",
+        "t_end_s": 3744.3794216639453
+      },
+      {
+        "N": 2,
+        "duration_s": 17.83359503520656,
+        "end_h_ft": 2790.4545402747667,
+        "end_mass_kg": 62643.82092756174,
+        "end_station_nm": 330.43594847098854,
+        "end_tas_kt": 189.7682753548919,
+        "id": "config F1[F1>F2]",
+        "t_end_s": 3762.213016699152
+      },
+      {
+        "N": 2,
+        "duration_s": 7.0,
+        "end_h_ft": 2790.453548505358,
+        "end_mass_kg": 62642.52943016575,
+        "end_station_nm": 330.76441035861626,
+        "end_tas_kt": 184.1195918318525,
+        "id": "transit[F2]",
+        "t_end_s": 3769.213016699152
+      },
+      {
+        "N": 3,
+        "duration_s": 0.500038236790783,
+        "end_h_ft": 2790.452123816453,
+        "end_mass_kg": 62642.437401541385,
+        "end_station_nm": 330.78744611750733,
+        "end_tas_kt": 183.69680877751682,
+        "id": "config F2[F2>F3]",
+        "t_end_s": 3769.7130549359426
+      },
+      {
+        "N": 2,
+        "duration_s": 6.0,
+        "end_h_ft": 2790.451159300478,
+        "end_mass_kg": 62641.3358343498,
+        "end_station_nm": 331.05904353094064,
+        "end_tas_kt": 178.20940062691847,
+        "id": "transit[F3]",
+        "t_end_s": 3775.7130549359426
+      },
+      {
+        "N": 2,
+        "duration_s": 0.5000067001953742,
+        "end_h_ft": 2790.450144699442,
+        "end_mass_kg": 62641.24426343411,
+        "end_station_nm": 331.0812524057672,
+        "end_tas_kt": 177.71949273239895,
+        "id": "config F3[F3>GEAR]",
+        "t_end_s": 3776.213061636138
+      },
+      {
+        "N": 2,
+        "duration_s": 10.0,
+        "end_h_ft": 2790.448931918756,
+        "end_mass_kg": 62639.42136457071,
+        "end_station_nm": 331.50988608479037,
+        "end_tas_kt": 166.59060452289717,
+        "id": "transit[GEAR]",
+        "t_end_s": 3786.213061636138
+      },
+      {
+        "N": 2,
+        "duration_s": 0.4999972897158019,
+        "end_h_ft": 2790.4473785612545,
+        "end_mass_kg": 62639.33067314819,
+        "end_station_nm": 331.5304722038654,
+        "end_tas_kt": 165.97346157210902,
+        "id": "config F3+GEAR[GEAR>FULL]",
+        "t_end_s": 3786.7130589258536
+      },
+      {
+        "N": 2,
+        "duration_s": 8.0,
+        "end_h_ft": 2790.4450020559257,
+        "end_mass_kg": 62637.88618216967,
+        "end_station_nm": 331.84770157761216,
+        "end_tas_kt": 155.44471537004625,
+        "id": "transit[FULL]",
+        "t_end_s": 3794.7130589258536
+      },
+      {
+        "N": 8,
+        "duration_s": 9.999995248381472,
+        "end_h_ft": 2776.72348663485,
+        "end_mass_kg": 62636.09773559275,
+        "end_station_nm": 332.2114271715577,
+        "end_tas_kt": 142.96583834979063,
+        "id": "config FULL+GEAR[FULL>SYNG]",
+        "t_end_s": 3804.713054174235
+      }
+    ],
+    "phases": 16,
+    "reason": "replay accepted",
+    "replay": {
+      "accepted": true,
+      "fuel_error_kg": 0.031359762826468796,
+      "fuel_nlp_kg": 1363.9022644072465,
+      "fuel_replay_kg": 1363.933624170073,
+      "max_crossing_time_error_s": 0.4217687249183655,
+      "max_defect": {
+        "V_mps": 0.030449643275659355,
+        "h_m": 0.8755187071387809,
+        "m_kg": 0.04369882360333577,
+        "s_m": 27.162168712820858
+      },
+      "reason": "accepted",
+      "replay_wall_s": 0.1217143,
+      "rhs_evaluations": 58512,
+      "t_gate_nlp_s": 3804.713054174235,
+      "t_gate_replay_s": 3805.1348228991533,
+      "worst_crossing": "SYNG"
+    },
+    "reported_round": 1,
+    "rounds": [
+      {
+        "build_wall_s": 1.8490008999942802,
+        "constraints": 1310,
+        "intervals": 108,
+        "iterations": 72,
+        "objective_kg": 1364.742147869906,
+        "solve_wall_s": 34.2841369999951,
+        "status": "Solve_Succeeded",
+        "success": true,
+        "variables": 836,
+        "warm": false
+      },
+      {
+        "build_wall_s": 1.8333902999875136,
+        "constraints": 1390,
+        "intervals": 115,
+        "iterations": 16,
+        "objective_kg": 1364.1874139137292,
+        "solve_wall_s": 8.34295020000718,
+        "status": "Solve_Succeeded",
+        "success": true,
+        "variables": 885,
+        "warm": true
+      }
+    ],
+    "smooth_model_replay": {
+      "fuel_error_kg": 0.015010450340923853,
+      "max_crossing_time_error_s": 0.5117104053497314,
+      "max_s_defect_m": 32.8032137202099
+    },
+    "solve_wall_total_s": 42.62708720000228,
+    "tie_tolerance_kg": 5.0,
+    "variables_last": 885,
+    "wall_s": 46.6088097999891
+  },
+  "nlp_start_s": 0.0
+}

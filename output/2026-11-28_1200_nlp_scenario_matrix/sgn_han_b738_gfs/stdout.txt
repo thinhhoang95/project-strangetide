@@ -1,0 +1,113 @@
+power throttling (EcoQoS) disabled: yes
+native optimizer: verified_feasible, fuel 4293.26 kg, t 6905.3 s, 8.6 s
+23 phases, 249 intervals, start t=831.188 s at station 89.9303 NM
+  cruise[T+831>BIVIM]              N= 50 guess  3838.5 s
+  cruise[BIVIM>TOSCA]              N=  7 guess   160.7 s
+  cruise[TOSCA>TOD]                N=  3 guess    15.5 s
+  descent[TOD>NB502]               N= 31 guess   269.1 s
+  descent[NB502>BISON]             N= 41 guess   561.1 s
+  descent[BISON>HOBIN]             N= 19 guess   173.0 s
+  descent[HOBIN>10000ft]           N=  9 guess   141.1 s
+  descent[10000ft>SONTA]           N=  9 guess   126.2 s
+  descent[SONTA>DONMO]             N= 11 guess   149.0 s
+  descent[DONMO>F1]                N= 36 guess   530.9 s
+  transit[F1]                      N=  2 guess     7.0 s
+  config F1[F1>F5#1]               N=  2 guess     0.5 s
+  transit[F5#1]                    N=  2 guess     4.0 s
+  config F2[F5#1>F5#2]             N=  2 guess     0.5 s
+  transit[F5#2]                    N=  2 guess     6.0 s
+  config F5[F5#2>NB362]            N=  2 guess     3.3 s
+  config F5[NB362>F15#1]           N=  2 guess    10.6 s
+  transit[F15#1]                   N=  2 guess     4.0 s
+  config F10[F15#1>F15#2]          N=  2 guess     0.5 s
+  transit[F15#2]                   N=  2 guess     4.0 s
+  config F15[F15#2>GEAR]           N=  2 guess     0.5 s
+  transit[GEAR]                    N=  2 guess     8.0 s
+  config F15+GEAR[GEAR>NB361]      N=  9 guess    60.1 s
+weather surrogate 227 x 224 x 8 (s, h, t) samples (28 slope kinks clustered in h); off-grid error: wind 0.721905 m/s (at s 303.201 NM, h 12723.3 m), T 0.197325 K, p 0.00679951 %, Hp 0.579558 m
+--- SGN-HAN NLP: failed (Ipopt (round 0): Maximum_WallTime_Exceeded)
+  ipopt Maximum_WallTime_Exceeded, 115 it, solve 300.69 s, build 23.78 s, J 3455.12 kg, 1858 vars, 3130 cons, 249 intervals [cold]
+    callbacks: f 0.01 g 4.79 grad_f 0.01 jac_g 66.94 hess_l 227.93 s
+  replay REJECTED: replay found 16 violated constraint(s), first turn.bank; fuel nlp 3451.62 / replay 3596.78 kg, gate t 7061.33 / 6628.76 s, max crossing err 432.563 s (NB361), defects s 27957.10 m, h 1702.19 m, V 34.799 m/s, m 990.175 kg
+    violated turn.bank -2.04762 deg at t=4538.97
+    violated procedure.speed_persistence.STAR BISO1A[BIV1A] #4 NB502 -0.57406 kt at t=5747
+    violated alt.STAR BISO1A[11R] #2 HOBIN -877.03 ft at t=5654.36
+    violated envelope.speed_limit -36.5289 kt at t=6427.33
+    violated speed.STAR BISO1A[11R] #4 SONTA -13.3481 kt at t=5915.47
+    violated procedure.speed_persistence.STAR BISO1A[11R] #4 SONTA -66.5289 kt at t=6427.33
+    violated alt.STAR BISO1A[11R] #5 DONMO -958.094 ft at t=6054.29
+    violated envelope.vfe -29.1699 kt at t=6449.88
+    violated speed.STAR BISO1A[11R] #13 NB362 -54.8757 kt at t=6562.73
+    violated procedure.speed_persistence.STAR BISO1A[11R] #13 NB362 -54.8757 kt at t=6562.73
+    violated alt.STAR BISO1A[11R] #14 NB361 -1679.18 ft at t=6628.76
+    violated gate.altitude -1679.18 ft at t=6628.76
+    violated gate.speed -52.3343 kt at t=6628.76
+    violated gate.flap -2 detent at t=6628.76
+    violated gate.gear -1 fraction at t=6628.76
+    violated gate.speedbrake -0.539507 fraction at t=6628.76
+  local error cruise[T+831>BIVIM]                max 20219.12 sum 113820.34 (50 intervals)
+  local error cruise[BIVIM>TOSCA]                max 1956.71 sum 8741.74 (7 intervals)
+  local error cruise[TOSCA>TOD]                  max 925.58 sum 2710.39 (3 intervals)
+  local error descent[TOD>NB502]                 max 1589.19 sum 18664.10 (31 intervals)
+  local error descent[NB502>BISON]               max 1437.01 sum 20823.42 (41 intervals)
+  local error descent[BISON>HOBIN]               max 1102.24 sum 7277.74 (19 intervals)
+  local error descent[HOBIN>10000ft]             max 179.05 sum 1336.69 (9 intervals)
+  local error descent[10000ft>SONTA]             max 497.35 sum 1654.57 (9 intervals)
+  local error descent[SONTA>DONMO]               max 1295.48 sum 4179.11 (11 intervals)
+  local error descent[DONMO>F1]                  max 3586.56 sum 32224.00 (36 intervals)
+  local error transit[F1]                        max 1102.94 sum 2134.33 (2 intervals)
+  local error config F1[F1>F5#1]                 max 1170.29 sum 2267.70 (2 intervals)
+  local error transit[F5#1]                      max 991.75 sum 1909.94 (2 intervals)
+  local error config F2[F5#1>F5#2]               max 862.99 sum 1716.57 (2 intervals)
+  local error transit[F5#2]                      max 779.42 sum 1556.22 (2 intervals)
+  local error config F5[F5#2>NB362]              max 715.06 sum 1418.32 (2 intervals)
+  local error config F5[NB362>F15#1]             max 884.27 sum 1678.15 (2 intervals)
+  local error transit[F15#1]                     max 689.30 sum 1365.10 (2 intervals)
+  local error config F10[F15#1>F15#2]            max 619.15 sum 1237.24 (2 intervals)
+  local error transit[F15#2]                     max 539.54 sum 1074.86 (2 intervals)
+  local error config F15[F15#2>GEAR]             max 467.71 sum 933.11 (2 intervals)
+  local error transit[GEAR]                      max 393.54 sum 782.51 (2 intervals)
+  local error config F15+GEAR[GEAR>NB361]        max 459.18 sum 3329.85 (9 intervals)
+  smooth (NLP surrogates): weather surrogate 227 x 224 x 8 (s, h, t) samples (28 slope kinks clustered in h); off-grid error: wind 0.721905 m/s (at s 303.201 NM, h 12723.3 m), T 0.197325 K, p 0.00679951 %, Hp 0.579558 m
+  smooth, uniform h grid (no kink clusters): weather surrogate 227 x 58 x 8 (s, h, t) samples (0 slope kinks clustered in h); off-grid error: wind 0.990904 m/s (at s 89.9303 NM, h 770.175 m), T 0.336048 K, p 0.00716049 %, Hp 0.609734 m
+  smooth, no frame terms: weather surrogate 227 x 224 x 8 (s, h, t) samples (28 slope kinks clustered in h); off-grid error: wind 0.721905 m/s (at s 303.201 NM, h 12723.3 m), T 0.197325 K, p 0.00679951 %, Hp 0.579558 m
+
+drift attribution (crossing time minus the NLP's, s; frozen NLP controls):
+| fix | NLP t s | native replay | smooth (NLP surrogates) | smooth, uniform h grid (no kink clusters) | smooth, no frame terms | 
+|---|---|---|---|---|---|
+| BIVIM | 4409.08 | 11.378 | 11.363 | 11.332 | 13.758 | 
+| TOSCA | 4564.95 | 7.031 | 7.018 | 7.022 | 9.710 | 
+| NB502 | 4947.61 | -79.744 | -79.759 | -79.665 | -76.181 | 
+| BISON | 5580.38 | -108.425 | -108.444 | -108.318 | -103.723 | 
+| HOBIN | 5764.83 | -110.477 | -110.480 | -110.348 | -105.636 | 
+| SONTA | 6061.81 | -146.340 | -146.318 | -146.163 | -140.618 | 
+| DONMO | 6225.25 | -170.959 | -170.929 | -170.758 | -164.546 | 
+| NB362 | 6851.36 | -288.630 | -288.605 | -288.411 | -282.731 | 
+| NB361 | 7061.33 | -432.563 | -432.524 | -432.308 | -426.177 | 
+  cruise[T+831>BIVIM]              N= 50 guess  3838.5 s  ->   3577.9 s, end s 565.08 NM, h 37219 ft, V 474.1 kt TAS, m 60471.8
+  cruise[BIVIM>TOSCA]              N=  7 guess   160.7 s  ->    155.9 s, end s 584.04 NM, h 37200 ft, V 439.1 kt TAS, m 60496.5
+  cruise[TOSCA>TOD]                N=  3 guess    15.5 s  ->     13.3 s, end s 585.09 NM, h 37200 ft, V 439.9 kt TAS, m 60524.1
+  descent[TOD>NB502]               N= 31 guess   269.1 s  ->    369.4 s, end s 612.24 NM, h 22190 ft, V 322.9 kt TAS, m 60578.0
+  descent[NB502>BISON]             N= 41 guess   561.1 s  ->    632.8 s, end s 666.38 NM, h 15312 ft, V 291.2 kt TAS, m 60446.0
+  descent[BISON>HOBIN]             N= 19 guess   173.0 s  ->    184.5 s, end s 681.28 NM, h 13899 ft, V 286.4 kt TAS, m 60413.2
+  descent[HOBIN>10000ft]           N=  9 guess   141.1 s  ->    144.2 s, end s 691.53 NM, h 10535 ft, V 261.7 kt TAS, m 60372.9
+  descent[10000ft>SONTA]           N=  9 guess   126.2 s  ->    152.7 s, end s 701.56 NM, h 8283 ft, V 239.0 kt TAS, m 60305.5
+  descent[SONTA>DONMO]             N= 11 guess   149.0 s  ->    163.4 s, end s 711.09 NM, h 5239 ft, V 227.0 kt TAS, m 60251.5
+  descent[DONMO>F1]                N= 36 guess   530.9 s  ->    217.6 s, end s 726.76 NM, h 6807 ft, V 223.9 kt TAS, m 60305.7
+  transit[F1]                      N=  2 guess     7.0 s  ->      7.0 s, end s 726.56 NM, h 6850 ft, V 225.8 kt TAS, m 60333.3
+  config F1[F1>F5#1]               N=  2 guess     0.5 s  ->     35.2 s, end s 727.93 NM, h 6729 ft, V 211.6 kt TAS, m 60350.4
+  transit[F5#1]                    N=  2 guess     4.0 s  ->      4.0 s, end s 727.71 NM, h 6774 ft, V 212.3 kt TAS, m 60376.2
+  config F2[F5#1>F5#2]             N=  2 guess     0.5 s  ->     54.6 s, end s 730.36 NM, h 6435 ft, V 204.7 kt TAS, m 60374.9
+  transit[F5#2]                    N=  2 guess     6.0 s  ->      6.0 s, end s 730.54 NM, h 6374 ft, V 213.2 kt TAS, m 60393.6
+  config F5[F5#2>NB362]            N=  2 guess     3.3 s  ->    301.7 s, end s 746.57 NM, h 5562 ft, V 183.3 kt TAS, m 60253.4
+  config F5[NB362>F15#1]           N=  2 guess    10.6 s  ->      4.6 s, end s 745.36 NM, h 5552 ft, V 188.1 kt TAS, m 60271.9
+  transit[F15#1]                   N=  2 guess     4.0 s  ->      4.0 s, end s 744.50 NM, h 5551 ft, V 190.0 kt TAS, m 60290.7
+  config F10[F15#1>F15#2]          N=  2 guess     0.5 s  ->     23.4 s, end s 744.76 NM, h 5428 ft, V 180.7 kt TAS, m 60301.1
+  transit[F15#2]                   N=  2 guess     4.0 s  ->      4.0 s, end s 744.28 NM, h 5372 ft, V 183.6 kt TAS, m 60315.5
+  config F15[F15#2>GEAR]           N=  2 guess     0.5 s  ->      4.7 s, end s 743.98 NM, h 5268 ft, V 186.9 kt TAS, m 60327.1
+  transit[GEAR]                    N=  2 guess     8.0 s  ->      8.0 s, end s 743.95 NM, h 5054 ft, V 191.1 kt TAS, m 60335.1
+  config F15+GEAR[GEAR>NB361]      N=  9 guess    60.1 s  ->    161.2 s, end s 751.07 NM, h 2705 ft, V 180.2 kt TAS, m 60305.9
+| run | outcome | Ipopt iterations | solve s | build s | NLP fuel kg | replay fuel kg | replay gate s | crossing err s | fuel err kg | max s defect m | intervals |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| SGN-HAN, cold from the native optimum | failed | 115 (1 solve) | 300.69 | 23.78 | 3451.62 | 3596.78 | 6628.8 | 432.563 | 145.151 | 27957.1 | 249 |
+native from the NLP start (t=831.2 s): fuel 3050.81 kg, time 6074.2 s

@@ -1,0 +1,14 @@
+app_vvts_d07l_arc: exit 2, 276 s
+constraints_forms: exit 0, 55 s
+constraints_soft_altitude: exit 2, 39 s
+constraints_soft_rta: exit 2, 70 s
+legs_inline_friendly: exit 2, 78 s
+partial_climb: exit 2, 16 s
+partial_descent: exit 2, 116 s
+partial_hold: exit 0, 78 s
+partial_two_points: exit 2, 15 s
+sgn_han_b738: exit 0, 177 s
+sgn_han_b738_gfs: exit 2, 354 s
+sid_vvts_xoba1p: exit 2, 28 s
+vvts_n500_baom1s: exit 0, 47 s
+DONE

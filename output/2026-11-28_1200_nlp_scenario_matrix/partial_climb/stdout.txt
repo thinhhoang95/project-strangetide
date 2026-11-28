@@ -1,0 +1,54 @@
+power throttling (EcoQoS) disabled: yes
+native optimizer: verified_feasible, fuel 2041.66 kg, t 2945.8 s, 1.2 s
+11 phases, 45 intervals, start t=1104.21 s at station 116.095 NM
+  cruise[T+1104>F1]                N= 25 guess  1790.0 s
+  transit[F1]                      N=  2 guess     8.0 s
+  config F1[F1>F2]                 N=  2 guess     0.5 s
+  transit[F2]                      N=  2 guess     7.0 s
+  config F2[F2>GEAR]               N=  2 guess     0.5 s
+  transit[GEAR]                    N=  2 guess    10.0 s
+  config F2+GEAR[GEAR>F3]          N=  2 guess     0.5 s
+  transit[F3]                      N=  2 guess     6.0 s
+  config F3+GEAR[F3>FULL]          N=  2 guess     0.5 s
+  transit[FULL]                    N=  2 guess     8.0 s
+  config FULL+GEAR[FULL>SYNA]      N=  2 guess    10.5 s
+weather surrogate 40 x 65 x 5 (s, h, t) samples (1 slope kinks clustered in h) (time-invariant: fitted on (s, h)); off-grid error: wind 0 m/s (at s 0 NM, h 0 m), T 0.0133195 K, p 7.13591e-06 %, Hp 0.00102919 m
+--- SGN-HAN NLP: failed (Ipopt (round 0): Infeasible_Problem_Detected)
+  ipopt Infeasible_Problem_Detected, 54 it, solve 9.82 s, build 1.73 s, J 950.43 kg, 370 vars, 606 cons, 45 intervals [cold]
+    callbacks: f 0.00 g 0.21 grad_f 0.00 jac_g 2.64 hess_l 6.88 s
+  replay REJECTED: replay found 1 violated constraint(s), first envelope.vfe; fuel nlp 950.14 / replay 1028.48 kg, gate t 3466.32 / 3480.58 s, max crossing err 14.260 s (SYNA), defects s 1490.75 m, h 1207.52 m, V 5.256 m/s, m 71.747 kg
+    violated envelope.vfe -19.0395 kt at t=2113.42
+  local error cruise[T+1104>F1]                  max 5.39 sum 6.74 (25 intervals)
+  local error transit[F1]                        max 0.00 sum 0.00 (2 intervals)
+  local error config F1[F1>F2]                   max 1.11 sum 1.65 (2 intervals)
+  local error transit[F2]                        max 0.00 sum 0.00 (2 intervals)
+  local error config F2[F2>GEAR]                 max 0.00 sum 0.01 (2 intervals)
+  local error transit[GEAR]                      max 0.00 sum 0.00 (2 intervals)
+  local error config F2+GEAR[GEAR>F3]            max 0.01 sum 0.03 (2 intervals)
+  local error transit[F3]                        max 0.00 sum 0.00 (2 intervals)
+  local error config F3+GEAR[F3>FULL]            max 0.06 sum 0.08 (2 intervals)
+  local error transit[FULL]                      max 0.00 sum 0.00 (2 intervals)
+  local error config FULL+GEAR[FULL>SYNA]        max 24.41 sum 48.45 (2 intervals)
+  smooth (NLP surrogates): weather surrogate 40 x 65 x 5 (s, h, t) samples (1 slope kinks clustered in h) (time-invariant: fitted on (s, h)); off-grid error: wind 0 m/s (at s 0 NM, h 0 m), T 0.0133195 K, p 7.13591e-06 %, Hp 0.00102919 m
+  smooth, uniform h grid (no kink clusters): weather surrogate 40 x 58 x 5 (s, h, t) samples (0 slope kinks clustered in h) (time-invariant: fitted on (s, h)); off-grid error: wind 0 m/s (at s 0 NM, h 0 m), T 0.162652 K, p 0.000557973 %, Hp 0.0184036 m
+  smooth, no frame terms: weather surrogate 40 x 65 x 5 (s, h, t) samples (1 slope kinks clustered in h) (time-invariant: fitted on (s, h)); off-grid error: wind 0 m/s (at s 0 NM, h 0 m), T 0.0133195 K, p 7.13591e-06 %, Hp 0.00102919 m
+
+drift attribution (crossing time minus the NLP's, s; frozen NLP controls):
+| fix | NLP t s | native replay | smooth (NLP surrogates) | smooth, uniform h grid (no kink clusters) | smooth, no frame terms | 
+|---|---|---|---|---|---|
+| SYNA | 3466.32 | 14.260 | 14.278 | 14.318 | 14.999 | 
+  cruise[T+1104>F1]                N= 25 guess  1790.0 s  ->   1008.7 s, end s 238.39 NM, h 34991 ft, V 426.7 kt TAS, m 56421.6
+  transit[F1]                      N=  2 guess     8.0 s  ->      8.0 s, end s 239.32 NM, h 38826 ft, V 419.2 kt TAS, m 56420.0
+  config F1[F1>F2]                 N=  2 guess     0.5 s  ->    332.9 s, end s 270.27 NM, h 31792 ft, V 274.2 kt TAS, m 56355.9
+  transit[F2]                      N=  2 guess     7.0 s  ->      7.0 s, end s 270.81 NM, h 31650 ft, V 277.6 kt TAS, m 56353.2
+  config F2[F2>GEAR]               N=  2 guess     0.5 s  ->    118.1 s, end s 279.63 NM, h 29982 ft, V 260.0 kt TAS, m 56321.3
+  transit[GEAR]                    N=  2 guess    10.0 s  ->     10.0 s, end s 280.35 NM, h 29786 ft, V 264.2 kt TAS, m 56317.1
+  config F2+GEAR[GEAR>F3]          N=  2 guess     0.5 s  ->    118.1 s, end s 288.66 NM, h 28110 ft, V 239.7 kt TAS, m 56276.6
+  transit[F3]                      N=  2 guess     6.0 s  ->      6.0 s, end s 289.06 NM, h 28002 ft, V 242.0 kt TAS, m 56273.8
+  config F3+GEAR[F3>FULL]          N=  2 guess     0.5 s  ->    150.2 s, end s 298.80 NM, h 26021 ft, V 221.1 kt TAS, m 56217.3
+  transit[FULL]                    N=  2 guess     8.0 s  ->      8.0 s, end s 299.30 NM, h 25889 ft, V 225.8 kt TAS, m 56213.4
+  config FULL+GEAR[FULL>SYNA]      N=  2 guess    10.5 s  ->    595.1 s, end s 334.00 NM, h 17886 ft, V 201.5 kt TAS, m 55990.8
+| run | outcome | Ipopt iterations | solve s | build s | NLP fuel kg | replay fuel kg | replay gate s | crossing err s | fuel err kg | max s defect m | intervals |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| SGN-HAN, cold from the native optimum | failed | 54 (1 solve) | 9.82 | 1.73 | 950.14 | 1028.48 | 3480.6 | 14.260 | 78.343 | 1490.7 | 45 |
+native from the NLP start (t=1104.2 s): fuel 913.11 kg, time 1841.5 s

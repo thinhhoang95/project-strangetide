@@ -132,6 +132,10 @@ A run can start anywhere along the route in any phase and end at any fix or posi
   - First-build arrival: 1193.35 kg vs the native 1249.66 kg (−4.5 %), arriving 176 s later.
   - SGN-HAN is now replay-verified (crossing error 0.22 s, was 4.7 s): −58.9 kg (−1.35 % of the whole flight), 27.7 s later. The fix: height knots around the tropopause and wind kinks, exact Earth-frame terms, and exact arc curvature.
   - Warm starts: 3–5× fewer Ipopt iterations; the cold wind-change solves now converge.
+- Generalization check on all 13 scenarios (`output/2026-11-28_1200_nlp_scenario_matrix`): accepted 4 / 13 (−27 to −111 kg, the two largest by flying slower under fuel-only objectives), fallback 9 / 13; no wrong trajectory accepted.
+  - 6 infeasible or stalled from a feasible native seed (leg types, partial flights, SID, approach): replay shows Vfe/VMO/bank violations, so the path constraints at the seed are suspect.
+  - 2 soft-constraint cases infeasible (the NLP makes soft constraints hard); GFS SGN-HAN hits the 300 s wall time.
+  - Solve 34–159 s where it converges, against 3–7 s native.
 - Open:
   - Acceptance still re-flies the reduced model, so the 12-state flyability bridge is not built.
   - Solve time: about 0.2 s per Ipopt iteration in the MX Hessian.
