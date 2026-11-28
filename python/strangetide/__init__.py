@@ -10,6 +10,20 @@ import json
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
+import os as _os
+import sys as _sys
+
+if _sys.platform == "win32":
+    # Builds with the experimental NLP import libcasadi: register the DLL
+    # directories the build recorded, plus any in STRANGETIDE_DLL_DIRS.
+    try:
+        from ._runtime_dirs import DLL_DIRS as _dll_dirs
+    except ImportError:
+        _dll_dirs = []
+    for _d in [*_dll_dirs, *filter(None, _os.environ.get("STRANGETIDE_DLL_DIRS", "").split(_os.pathsep))]:
+        if _os.path.isdir(_d):
+            _os.add_dll_directory(_d)
+
 from . import _core
 from ._core import (
     K_INF,
@@ -437,3 +451,6 @@ __all__ = [
     "trajectory_summary",
     "units",
 ]
+
+# EXPERIMENTAL sparse NLP: strangetide.nlp (raises NlpNotBuiltError in builds without it).
+from . import nlp  # noqa: E402

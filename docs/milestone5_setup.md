@@ -2,7 +2,7 @@
 
 Toolchain for plan milestone 5, "Sparse optimization and tuning" (the multiphase NLP in [plans/1127_flight_trajectory_implementation_plan.md](plans/1127_flight_trajectory_implementation_plan.md)). The NLP itself is in `src/nlp/` ([feature maps](src/README.md)): `strangetide_nlp_support` (CasADi-free, every toolchain) and `strangetide_nlp` (CasADi/Ipopt).
 
-> **Status: experimental, unsupported, off by default.** On all 13 scenarios the NLP is accepted on 4 and falls back to the native optimizer on 9 ([output/2026-11-28_1200_nlp_scenario_matrix](../output/2026-11-28_1200_nlp_scenario_matrix/README.md)); where it converges it takes 34–159 s against 3–7 s native. The code is kept for later work, but no supported target builds or calls it. Enable it with `-DSTRANGETIDE_EXPERIMENTAL_NLP=ON` (the CasADi-free support library and its tests, any toolchain) plus `-DSTRANGETIDE_WITH_CASADI=ON` for the solver; the `windows-mingw-nlp` and `macos-nlp` presets set both.
+> **Status: experimental, unsupported, off by default.** On all 13 scenarios the NLP is accepted on 4 and falls back to the native optimizer on 9 ([output/2026-11-28_1200_nlp_scenario_matrix](../output/2026-11-28_1200_nlp_scenario_matrix/README.md)); where it converges it takes 34–159 s against 3–7 s native. The code is kept for later work, but no supported target builds or calls it. Enable it with `-DSTRANGETIDE_EXPERIMENTAL_NLP=ON` (the CasADi-free support library and its tests, any toolchain) plus `-DSTRANGETIDE_WITH_CASADI=ON` for the solver; the `windows-mingw-nlp` and `macos-nlp` presets set both. Python: add `-DSTRANGETIDE_BUILD_PYTHON=ON` to get the opt-in `strangetide.nlp` module ([docs/src/python.md](src/python.md)).
 
 ## What is installed (this machine)
 

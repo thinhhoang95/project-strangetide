@@ -20,6 +20,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cfenv>
+#include <cfloat>
 #include <cmath>
 #include <cstdint>
 #include <exception>
@@ -175,6 +177,11 @@ std::vector<Result> run_thread_pool(std::size_t count, int requested_threads, Wo
         return out;
     }
 
+    // Workers run in the caller's floating-point environment, so a job gives the
+    // same bits on any thread (MinGW: its x87-based libm follows the x87
+    // precision control, which differs between the main and new threads).
+    std::fenv_t caller_env;
+    std::fegetenv(&caller_env);
     std::atomic<std::size_t> next{0};
     std::mutex err_mu;
     std::exception_ptr first_err;
@@ -182,6 +189,7 @@ std::vector<Result> run_thread_pool(std::size_t count, int requested_threads, Wo
     workers.reserve(n_threads);
     for (std::size_t w = 0; w < n_threads; ++w) {
         workers.emplace_back([&]() {
+            std::fesetenv(&caller_env);
             try {
                 for (;;) {
                     const std::size_t idx = next.fetch_add(1, std::memory_order_relaxed);
@@ -258,7 +266,20 @@ nb::dict sample_compiled_route(const CompiledRoute& route, double step_m) {
 
 }  // namespace
 
+#ifdef STRANGETIDE_PYTHON_NLP
+namespace strangetide::python {
+void register_nlp(nb::module_& m);  // bindings_nlp.cpp
+}
+#endif
+
 NB_MODULE(_core, m) {
+#if defined(__MINGW32__)
+    // MinGW: its x87-based libm follows the x87 precision control, which a
+    // MinGW executable sets to extended (_fpreset at start-up) but the MSVC-built
+    // Python leaves at double. Match the MinGW CLI, so results agree bit for bit
+    // (the thread pool copies this environment into its workers).
+    _fpreset();
+#endif
     m.doc() = "Native C++20 nanobind extension for strangetide 4D trajectory prediction and optimization.";
 
     // -----------------------------------------------------------------------
@@ -1206,4 +1227,12 @@ NB_MODULE(_core, m) {
     m.def("pressure_at_baro_altitude", &atmosphere::pressure_at_baro_altitude,
           nb::arg("baro_altitude_m"), nb::arg("altimeter_setting_pa"));
     m.def("cas_from_mach", &airdata::cas_from_mach, nb::arg("mach"), nb::arg("pressure_pa"));
+
+    // EXPERIMENTAL sparse NLP (bindings_nlp.cpp): only in builds with the NLP.
+#ifdef STRANGETIDE_PYTHON_NLP
+    strangetide::python::register_nlp(m);
+    m.attr("nlp_available") = true;
+#else
+    m.attr("nlp_available") = false;
+#endif
 }
