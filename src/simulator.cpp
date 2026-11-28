@@ -335,6 +335,8 @@ struct Discrete {
     bool path_refreshed = false;
     bool path_below = false;
     bool path_converging = false;  // since a capture, until within 50 ft (not a tracking deviation)
+    double path_converging_until = 0;  // ... or until this time at the latest
+    bool path_left = false;            // tracking was lost once (PathDeviation): later captures are not transients
 };
 
 struct Point {
@@ -522,6 +524,10 @@ public:
                 }
             }
             break;
+        }
+        // Samples already recorded show the path under them: the new schedule's.
+        for (TrajectorySample& s : tr_.samples) {
+            s.path_altitude = d_.path && d_.path->descends() ? d_.path->altitude_at(s.station) : kNaN;
         }
         resume_with(profile, max_wall_time);
     }
@@ -1134,18 +1140,25 @@ private:
     // guidance's own target with the restrictions ahead of s and the caps
     // persisting there (no previous path, no approach schedule).
     double planned_cas(const StageContext& ctx, double s, double schedule_cas = -1.0, bool cruise = false) const {
-        GuidanceState g;
+        GuidanceState& g = plan_state_;  // reused: only these fields are ever set
         g.mode = cruise ? VerticalMode::Cruise : VerticalMode::Path;
         g.descent_started = !cruise;
         g.decel_started = false;
-        g.persistent_caps = caps_at(s);
+        if (plan_caps_.empty()) {
+            g.persistent_caps = caps_at(s);
+        } else {
+            // The caps table of this build: the last crossing before s - 1 m (caps_at's rule).
+            const auto it = std::lower_bound(plan_caps_.begin() + 1, plan_caps_.end(), s - 1.0,
+                                             [](const auto& e, double v) { return e.first < v; });
+            g.persistent_caps = std::prev(it)->second;
+        }
         GuidanceInputs in = gin_;
         in.path = nullptr;
-        ProfileParams schedule = prof_;
         if (schedule_cas > 0) {  // the builder's own schedule term (a deceleration planned into the TOD)
-            schedule.descent_cas = schedule_cas;
-            schedule.descent_mach = 10.0;
-            in.profile = &schedule;
+            plan_schedule_ = prof_;
+            plan_schedule_.descent_cas = schedule_cas;
+            plan_schedule_.descent_mach = 10.0;
+            in.profile = &plan_schedule_;
         }
         const auto it = std::lower_bound(speed_constraints_.begin(), speed_constraints_.end(), s - 1.0,
                                          [](const SpeedConstraintAhead& c, double v) { return c.station < v; });
@@ -1154,9 +1167,31 @@ private:
         return speed_target_cas(ctx, s, g, in);
     }
 
+    // Persisting caps by station for one path build, from the present caps and the
+    // crossings ahead: entry k holds the caps once the k-th applied crossing is behind.
+    std::vector<std::pair<double, std::vector<GuidanceState::SpeedCap>>> plan_caps_;
+    mutable GuidanceState plan_state_;
+    mutable ProfileParams plan_schedule_;
+
+    void build_caps_table() {
+        plan_caps_.clear();
+        std::vector<GuidanceState::SpeedCap> caps = d_.g.persistent_caps;
+        plan_caps_.push_back({-kInf, caps});
+        const auto& cr = route_.crossings();
+        const auto& legs = route_.plan().legs;
+        for (std::size_t j = d_.next_crossing; j < cr.size(); ++j) {
+            if (cr[j].kind == CrossingKind::HoldPassage && cr[j].hold_lap < cr[j].hold_laps) continue;
+            const PlanLeg& leg = legs[static_cast<std::size_t>(cr[j].leg_index)];
+            if (leg.clears_speed_limits) caps.clear();
+            add_persisting_caps(caps, leg, cr[j].leg_index);
+            plan_caps_.push_back({cr[j].station, caps});
+        }
+    }
+
     // Build the vertical path from the state at `pt` (path mode).
     void build_path(const Point& pt, const std::string& reason) {
         if (!path_mode()) return;
+        build_caps_table();
         PathBuildContext c;
         c.aircraft = &ac_;
         c.route = &route_;
@@ -1189,12 +1224,14 @@ private:
         c.top_of_climb = !d_.g.descent_started && to_climb > 200 * units::ft
                              ? pt.proj.station + to_climb / (1000 * units::ft) * 3.5 * units::nm
                              : pt.proj.station;
+        if (!d_.g.descent_started) c.present_altitude = pt.ctx.air.pressure_altitude;
         c.speed_schedule = [this](const StageContext& ctx, double s, double sch) { return planned_cas(ctx, s, sch); };
         // The deceleration from the cruise speed is planned into a TOD still ahead.
         if (!d_.g.descent_started) {
             c.cruise_speed = [this](const StageContext& ctx, double s) { return planned_cas(ctx, s, -1.0, true); };
         }
         auto vp = std::make_shared<VerticalPath>(build_vertical_path(c, reason));
+        plan_caps_.clear();
         std::ostringstream os;
         os.setf(std::ios::fixed);
         os.precision(1);
@@ -1228,7 +1265,10 @@ private:
         const double vg_along = std::max(30.0, pt.ctx.air.ground_speed * std::cos(pt.ctx.track - pt.proj.azimuth));
         const double path_rate = d_.path ? d_.path->gradient_at(pt.proj.station) * vg_along : 0.0;
         const double closure = std::abs(pt.ctx.v_ground[2] * dh_dz - path_rate);
-        return std::clamp(closure / S_.gains.k_path, 50.0 * units::ft, S_.gains.max_path_correction / S_.gains.k_path);
+        // Strictly inside the exit band whatever the gains, so leaving the path and
+        // capturing it again can never alternate at one instant.
+        const double cap = std::min(S_.gains.max_path_correction / S_.gains.k_path, 0.75 * kPathExitBand);
+        return std::clamp(closure / S_.gains.k_path, std::min(50.0 * units::ft, cap), cap);
     }
 
     // Engage the descent on the path: on it (within the engage band), above it
@@ -1569,7 +1609,10 @@ private:
         if (!d_.g.descent_started && tod_station() < 1e100) ev.push_back({EventKind::Tod, 0});
         if (!d_.g.decel_started && decel_station() < 1e100) ev.push_back({EventKind::Decel, 0});
         if (d_.g.mode == VerticalMode::Climb) ev.push_back({EventKind::ClimbCapture, 0});
-        if (d_.g.mode == VerticalMode::Descent) ev.push_back({EventKind::DescentCapture, 0});
+        // Capturing a valid path from above (path mode), the path itself keeps every
+        // floor: a floor capture there would level the aircraft below the path.
+        const bool path_capture = path_mode() && d_.g.descent_started && d_.path && d_.path->valid();
+        if (d_.g.mode == VerticalMode::Descent && !path_capture) ev.push_back({EventKind::DescentCapture, 0});
         if (config_gate_active()) ev.push_back({EventKind::ConfigGate, 0});
         if (drag_management_eligible()) ev.push_back({EventKind::DragRequired, 0});
         if (d_.drag_management) ev.push_back({EventKind::DragReleased, 0});
@@ -1703,7 +1746,10 @@ private:
                 build_path(pt, "update before T/D");
                 break;
             case EventKind::PathCapture:
-                d_.path_converging = true;
+                // A capture transient is not a tracking deviation - unless tracking was
+                // lost before (a recapture after a path exit), and for 120 s at most.
+                d_.path_converging = !d_.path_left;
+                d_.path_converging_until = pt.t + 120.0;
                 if (d_.g.mode == VerticalMode::Descent) {
                     set_mode(VerticalMode::Path, pt, "path capture from above");
                 } else {
@@ -1715,6 +1761,7 @@ private:
                 std::ostringstream os;
                 os << "path deviation " << std::lround(path_deviation(pt) / units::ft) << " ft";
                 log(pt, "vnav", os.str());
+                d_.path_left = true;
                 engage_path(pt, os.str());
                 break;
             }
@@ -2021,7 +2068,10 @@ private:
     }
 
     void accept(const FullEval& f, bool force_sample) {
-        if (d_.path_converging && std::abs(path_deviation(f.pt)) < 50.0 * units::ft) d_.path_converging = false;
+        if (d_.path_converging &&
+            (std::abs(path_deviation(f.pt)) < 50.0 * units::ft || f.pt.t > d_.path_converging_until)) {
+            d_.path_converging = false;
+        }
         record_continuous(f);
         if (!terms_.empty()) track_terminations(f.pt);
         track_headings(f);
@@ -2563,8 +2613,16 @@ bool same_path_family(const ProfileParams& a, const ProfileParams& b) {
     ProfileParams x = a, y = b;
     x.tod_station = y.tod_station = 0;
     x.decel_station = y.decel_station = 0;
-    x.descent_cas = y.descent_cas = std::max(a.climb_cas, a.descent_cas);
-    if (std::max(b.climb_cas, b.descent_cas) != x.descent_cas) return false;
+    // That cap never binds when the cruise Mach's CAS, 2000 ft below the cruise level
+    // (the lowest a cruise is held at), is under the climb CAS: then every descent CAS
+    // flies the same cruise.
+    auto cruise_cap = [](const ProfileParams& p) {
+        const double mach_cas = airdata::cas_from_mach(
+            p.cruise_mach, atmosphere::isa_pressure(p.cruise_pressure_altitude - 2000 * units::ft));
+        return mach_cas < p.climb_cas ? 0.0 : std::max(p.climb_cas, p.descent_cas);
+    };
+    x.descent_cas = y.descent_cas = cruise_cap(a);
+    if (cruise_cap(b) != x.descent_cas) return false;
     x.descent_mach = y.descent_mach = 0;
     return same_except_stations(x, y);
 }
@@ -2658,7 +2716,7 @@ Trajectory RolloutCache::simulate(const ProfileParams& profile, double max_wall_
         for (const auto& [params, result] : fam.results) {
             if (params.descent_cas == profile.descent_cas && params.descent_mach == profile.descent_mach) {
                 ++I.stats.exact_hits;
-                I.stats.skipped_time += result.t_end;
+                I.stats.skipped_time += result.t_end - I.problem.initial.elapsed;
                 return result;
             }
         }
@@ -2673,7 +2731,7 @@ Trajectory RolloutCache::simulate(const ProfileParams& profile, double max_wall_
             engine->resume_with(profile, settings.max_wall_time, probe);
             cur = from->cur;
             ++I.stats.prefix_hits;
-            I.stats.skipped_time += cur.t;
+            I.stats.skipped_time += cur.t - I.problem.initial.elapsed;
         } else {
             engine.emplace(std::move(probe));
             engine->rebind();
@@ -2700,7 +2758,7 @@ Trajectory RolloutCache::simulate(const ProfileParams& profile, double max_wall_
     for (const auto& [params, result] : fam.results) {
         if (params.tod_station == profile.tod_station && params.decel_station == profile.decel_station) {
             ++I.stats.exact_hits;
-            I.stats.skipped_time += result.t_end;
+            I.stats.skipped_time += result.t_end - I.problem.initial.elapsed;
             return result;
         }
     }
@@ -2719,7 +2777,7 @@ Trajectory RolloutCache::simulate(const ProfileParams& profile, double max_wall_
         engine->resume_with(profile, settings.max_wall_time);
         cur = from->cur;
         ++I.stats.prefix_hits;
-        I.stats.skipped_time += cur.t;
+        I.stats.skipped_time += cur.t - I.problem.initial.elapsed;
     } else {
         engine.emplace(I.problem, profile, settings);
         if (!engine->start(cur)) return engine->run();  // invalid initial state: report it as a plain run does

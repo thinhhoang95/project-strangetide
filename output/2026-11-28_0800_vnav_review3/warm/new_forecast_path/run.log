@@ -1,0 +1,10 @@
+﻿before: SGN-HAN: VVTS TSH Q2 BIVIM BISO1A(BIV1A) -> VVNB ILS 11R IF NB361, B737-800
+  previous plan (cold)       verified_feasible    fuel   4346.3 kg  ETA + 7071.8 s  rollouts   71 (local   0)  wall   1.75 s  
+  FL350 M0.740, VNAV PATH descent 250 kt, T/D 164.1 NM before gate, decel 5.7 NM before gate, config F1>F5>F15>GEAR
+after: SGN-HAN in GFS forecast winds (run 2026-11-27 12Z, +0/+3/+6 h): VVTS TSH Q2 BIVIM BISO1A(BIV1A) -> VVNB ILS 11R IF NB361, B737-800
+  re-plan, cold              verified_feasible    fuel   4293.3 kg  ETA + 6905.3 s  rollouts   71 (local   0)  wall   2.16 s  
+    FL350 M0.740, VNAV PATH descent 250 kt, T/D 165.4 NM before gate, decel 5.7 NM before gate, config F1>F5>F15>GEAR
+  remapped: path mode: the TOD and deceleration come from the vertical path
+  re-plan, warm              verified_feasible    fuel   4293.3 kg  ETA + 6905.3 s  rollouts   15 (local  15)  wall   0.64 s  [local]
+    FL350 M0.740, VNAV PATH descent 250 kt, T/D 165.4 NM before gate, decel 5.7 NM before gate, config F1>F5>F15>GEAR
+  wrote output\2026-11-28_0800_vnav_review3\warm\new_forecast_path\replan_warm.csv and .json

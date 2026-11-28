@@ -304,6 +304,36 @@ bool configuration_required(const Problem& P) { return P.gate.min_flap_detent > 
 
 namespace {
 
+// Path mode: the end, or an "at or below" window below the cruise level after the
+// top of climb (still to climb at 3.5 NM per 1000 ft) and, while still climbing,
+// below the start altitude, needs a descent - the vertical path builder's own
+// test. (Speed mode keeps descent_required.)
+bool path_descent_required(const Problem& P, const ProfileParams& p) {
+    if (descent_required(P, p)) return true;
+    const auto& legs = P.route.plan().legs;
+    const int g = P.gate.leg_index >= 0 ? P.gate.leg_index : static_cast<int>(legs.size()) - 1;
+    const RouteCrossing* gc = P.route.crossing_for_leg(g);
+    const double s_end = gc ? gc->station : P.route.length();
+    const double s0 = P.route.nearest(P.initial.position).station;
+    const double h0 = pressure_altitude_of(P, P.initial.altitude, P.initial.altitude_datum,
+                                           P.initial.altitude_datum == AltitudeDatum::Qnh ? P.qnh : phys::p0);
+    const double to_climb = p.cruise_pressure_altitude - h0;
+    const double s_toc = to_climb > 200 * units::ft ? s0 + to_climb / (1000 * units::ft) * 3.5 * units::nm : s0;
+    for (const RouteCrossing& c : P.route.crossings()) {
+        if (c.station <= s0 + 1.0 || c.station >= s_end - 1.0 || c.station < s_toc) continue;
+        if (c.kind == CrossingKind::HoldPassage) continue;
+        const PlanLeg& leg = legs[static_cast<std::size_t>(c.leg_index)];
+        if (leg.hold) continue;
+        for (const AltitudeWindow* w : altitude_windows(leg)) {
+            if (!w->has_upper()) continue;
+            const double upper = pressure_altitude_of(P, w->upper, w->datum, w->altimeter_setting);
+            if (to_climb > 1.0 * units::ft && upper > h0 - 50.0 * units::ft) continue;  // a climb constraint
+            if (upper < p.cruise_pressure_altitude - 1.0 * units::ft) return true;
+        }
+    }
+    return false;
+}
+
 double gate_station_of(const Problem& P) {
     const auto& legs = P.route.plan().legs;
     const int gate_leg = P.gate.leg_index >= 0 ? P.gate.leg_index : static_cast<int>(legs.size()) - 1;
@@ -717,7 +747,7 @@ public:
             if (!best || J < best->traj.objective) best = Eval{q, std::move(t)};
             return J;
         };
-        if (!descent_required(P_, p)) {  // no descent: the descent schedule plays no part
+        if (!path_descent_required(P_, p)) {  // no descent: the descent schedule plays no part
             eval_cas(p.descent_cas);
             return best;
         }
@@ -1232,51 +1262,118 @@ OptimizationResult optimize_once(const Problem& P, const ProfileParams& baseline
     // Path mode: the descent speed is the other RTA lever. From the best schedule
     // meeting everything but the RTAs, bracket one window's residual between the
     // descent CAS bounds (same fixes in the same order) and bisect.
+    // Every Mach is a candidate (its lowest-objective schedule), tried in order of
+    // the smallest residual; a hit must meet everything else too. If no Mach's
+    // descent-CAS range brackets the window, the Mach is bisected with the descent
+    // CAS held at the bound that moves the arrival toward it.
     if (path_mode && !search.out_of_time()) {
         const Eval* bf = best_feasible();
-        const Eval* base_e = nullptr;
+        std::vector<const Eval*> per_mach;
         for (const Eval& e : evals) {
-            if (descent_ok(e.traj) && (!base_e || e.traj.objective < base_e->traj.objective)) base_e = &e;
+            if (!descent_ok(e.traj)) continue;
+            const auto same = std::find_if(per_mach.begin(), per_mach.end(), [&](const Eval* o) {
+                return o->params.cruise_mach == e.params.cruise_mach &&
+                       o->params.config_sequence == e.params.config_sequence;
+            });
+            if (same == per_mach.end()) {
+                per_mach.push_back(&e);
+            } else if (e.traj.objective < (*same)->traj.objective) {
+                *same = &e;
+            }
         }
         const auto& legs = P.route.plan().legs;
-        bool done = !base_e || (bf && rta_ok(bf->traj));
+        bool done = per_mach.empty() || (bf && rta_ok(bf->traj));
+        // record() may reallocate `evals`: once `done`, nothing below reads per_mach / ends again.
+        auto record_hit = [&](Eval hit, const std::string& what, const std::string& leg_id) {
+            done = true;
+            std::ostringstream note;
+            note << "RTA root " << what << " (" << leg_id << ")";
+            if (hit.traj.feasible()) search.keep_feasible(hit);
+            record(std::move(hit), note.str());
+        };
+        // Bisect one decision between two schedules whose residuals have opposite signs.
+        auto bisect = [&](ProfileParams lo, double ProfileParams::*field, double a, double b, double r_a, int leg,
+                          const TimeWindow& w, const Trajectory& ref) -> std::optional<Eval> {
+            for (int it = 0; it < 14 && !search.out_of_time(); ++it) {
+                ProfileParams q = lo;
+                q.*field = 0.5 * (a + b);
+                if (field == &ProfileParams::cruise_mach) {  // as with_mach
+                    q.descent_mach = q.cruise_mach;
+                    q.climb_mach = std::min(baseline.climb_mach, q.cruise_mach);
+                }
+                Trajectory t = search.run(q);
+                const auto r = rta_residual(t, leg, w);
+                if (!r || !same_crossing_sequence(t, ref)) return std::nullopt;
+                if (*r == 0.0) {
+                    if (!descent_ok(t)) return std::nullopt;  // in the window, but something else fails
+                    return Eval{q, std::move(t)};
+                }
+                if ((*r > 0) == (r_a > 0)) {
+                    a = q.*field;
+                    r_a = *r;
+                } else {
+                    b = q.*field;
+                }
+            }
+            return std::nullopt;
+        };
         for (std::size_t li = 0; li < legs.size() && !done && !search.out_of_time(); ++li) {
             if (!legs[li].rta) continue;
             const int leg = static_cast<int>(li);
             const TimeWindow& w = *legs[li].rta;
-            ProfileParams lo = base_e->params, hi = base_e->params;
-            lo.descent_cas = B.descent_cas_min;
-            hi.descent_cas = B.descent_cas_max;
-            const Trajectory t_lo = search.run(lo), t_hi = search.run(hi);
-            const auto rl = rta_residual(t_lo, leg, w), rh = rta_residual(t_hi, leg, w);
-            if (!rl || !rh || !(*rl * *rh < 0) || !same_crossing_sequence(t_lo, t_hi)) continue;
-            double c_lo = lo.descent_cas, c_hi = hi.descent_cas, r_lo = *rl;
-            std::optional<Eval> hit;
-            for (int it = 0; it < 14 && !search.out_of_time(); ++it) {
-                ProfileParams q = lo;
-                q.descent_cas = 0.5 * (c_lo + c_hi);
-                Trajectory t = search.run(q);
-                const auto r = rta_residual(t, leg, w);
-                if (!r || !same_crossing_sequence(t, t_lo)) break;
-                if (*r == 0.0) {
-                    hit = Eval{q, std::move(t)};
-                    break;
+            auto residual_size = [&](const Eval* e) {
+                const auto r = rta_residual(e->traj, leg, w);
+                return r ? std::abs(*r) : kInf;
+            };
+            std::sort(per_mach.begin(), per_mach.end(),
+                      [&](const Eval* a, const Eval* b) { return residual_size(a) < residual_size(b); });
+            // 1. The descent CAS at each Mach.
+            std::vector<std::pair<const Eval*, std::pair<Trajectory, Trajectory>>> ends;
+            for (const Eval* base_e : per_mach) {
+                if (done || search.out_of_time()) break;
+                ProfileParams lo = base_e->params, hi = base_e->params;
+                lo.descent_cas = B.descent_cas_min;
+                hi.descent_cas = B.descent_cas_max;
+                Trajectory t_lo = search.run(lo), t_hi = search.run(hi);
+                const auto rl = rta_residual(t_lo, leg, w), rh = rta_residual(t_hi, leg, w);
+                if (rl && rh && *rl * *rh < 0 && same_crossing_sequence(t_lo, t_hi)) {
+                    if (auto hit = bisect(lo, &ProfileParams::descent_cas, lo.descent_cas, hi.descent_cas, *rl, leg, w,
+                                          t_lo)) {
+                        const std::string what =
+                            "descent " + std::to_string(std::lround(hit->params.descent_cas / units::kt)) + " kt";
+                        record_hit(std::move(*hit), what, legs[li].id);
+                    }
                 }
-                if ((*r > 0) == (r_lo > 0)) {
-                    c_lo = q.descent_cas;
-                    r_lo = *r;
-                } else {
-                    c_hi = q.descent_cas;
+                ends.push_back({base_e, {std::move(t_lo), std::move(t_hi)}});
+            }
+            // 2. The Mach at the descent-CAS bound that helps (all late: fastest; all early: slowest).
+            if (done || search.out_of_time() || ends.size() < 2) continue;
+            std::sort(ends.begin(), ends.end(), [](const auto& a, const auto& b) {
+                return a.first->params.cruise_mach < b.first->params.cruise_mach;
+            });
+            for (const bool fast : {true, false}) {
+                for (std::size_t i = 0; i + 1 < ends.size() && !done && !search.out_of_time(); ++i) {
+                    const Trajectory& ta = fast ? ends[i].second.second : ends[i].second.first;
+                    const Trajectory& tb = fast ? ends[i + 1].second.second : ends[i + 1].second.first;
+                    const auto ra = rta_residual(ta, leg, w), rb = rta_residual(tb, leg, w);
+                    if (!ra || !rb || !(*ra * *rb < 0) || !same_crossing_sequence(ta, tb) ||
+                        ends[i].first->params.config_sequence != ends[i + 1].first->params.config_sequence) {
+                        continue;
+                    }
+                    ProfileParams lo = ends[i].first->params;
+                    lo.descent_cas = fast ? B.descent_cas_max : B.descent_cas_min;
+                    if (auto hit = bisect(lo, &ProfileParams::cruise_mach, ends[i].first->params.cruise_mach,
+                                          ends[i + 1].first->params.cruise_mach, *ra, leg, w, ta)) {
+                        std::ostringstream what;
+                        what << "M" << hit->params.cruise_mach << " at descent "
+                             << std::lround(hit->params.descent_cas / units::kt) << " kt";
+                        record_hit(std::move(*hit), what.str(), legs[li].id);
+                    }
                 }
             }
-            if (!hit) continue;
-            done = true;
-            std::ostringstream note;
-            note << "RTA root descent " << std::lround(hit->params.descent_cas / units::kt) << " kt (" << legs[li].id << ")";
-            if (hit->traj.feasible()) search.keep_feasible(*hit);
-            record(std::move(hit), note.str());
         }
     }
+
 
     // Warm start, RTA moved beyond the Mach window: the window ends' residuals
     // (same sign) give a secant estimate of the Mach that meets the window. Fly it

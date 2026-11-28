@@ -1,0 +1,10 @@
+﻿before: SGN-HAN: VVTS TSH Q2 BIVIM BISO1A(BIV1A) -> VVNB ILS 11R IF NB361, B737-800
+  previous plan (cold)       verified_feasible    fuel   4351.6 kg  ETA + 7050.2 s  rollouts  428 (local   0)  wall   3.60 s  
+  FL350 M0.740, descent 280 kt, TOD 161.6 NM before gate, decel 3.0 NM before gate, config F1>F5>F15>GEAR
+after: SGN-HAN: VVTS TSH Q2 BIVIM BISO1A(BIV1A) -> VVNB ILS 11R IF NB361, B737-800 [hold at BISON]
+  re-plan, cold              verified_feasible    fuel   4544.9 kg  ETA + 7417.1 s  rollouts  428 (local   0)  wall   4.03 s  
+    FL350 M0.740, descent 280 kt, TOD 191.7 NM before gate, decel 3.0 NM before gate, config F1>F5>F15>GEAR
+  remapped: TOD 161.6 NM before the gate (10.2 NM from the estimate) -> 163.9 NM; deceleration 3.0 NM before the gate
+  re-plan, warm              verified_feasible    fuel   4544.7 kg  ETA + 7387.3 s  rollouts   70 (local  70)  wall   0.91 s  [local]
+    FL350 M0.745, descent 280 kt, TOD 192.0 NM before gate, decel 3.0 NM before gate, config F1>F5>F15>GEAR
+  wrote output\2026-11-28_0800_vnav_review3\warm\hold_speed\replan_warm.csv and .json

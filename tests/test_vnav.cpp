@@ -530,3 +530,383 @@ TEST_CASE("Descent mode option: JSON and default", "[vnav][scenario]") {
     CHECK_FALSE(parse_scenario_json(wrong, ".", bad));
     CHECK(bad.contains("schema.descent_mode"));
 }
+
+// ---------------------------------------------------------------------------
+// Code review 3 (VNAV findings 2.1-2.6, test gaps 5.2)
+
+namespace {
+
+// The path altitude at a fix's crossing (a probe run).
+double path_altitude_at_fix(const Trajectory& t, const std::string& fix) {
+    REQUIRE_FALSE(t.vertical_paths.empty());
+    const CrossingRecord* c = t.crossing(fix);
+    REQUIRE(c);
+    return t.vertical_paths.back().altitude_at(c->station);
+}
+
+std::string flight_level(double feet) {
+    std::ostringstream os;
+    os << "FL" << std::lround(feet / 100.0);
+    return os.str();
+}
+
+int max_mode_changes_at_one_instant(const Trajectory& t) {
+    int best = 0, run = 0;
+    double last = -1;
+    for (const auto& e : t.events) {
+        if (e.kind != "mode") continue;
+        run = e.t == last ? run + 1 : 1;
+        last = e.t;
+        best = std::max(best, run);
+    }
+    return best;
+}
+
+}  // namespace
+
+TEST_CASE("VNAV review 3 (2.1): an intermediate restriction with an unconstrained end still makes a path",
+          "[vnav][review3]") {
+    // FL350 cruise, "at or below FL200" at MIDF, then an end fix 32 NM later with no
+    // altitude: the path must descend for MIDF and never climb back after it.
+    const char* json = R"({
+      "schema": "strangetide.scenario/1",
+      "name": "intermediate ceiling",
+      "epoch": "2026-11-27T06:00:00Z",
+      "aircraft": "synthetic",
+      "qnh": "1010 hPa",
+      "route": {"legs": [
+         {"fix": "SYNA", "position": "13.4, 109.4"},
+         {"fix": "MIDF", "position": "11.6, 106.6", "altitude": "at or below FL200"},
+         {"fix": "ENDF", "position": "11.5, 106.05"}
+      ]},
+      "initial": {"position": "SYNA", "altitude": "FL350", "speed": "M0.78"},
+      "end": "ENDF"
+    })";
+    const Scenario sc = load(json);
+    const Trajectory t = fly(sc, 2.0);
+    INFO(t.status_detail);
+    REQUIRE(t.reached_gate());
+    for (const auto* v : t.violations()) FAIL_CHECK("violated " << v->id << " " << v->margin << " " << v->unit);
+    REQUIRE_FALSE(t.vertical_paths.empty());
+    const VerticalPath& vp = t.vertical_paths.back();
+    CHECK(vp.descends());
+    CHECK_THAT(vp.end_altitude / units::ft, WithinAbs(19950.0, 1.0));  // level from MIDF at its pin
+    const CrossingRecord* mid = t.crossing("MIDF");
+    REQUIRE(mid);
+    CHECK(mid->pressure_altitude <= 20000 * units::ft);
+    for (const auto& s : t.samples) {
+        if (s.t > mid->t) CHECK(s.pressure_altitude <= 20000 * units::ft + 50 * units::ft);  // never climbs back
+    }
+    CHECK_FALSE(event(t, "mode", "climb constraint"));
+    // The optimizer searches the descent too (the end alone needs none).
+    const OptimizationResult r = optimize(sc.problem, sc.baseline, test::quick_optimizer(sc.optimizer));
+    INFO(r.reason);
+    REQUIRE(r.outcome == OptimizationOutcome::VerifiedFeasible);
+    CHECK(r.best.tod_station < 1e100);
+}
+
+TEST_CASE("VNAV review 3 (2.1): overlapping tolerant AT windows at one fix are both flown", "[vnav][review3]") {
+    // AT FL150 +/-100 ft joined with AT FL151 +/-100 ft (a procedure join keeps both):
+    // nominal bounds cross, effective intervals overlap on 15000-15100 ft.
+    const char* json = R"({
+      "schema": "strangetide.scenario/1",
+      "name": "overlapping AT",
+      "epoch": "2026-11-27T06:00:00Z",
+      "aircraft": "synthetic",
+      "qnh": "1010 hPa",
+      "route": {"legs": [
+         {"fix": "SYNA", "position": "13.4, 109.4"},
+         {"fix": "LOWW", "position": "11.45, 105.9", "altitude": "at FL150"},
+         {"fix": "SYNG", "position": "11.4, 104.6", "corridor": "1 NM"}
+      ]},
+      "initial": {"position": "SYNA", "altitude": "FL350", "speed": "M0.78", "zero_fuel_mass": "56 t", "fuel": "6 t"},
+      "compile": {"design_ground_speed": "500 kt"},
+      "end": {"fix": "SYNG", "altitude": "between 2700 ft and 3300 ft", "speed": "130-155 kt", "flap": "FULL",
+              "gear_down": true}
+    })";
+    Scenario sc = load(json);
+    FlightPlan plan = sc.problem.route.plan();
+    AltitudeWindow w2 = *plan.legs[1].altitude;
+    w2.lower = w2.upper = 15100 * units::ft;
+    w2.published = "at FL151";
+    Diagnostics d;
+    REQUIRE(add_altitude_window(plan.legs[1], w2, d));
+    REQUIRE(plan.legs[1].extra_altitudes.size() == 1);
+    CompileOptions co;
+    co.design_ground_speed = 500 * units::kt;
+    sc.problem.route = *compile_plan(plan, co, d);
+    const Trajectory t = fly(sc, 2.0);
+    INFO(t.status_detail);
+    REQUIRE(t.reached_gate());
+    const VerticalPath& vp = t.vertical_paths.back();
+    for (const std::string& n : vp.notes) FAIL_CHECK("path note: " << n);
+    const auto it =
+        std::find_if(vp.constraints.begin(), vp.constraints.end(), [](const auto& c) { return c.fix == "LOWW"; });
+    REQUIRE(it != vp.constraints.end());
+    CHECK(it->pinned);
+    CHECK_THAT(it->path_altitude / units::ft, WithinAbs(15050.0, 1.0));  // the middle of the common interval
+    const MarginRecord* a = t.margin("alt.LEG 1 LOWW");
+    const MarginRecord* b = t.margin("alt.LEG 1 LOWW#2");
+    REQUIRE(a);
+    REQUIRE(b);
+    CHECK(a->met());
+    CHECK(b->met());
+}
+
+TEST_CASE("VNAV review 3 (2.1): a ceiling upstream that lies below the end keeps the path ordered",
+          "[vnav][review3]") {
+    // "At or below 5000 ft" at B, far upstream of the TOD for "at 6000 ft" at END: the
+    // path cannot meet both (it would have to climb). It must stay a valid path.
+    const char* json = R"({
+      "schema": "strangetide.scenario/1",
+      "name": "ceiling below the end",
+      "epoch": "2026-11-27T06:00:00Z",
+      "aircraft": "synthetic",
+      "qnh": "1010 hPa",
+      "route": {"legs": [
+         {"fix": "A", "position": "11.4, 107.4"},
+         {"fix": "B", "position": "11.4, 106.6", "altitude": "at or below 5000 ft"},
+         {"fix": "C", "position": "11.4, 105.6"},
+         {"fix": "END", "position": "11.4, 104.6", "altitude": "at 6000 ft"}
+      ]},
+      "initial": {"position": "A", "altitude": "FL120", "speed": "250 kt"},
+      "end": "END"
+    })";
+    const Scenario sc = load(json);
+    const Trajectory t = fly(sc, 5.0);
+    REQUIRE_FALSE(t.vertical_paths.empty());
+    for (const VerticalPath& vp : t.vertical_paths) {
+        if (!vp.valid()) continue;
+        for (std::size_t i = 1; i < vp.points.size(); ++i) CHECK(vp.points[i].station > vp.points[i - 1].station);
+        CHECK(vp.points.back().station <= vp.end_station + 1.0);
+        CHECK(std::any_of(vp.notes.begin(), vp.notes.end(),
+                          [](const std::string& n) { return n.find("climb") != std::string::npos; }));
+    }
+    CHECK(t.vertical_paths.front().valid());
+    CHECK(t.reached_gate());
+}
+
+TEST_CASE("VNAV review 3 (2.2): capturing the path from above is not trapped by a floor capture", "[vnav][review3]") {
+    // Above the path at FL160, 45 NM before the gate, with "at or above" at FLR 25 NM
+    // out just under the path: a floor capture (wide band with a soft altitude gain)
+    // must not level the aircraft below the path.
+    auto json = [](const std::string& floor) {
+        std::string legs = std::string(R"([{"fix": "SYNA", "position": "13.4, 109.4"},
+            {"fix": "SYNB", "position": "11.4, 107.4"},
+            {"fix": "FLR", "position": "11.4, 105.02517")") +
+                           (floor.empty() ? "" : ", \"altitude\": \"" + floor + "\"") + R"(},
+            {"fix": "SYNG", "position": "11.4, 104.6", "corridor": "1 NM"}])";
+        return std::string(R"({"schema": "strangetide.scenario/1", "name": "floor capture",
+          "epoch": "2026-11-27T06:00:00Z", "aircraft": "synthetic", "qnh": "1010 hPa", "transition_altitude": "11000 ft",
+          "weather": {"msl_pressure": "1010 hPa", "isa_deviation": "5 K",
+                      "wind": [{"altitude": "0 ft", "from": "270", "speed": "16 kt"},
+                               {"altitude": "10000 m", "from": "270", "speed": "40 kt"}]},
+          "route": {"legs": )") +
+               legs + R"(},
+          "initial": {"position": "11.4, 105.36531", "altitude": "FL160", "speed": "280 kt", "vertical_speed": "-1000 fpm"},
+          "end": {"fix": "SYNG", "altitude": "between 2700 ft and 3300 ft", "speed": "130-155 kt", "flap": "FULL",
+                  "gear_down": true}})";
+    };
+    auto fly_soft = [](const Scenario& sc) {
+        SimSettings s = sc.optimizer.rollout;
+        s.record_samples = true;
+        s.sample_interval = 2.0;
+        s.gains.k_alt = 1.0 / 40.0;  // floor capture band 40 s x vertical speed
+        return simulate(sc.problem, sc.baseline, s);
+    };
+    const Scenario probe = load(json(""));
+    const Trajectory pt = fly_soft(probe);
+    const double floor_ft = std::floor(path_altitude_at_fix(pt, "FLR") / units::ft - 150.0);
+    std::ostringstream w;
+    w << "at or above " << floor_ft << " ft";
+    const Scenario sc = load(json(w.str()));
+    const Trajectory t = fly_soft(sc);
+    INFO(t.status_detail);
+    REQUIRE(t.reached_gate());
+    for (const auto* v : t.violations()) FAIL_CHECK("violated " << v->id << " " << v->margin << " " << v->unit);
+    CHECK(event(t, "mode", "above the path"));
+    CHECK(event(t, "mode", "path capture from above"));
+    CHECK_FALSE(event(t, "mode", "altitude capture"));  // no level-off at the floor while above the path
+    for (const auto& s : t.samples) {  // a floor level-off would sit below the path
+        if (s.mode == VerticalMode::AltitudeHold && !std::isnan(s.path_altitude)) {
+            CHECK(s.pressure_altitude >= s.path_altitude - 50 * units::ft);
+        }
+    }
+}
+
+TEST_CASE("VNAV review 3 (2.3): a gate RTA is met through the descent CAS at another Mach", "[vnav][review3]") {
+    Scenario sc = make_first_build_scenario(40.0);
+    FlightPlan plan = sc.problem.route.plan();
+    CompileOptions co;
+    co.design_ground_speed = 500 * units::kt;  // as the first-build route
+    auto recompile = [&] {
+        Diagnostics d;
+        auto r = compile_plan(plan, co, d);
+        REQUIRE(r);
+        sc.problem.route = std::move(*r);
+    };
+    plan.legs[1].rta.reset();
+    recompile();
+    OptimizerSettings os = test::quick_optimizer(sc.optimizer);
+    os.bounds.sequences = {0};
+    REQUIRE(os.bounds.mach_grid == 3);  // M0.74, 0.77, 0.80
+    auto t_end = [&](double mach, double cas) {
+        ProfileParams p = sc.baseline;
+        p.cruise_mach = p.descent_mach = mach;
+        p.climb_mach = std::min(p.climb_mach, mach);
+        p.descent_cas = cas * units::kt;
+        return simulate(sc.problem, p, os.rollout).t_end;
+    };
+    // The window sits inside the descent-CAS range at M0.80 but beyond it at M0.74,
+    // and every Mach is late at the lowest-fuel (slowest) descent.
+    const double t80_slow = t_end(0.80, 250), t80_fast = t_end(0.80, 310);
+    const double centre = 0.5 * (t80_slow + t80_fast);
+    REQUIRE(t80_slow > centre + 10.0);
+    REQUIRE(t80_fast < centre - 10.0);
+    REQUIRE(t_end(0.74, 310) > centre + 10.0);
+    REQUIRE(t_end(0.77, 250) > centre + 10.0);
+    plan.legs[2].rta = TimeWindow{centre - 4.0, centre + 4.0, 0.0, "gate RTA"};
+    recompile();
+    ProfileParams base = sc.baseline;  // a slow baseline: late, not a fallback
+    base.cruise_mach = base.descent_mach = base.climb_mach = 0.74;
+    base.descent_cas = 250 * units::kt;
+    const OptimizationResult r = optimize(sc.problem, base, os);
+    INFO(r.reason);
+    REQUIRE(r.outcome == OptimizationOutcome::VerifiedFeasible);
+    REQUIRE(r.replay);
+    CHECK(r.replay->accepted);
+    const MarginRecord* rta = r.trajectory.margin("rta.SYN SYNG");
+    REQUIRE(rta);
+    CHECK(rta->met());
+    CHECK(r.best.cruise_mach > 0.745);
+}
+
+TEST_CASE("VNAV review 3 (2.4): path exit and capture do not chatter with a soft path gain", "[vnav][review3]") {
+    // Cruise FL350 planned; 45 NM out (past the TOD), some 250 ft below the path and diving
+    // at 8000 fpm: the path is intercepted at once (a capture transient), then the aircraft
+    // overshoots below it past the 500 ft exit band and is intercepted again later.
+    // With k_path = 0.04 the capture band used to reach 625 ft, so exit and capture
+    // alternated at one instant, and the recapture hid the deviation as a transient.
+    auto start_at = [](const std::string& alt, const char* vs) {
+        std::string json = route(std::string(R"({"position": "11.4, 105.36531", "altitude": ")") + alt +
+                                 R"(", "speed": "280 kt", "vertical_speed": ")" + vs + "\"}");
+        json.insert(json.rfind('}'), R"(, "profile": {"cruise_altitude": "FL350"})");
+        return json;
+    };
+    const Scenario probe = load(start_at("FL150", "-1000 fpm"));
+    SimSettings s = probe.optimizer.rollout;
+    s.record_samples = true;
+    s.sample_interval = 2.0;
+    s.gains.k_path = 0.04;
+    const Trajectory pt = simulate(probe.problem, probe.baseline, s);
+    REQUIRE_FALSE(pt.vertical_paths.empty());
+    const VerticalPath& p0 = pt.vertical_paths.front();
+    const double h0 = p0.altitude_at(p0.built_station);
+    const Scenario sc = load(start_at(flight_level(h0 / units::ft - 250.0), "-8000 fpm"));
+    const Trajectory t = simulate(sc.problem, sc.baseline, s);
+    INFO(t.status_detail);
+    REQUIRE(t.reached_gate());
+    std::vector<const EventRecord*> intercepts;
+    for (const auto& e : t.events) {
+        if (e.kind == "mode" && e.detail.find("path intercept from below") != std::string::npos) {
+            intercepts.push_back(&e);
+        }
+    }
+    const EventRecord* exit = event(t, "vnav", "path deviation");  // the overshoot did leave the path
+    REQUIRE(exit);
+    REQUIRE(intercepts.size() == 2);
+    CHECK(intercepts[0]->t < exit->t);
+    const EventRecord* intercept = intercepts[1];
+    CHECK(exit->t < intercept->t);
+    CHECK(max_mode_changes_at_one_instant(t) <= 2);
+    // The deviation after the recapture is reported: a recapture after leaving the path
+    // is not a capture transient.
+    double after = 0;
+    for (const auto& smp : t.samples) {
+        if (smp.t >= intercept->t && smp.mode == VerticalMode::Path && !std::isnan(smp.path_altitude)) {
+            after = std::max(after, std::abs(smp.pressure_altitude - smp.path_altitude) / units::ft);
+        }
+    }
+    CHECK(after > 300.0);
+    const MarginRecord* dev = t.margin("vnav.path_deviation");
+    REQUIRE(dev);
+    CHECK(kPathDeviationReference / units::ft - dev->margin >= after - 1.0);
+}
+
+TEST_CASE("VNAV review 3 (2.5): prefix cache with descent CAS above the climb CAS, samples and a restart",
+          "[vnav][review3][performance]") {
+    const Scenario sc = make_first_build_scenario(40.0);
+    const Problem& P = sc.problem;
+    SimSettings S = sc.optimizer.rollout;
+    S.record_samples = true;
+    RolloutCache cache(P, S, 10 * units::nm);
+    // M0.78 at FL350 is about 265 kt, under the 290 kt climb CAS: the cruise never
+    // meets the max(climb, descent CAS) cap, so these schedules are one family.
+    for (double cas : {280.0, 300.0, 310.0, 250.0}) {
+        ProfileParams p = sc.baseline;
+        p.descent_cas = cas * units::kt;
+        INFO("descent " << cas << " kt");
+        const Trajectory a = cache.simulate(p), b = simulate(P, p, S);
+        require_identical(a, b);
+        REQUIRE(a.samples.size() == b.samples.size());
+        for (std::size_t i = 0; i < a.samples.size(); ++i) {
+            CHECK((a.samples[i].path_altitude == b.samples[i].path_altitude ||
+                   (std::isnan(a.samples[i].path_altitude) && std::isnan(b.samples[i].path_altitude))));
+        }
+    }
+    CHECK(cache.stats().misses == 1);
+    CHECK(cache.stats().prefix_hits == 3);
+
+    // A restart (elapsed time at the start): the statistics count flight time only.
+    Problem late = P;
+    late.initial.elapsed = 3600.0;
+    RolloutCache restarted(late, S, 10 * units::nm);
+    const Trajectory first = restarted.simulate(sc.baseline);
+    REQUIRE(first.reached_gate());
+    const double flown = first.t_end - late.initial.elapsed;
+    CHECK_THAT(restarted.stats().flown_time, WithinAbs(flown, 1e-6));
+    restarted.simulate(sc.baseline);  // exact repeat
+    CHECK(restarted.stats().exact_hits == 1);
+    CHECK_THAT(restarted.stats().skipped_time, WithinAbs(flown, 1e-6));
+}
+
+TEST_CASE("VNAV review 3 (5.2): restrictions in FL, QNH and MSL across the transition altitude at QNH 970 hPa",
+          "[vnav][review3]") {
+    // QNH 970 hPa puts flight levels about 1170 ft above QNH altitudes; a cold column
+    // separates QNH from MSL. Each AT restriction is pinned and met in its own datum.
+    const char* json = R"({
+      "schema": "strangetide.scenario/1",
+      "name": "datums",
+      "epoch": "2026-11-27T06:00:00Z",
+      "aircraft": "synthetic",
+      "qnh": "970 hPa",
+      "transition_altitude": "11000 ft",
+      "weather": {"msl_pressure": "970 hPa", "isa_deviation": "-15 K"},
+      "route": {"legs": [
+         {"fix": "SYNA", "position": "11.4, 109.0"},
+         {"fix": "AFL", "position": "11.4, 107.6", "altitude": "at FL140"},
+         {"fix": "BQN", "position": "11.4, 106.9", "altitude": "at 8000 ft"},
+         {"fix": "CMS", "position": "11.4, 106.2", "altitude": "at 3000 ft MSL"},
+         {"fix": "SYNG", "position": "11.4, 104.6", "corridor": "1 NM"}
+      ]},
+      "initial": {"position": "SYNA", "altitude": "FL250", "speed": "M0.70"},
+      "end": {"fix": "SYNG", "altitude": "between 1500 ft and 2100 ft", "speed": "130-155 kt", "flap": "FULL",
+              "gear_down": true}
+    })";
+    const Scenario sc = load(json);
+    REQUIRE(sc.problem.route.plan().legs[2].altitude->datum == AltitudeDatum::Qnh);
+    REQUIRE(sc.problem.route.plan().legs[3].altitude->datum == AltitudeDatum::Msl);
+    const Trajectory t = fly(sc, 2.0);
+    INFO(t.status_detail);
+    REQUIRE(t.reached_gate());
+    for (const auto* v : t.violations()) FAIL_CHECK("violated " << v->id << " " << v->margin << " " << v->unit);
+    const VerticalPath& vp = t.vertical_paths.back();
+    for (const std::string& n : vp.notes) FAIL_CHECK("path note: " << n);
+    CHECK_THAT(t.crossing("AFL")->pressure_altitude / units::ft, WithinAbs(14000.0, 50.0));
+    CHECK_THAT(t.crossing("BQN")->qnh_altitude / units::ft, WithinAbs(8000.0, 50.0));
+    CHECK_THAT(t.crossing("CMS")->h_msl / units::ft, WithinAbs(3000.0, 50.0));
+    // The datums really differ here (the test would not see a datum mix-up otherwise).
+    CHECK(t.crossing("BQN")->pressure_altitude / units::ft > 8000.0 + 1000.0);
+    CHECK(std::abs(t.crossing("CMS")->qnh_altitude - t.crossing("CMS")->h_msl) / units::ft > 100.0);
+    CHECK_THAT(t.crossings.back().qnh_altitude / units::ft, WithinAbs(1800.0, 50.0));
+}

@@ -1,0 +1,3152 @@
+{
+  "crossings": [
+    {
+      "cas_kt": 245.0,
+      "fix": "TSH",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 267.30789753066335,
+      "ias_kt": 245.0,
+      "leg_id": "ROUTE TSH",
+      "mach": 0.4043734655569815,
+      "mass_kg": 65000.0,
+      "path": {
+        "leg_type": "IF"
+      },
+      "pressure_altitude_ft": 4953.882046505261,
+      "qnh_altitude_ft": 4999.99999999999,
+      "station_nm": -7.442009481299387e-14,
+      "t_s": 0.0,
+      "utc": "2026-11-28T01:00:00.000Z"
+    },
+    {
+      "cas_kt": 278.479198435303,
+      "fix": "KADUM",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 426.3098762326788,
+      "ias_kt": 278.479198435303,
+      "leg_id": "AWY Q2 TSH-KADUM",
+      "mach": 0.6680677493494941,
+      "mass_kg": 64258.90837986347,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 24963.82436232168,
+      "qnh_altitude_ft": 25003.373670893838,
+      "station_nm": 40.223360596473945,
+      "t_s": 403.4005418738251,
+      "utc": "2026-11-28T01:06:43.401Z"
+    },
+    {
+      "cas_kt": 249.53641214209333,
+      "fix": "PATMA",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 443.89319265767705,
+      "ias_kt": 249.53641214209333,
+      "leg_id": "AWY Q2 KADUM-PATMA",
+      "mach": 0.7399416064012844,
+      "mass_kg": 63686.46336597556,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 34999.99999373425,
+      "qnh_altitude_ft": 35036.25473638197,
+      "station_nm": 113.41697495176822,
+      "t_s": 985.3726549696223,
+      "utc": "2026-11-28T01:16:25.373Z"
+    },
+    {
+      "cas_kt": 249.56244418318744,
+      "fix": "SADAS",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 431.2903810970093,
+      "ias_kt": 249.56244418318744,
+      "leg_id": "AWY Q2 PATMA-SADAS",
+      "mach": 0.7400121450761219,
+      "mass_kg": 63380.12855362758,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 35000.0,
+      "qnh_altitude_ft": 35036.25474264568,
+      "station_nm": 172.09284572604156,
+      "t_s": 1475.6619194086593,
+      "utc": "2026-11-28T01:24:35.662Z"
+    },
+    {
+      "cas_kt": 249.53731954407093,
+      "fix": "DADEN",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 430.72889787516834,
+      "ias_kt": 249.53731954407093,
+      "leg_id": "AWY Q2 SADAS-DADEN",
+      "mach": 0.7399440652983327,
+      "mass_kg": 63169.20780049745,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 35000.0,
+      "qnh_altitude_ft": 35036.25474264568,
+      "station_nm": 212.6904418362035,
+      "t_s": 1815.0913780290443,
+      "utc": "2026-11-28T01:30:15.091Z"
+    },
+    {
+      "cas_kt": 249.54741714599126,
+      "fix": "LATOM",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 431.3665692948577,
+      "ias_kt": 249.54741714599126,
+      "leg_id": "AWY Q2 DADEN-LATOM",
+      "mach": 0.7399714267731753,
+      "mass_kg": 62896.38178447713,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 35000.0,
+      "qnh_altitude_ft": 35036.25474264568,
+      "station_nm": 265.2639451152263,
+      "t_s": 2255.474659074514,
+      "utc": "2026-11-28T01:37:35.475Z"
+    },
+    {
+      "cas_kt": 249.5270873887554,
+      "fix": "PATNO",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 422.645438298302,
+      "ias_kt": 249.5270873887554,
+      "leg_id": "AWY Q2 LATOM-PATNO",
+      "mach": 0.739916338968419,
+      "mass_kg": 62561.798324486,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 35000.0,
+      "qnh_altitude_ft": 35036.25474264568,
+      "station_nm": 330.1278666226644,
+      "t_s": 2797.1341952602506,
+      "utc": "2026-11-28T01:46:37.134Z"
+    },
+    {
+      "cas_kt": 249.56202560916384,
+      "fix": "BIGBO",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 413.65177634243986,
+      "ias_kt": 249.56202560916384,
+      "leg_id": "AWY Q2 PATNO-BIGBO",
+      "mach": 0.7400110108864126,
+      "mass_kg": 62375.97194149597,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 35000.0,
+      "qnh_altitude_ft": 35036.25474264568,
+      "station_nm": 364.7334716881793,
+      "t_s": 3098.610379153835,
+      "utc": "2026-11-28T01:51:38.610Z"
+    },
+    {
+      "cas_kt": 249.5620171385198,
+      "fix": "TRABE",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 413.7022907784267,
+      "ias_kt": 249.5620171385198,
+      "leg_id": "AWY Q2 BIGBO-TRABE",
+      "mach": 0.7400109879339151,
+      "mass_kg": 62231.954239321014,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 35000.0,
+      "qnh_altitude_ft": 35036.25474264568,
+      "station_nm": 391.6621660437186,
+      "t_s": 3333.337021346446,
+      "utc": "2026-11-28T01:55:33.337Z"
+    },
+    {
+      "cas_kt": 249.5620146571545,
+      "fix": "VIDEN",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 413.72317340566985,
+      "ias_kt": 249.5620146571545,
+      "leg_id": "AWY Q2 TRABE-VIDEN",
+      "mach": 0.7400109812102789,
+      "mass_kg": 62187.90351235254,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 35000.0,
+      "qnh_altitude_ft": 35036.25474264568,
+      "station_nm": 399.90905786065235,
+      "t_s": 3405.220363246667,
+      "utc": "2026-11-28T01:56:45.220Z"
+    },
+    {
+      "cas_kt": 249.56198763329482,
+      "fix": "NIVEN",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 413.36619222439396,
+      "ias_kt": 249.56198763329482,
+      "leg_id": "AWY Q2 VIDEN-NIVEN",
+      "mach": 0.7400109079850228,
+      "mass_kg": 61881.861433678285,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 35000.0,
+      "qnh_altitude_ft": 35036.25474264568,
+      "station_nm": 457.28919619040255,
+      "t_s": 3905.7596423975856,
+      "utc": "2026-11-28T02:05:05.760Z"
+    },
+    {
+      "cas_kt": 249.56197331185916,
+      "fix": "BUVAN",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 413.42977907201964,
+      "ias_kt": 249.56197331185916,
+      "leg_id": "AWY Q2 NIVEN-BUVAN",
+      "mach": 0.740010869178915,
+      "mass_kg": 61644.85174078649,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 35000.0,
+      "qnh_altitude_ft": 35036.25474264568,
+      "station_nm": 501.8887800818526,
+      "t_s": 4294.758595816612,
+      "utc": "2026-11-28T02:11:34.759Z"
+    },
+    {
+      "cas_kt": 249.56196650986482,
+      "fix": "MIBAM",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 413.4970640748345,
+      "ias_kt": 249.56196650986482,
+      "leg_id": "AWY Q2 BUVAN-MIBAM",
+      "mach": 0.7400108507478769,
+      "mass_kg": 61521.49176579724,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 35000.0,
+      "qnh_altitude_ft": 35036.25474264568,
+      "station_nm": 525.1591992515796,
+      "t_s": 4497.698250893187,
+      "utc": "2026-11-28T02:14:57.698Z"
+    },
+    {
+      "cas_kt": 249.5619531786652,
+      "fix": "BIVIM",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 413.5250715628015,
+      "ias_kt": 249.5619531786652,
+      "leg_id": "AWY Q2 MIBAM-BIVIM",
+      "mach": 0.7400108146249633,
+      "mass_kg": 61310.326300263754,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 35000.0,
+      "qnh_altitude_ft": 35036.25474264568,
+      "station_nm": 565.0832263310724,
+      "t_s": 4845.838116946438,
+      "utc": "2026-11-28T02:20:45.838Z"
+    },
+    {
+      "cas_kt": 249.55832644665318,
+      "fix": "TOSCA",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 395.6402407482137,
+      "ias_kt": 249.55832644665318,
+      "leg_id": "STAR BISO1A[BIV1A] #2 TOSCA",
+      "mach": 0.7400009874266331,
+      "mass_kg": 61208.307234004926,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 35000.0,
+      "qnh_altitude_ft": 35036.25474264568,
+      "station_nm": 584.039435503453,
+      "t_s": 5011.904463387988,
+      "utc": "2026-11-28T02:23:31.904Z"
+    },
+    {
+      "cas_kt": 248.31434715539046,
+      "fix": "NB501",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 373.4082810557414,
+      "ias_kt": 248.31434715539046,
+      "leg_id": "STAR BISO1A[BIV1A] #3 NB501",
+      "mach": 0.6965357849456236,
+      "mass_kg": 61180.3166315544,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 32322.335246487575,
+      "qnh_altitude_ft": 32359.46898362058,
+      "station_nm": 597.2522051851277,
+      "t_s": 5135.192202706643,
+      "utc": "2026-11-28T02:25:35.192Z"
+    },
+    {
+      "cas_kt": 242.43167434694666,
+      "fix": "NB502",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 344.2518834314954,
+      "ias_kt": 242.43167434694666,
+      "leg_id": "STAR BISO1A[BIV1A] #4 NB502",
+      "mach": 0.6270070355601549,
+      "mass_kg": 61164.851830025014,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 28309.539584541744,
+      "qnh_altitude_ft": 28347.990598328244,
+      "station_nm": 612.2381645889793,
+      "t_s": 5285.766222559682,
+      "utc": "2026-11-28T02:28:05.766Z"
+    },
+    {
+      "cas_kt": 238.9741793908979,
+      "fix": "NB503",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 342.99833637480333,
+      "ias_kt": 238.9741793908979,
+      "leg_id": "STAR BISO1A[BIV1A] #5 NB503",
+      "mach": 0.5718181054724312,
+      "mass_kg": 61146.29278682288,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 24439.79525195345,
+      "qnh_altitude_ft": 24479.516583068234,
+      "station_nm": 626.5952292086027,
+      "t_s": 5439.253065141713,
+      "utc": "2026-11-28T02:30:39.253Z"
+    },
+    {
+      "cas_kt": 242.52030259321643,
+      "fix": "BISON",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 315.3269117496584,
+      "ias_kt": 242.52030259321643,
+      "leg_id": "STAR BISO1A[BIV1A] #6 BISON",
+      "mach": 0.4818056655314726,
+      "mass_kg": 61081.9167318995,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 14961.819331852465,
+      "qnh_altitude_ft": 15004.651989198044,
+      "station_nm": 666.3763821002054,
+      "t_s": 5858.223498735203,
+      "utc": "2026-11-28T02:37:38.223Z"
+    },
+    {
+      "cas_kt": 248.65060665612793,
+      "fix": "HOBIN",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 308.019912364405,
+      "ias_kt": 248.65060665612793,
+      "leg_id": "STAR BISO1A[11R] #2 HOBIN",
+      "mach": 0.47600011856212177,
+      "mass_kg": 61017.926152252476,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 13029.770750759213,
+      "qnh_altitude_ft": 13073.23763987329,
+      "station_nm": 681.2820162802112,
+      "t_s": 6030.374036149049,
+      "utc": "2026-11-28T02:40:30.374Z"
+    },
+    {
+      "cas_kt": 240.95678331439115,
+      "fix": "MIMON",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 288.24242800128775,
+      "ias_kt": 240.95678331439115,
+      "leg_id": "STAR BISO1A[11R] #3 MIMON",
+      "mach": 0.43982012383845165,
+      "mass_kg": 60993.324648752576,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 10452.951899464006,
+      "qnh_altitude_ft": 10497.264678476055,
+      "station_nm": 690.7841265280668,
+      "t_s": 6144.80953398147,
+      "utc": "2026-11-28T02:42:24.810Z"
+    },
+    {
+      "cas_kt": 213.8796800941187,
+      "fix": "SONTA",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 242.0457727753874,
+      "ias_kt": 213.8796800941187,
+      "leg_id": "STAR BISO1A[11R] #4 SONTA",
+      "mach": 0.3701600861069034,
+      "mass_kg": 60961.47618746908,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 7507.604387857966,
+      "qnh_altitude_ft": 7552.884033324294,
+      "station_nm": 701.5612211120279,
+      "t_s": 6287.232280986822,
+      "utc": "2026-11-28T02:44:47.232Z"
+    },
+    {
+      "cas_kt": 215.83123070555152,
+      "fix": "DONMO",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 231.07918739032706,
+      "ias_kt": 215.83123070555152,
+      "leg_id": "STAR BISO1A[11R] #5 DONMO",
+      "mach": 0.3562820625914736,
+      "mass_kg": 60928.06480159602,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 4923.0188700106555,
+      "qnh_altitude_ft": 4969.146954931273,
+      "station_nm": 711.0879750132718,
+      "t_s": 6431.391081239659,
+      "utc": "2026-11-28T02:47:11.391Z"
+    },
+    {
+      "cas_kt": 218.14118264364663,
+      "fix": "NB369",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 232.50903446922203,
+      "ias_kt": 218.14118264364663,
+      "leg_id": "STAR BISO1A[11R] #6 NB369",
+      "mach": 0.3580196474125631,
+      "mass_kg": 60897.32659799407,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 4606.580901980545,
+      "qnh_altitude_ft": 4652.8128636949705,
+      "station_nm": 715.4892182234704,
+      "t_s": 6499.591244100049,
+      "utc": "2026-11-28T02:48:19.591Z"
+    },
+    {
+      "cas_kt": 218.14056829970286,
+      "fix": "NB368",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 231.96314031088116,
+      "ias_kt": 218.14056829970286,
+      "leg_id": "STAR BISO1A[11R] #7 NB368",
+      "mach": 0.35605776278472745,
+      "mass_kg": 60866.79852865908,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 4302.603797803581,
+      "qnh_altitude_ft": 4348.935545795773,
+      "station_nm": 719.9894148056889,
+      "t_s": 6569.366372531318,
+      "utc": "2026-11-28T02:49:29.366Z"
+    },
+    {
+      "cas_kt": 218.13995868640424,
+      "fix": "NB367",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 231.42202768804933,
+      "ias_kt": 218.13995868640424,
+      "leg_id": "STAR BISO1A[11R] #8 NB367",
+      "mach": 0.35411046668875945,
+      "mass_kg": 60836.1566007459,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 3998.672574927447,
+      "qnh_altitude_ft": 4045.1040941359865,
+      "station_nm": 724.4889485186262,
+      "t_s": 6639.293922903742,
+      "utc": "2026-11-28T02:50:39.294Z"
+    },
+    {
+      "cas_kt": 218.12875868985006,
+      "fix": "NB366",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 230.09155064841573,
+      "ias_kt": 218.12875868985006,
+      "leg_id": "STAR BISO1A[11R] #9 NB366",
+      "mach": 0.3523644342338092,
+      "mass_kg": 60808.110560162226,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 3726.959231467079,
+      "qnh_altitude_ft": 3773.4799457590293,
+      "station_nm": 728.513014620017,
+      "t_s": 6701.975449560506,
+      "utc": "2026-11-28T02:51:41.975Z"
+    },
+    {
+      "cas_kt": 218.11981216743186,
+      "fix": "NB365",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 231.25234845156743,
+      "ias_kt": 218.11981216743186,
+      "leg_id": "STAR BISO1A[11R] #10 NB365",
+      "mach": 0.3502011414300299,
+      "mass_kg": 60772.77170998501,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 3386.547766006129,
+      "qnh_altitude_ft": 3433.1802268493134,
+      "station_nm": 733.5531829431912,
+      "t_s": 6780.7281239600425,
+      "utc": "2026-11-28T02:53:00.728Z"
+    },
+    {
+      "cas_kt": 218.13933603532982,
+      "fix": "NB364",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 232.39151810594012,
+      "ias_kt": 218.13933603532982,
+      "leg_id": "STAR BISO1A[11R] #11 NB364",
+      "mach": 0.34852991425182783,
+      "mass_kg": 60745.1849131461,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 3114.895002660012,
+      "qnh_altitude_ft": 3161.6166387000308,
+      "station_nm": 737.5726929853854,
+      "t_s": 6842.959639416514,
+      "utc": "2026-11-28T02:54:02.960Z"
+    },
+    {
+      "cas_kt": 218.06428925947034,
+      "fix": "NB363",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 230.79332946920516,
+      "ias_kt": 218.06428925947034,
+      "leg_id": "STAR BISO1A[11R] #12 NB363",
+      "mach": 0.34651890365009874,
+      "mass_kg": 60714.78606036127,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 2810.9025467175384,
+      "qnh_altitude_ft": 2857.7239740748314,
+      "station_nm": 742.0730504083082,
+      "t_s": 6912.916259607125,
+      "utc": "2026-11-28T02:55:12.916Z"
+    },
+    {
+      "cas_kt": 197.89828951865363,
+      "fix": "NB362",
+      "flap": 3.0,
+      "gear": 0.0,
+      "ground_speed_kt": 208.14411365286,
+      "ias_kt": 197.89828951865363,
+      "leg_id": "STAR BISO1A[11R] #13 NB362",
+      "mach": 0.31283691154248,
+      "mass_kg": 60690.93584412088,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 2506.9083611691617,
+      "qnh_altitude_ft": 2553.8295804114987,
+      "station_nm": 746.5735370906779,
+      "t_s": 6986.245991770903,
+      "utc": "2026-11-28T02:56:26.246Z"
+    },
+    {
+      "cas_kt": 169.90125935977431,
+      "fix": "NB361",
+      "flap": 5.0,
+      "gear": 1.0,
+      "ground_speed_kt": 177.69035792046205,
+      "ias_kt": 169.90125935977431,
+      "leg_id": "STAR BISO1A[11R] #14 NB361",
+      "mach": 0.2674160474780367,
+      "mass_kg": 60653.65370675239,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 2251.548114409617,
+      "qnh_altitude_ft": 2298.5531605197143,
+      "station_nm": 751.0735920561708,
+      "t_s": 7071.769464715813,
+      "utc": "2026-11-28T02:57:51.769Z"
+    }
+  ],
+  "diagnostics": [],
+  "elapsed_s": 7071.769464715813,
+  "epoch": "2026-11-28T01:00:00.000Z",
+  "eta": "2026-11-28T02:57:51.769Z",
+  "events": [
+    {
+      "detail": "2026-11-28T01:00:00.000Z",
+      "kind": "start",
+      "station_nm": -7.442009481299387e-14,
+      "t_s": 0.0
+    },
+    {
+      "detail": "VNAV path (start): T/D 164.1 NM before the end, DECEL 6.7 NM, 7 segments",
+      "kind": "path",
+      "station_nm": -7.442009481299387e-14,
+      "t_s": 0.0
+    },
+    {
+      "detail": "CLIMB (start)",
+      "kind": "mode",
+      "station_nm": -7.442009481299387e-14,
+      "t_s": 0.0
+    },
+    {
+      "detail": "TSH (ROUTE TSH)",
+      "kind": "crossing",
+      "station_nm": -7.442009481299387e-14,
+      "t_s": 0.0
+    },
+    {
+      "detail": "KADUM (AWY Q2 TSH-KADUM)",
+      "kind": "crossing",
+      "station_nm": 40.223360596473945,
+      "t_s": 403.4005418738251
+    },
+    {
+      "detail": "CRUISE (cruise level capture)",
+      "kind": "mode",
+      "station_nm": 89.0172768346889,
+      "t_s": 791.9097916392465
+    },
+    {
+      "detail": "PATMA (AWY Q2 KADUM-PATMA)",
+      "kind": "crossing",
+      "station_nm": 113.41697495176822,
+      "t_s": 985.3726549696223
+    },
+    {
+      "detail": "SADAS (AWY Q2 PATMA-SADAS)",
+      "kind": "crossing",
+      "station_nm": 172.09284572604156,
+      "t_s": 1475.6619194086593
+    },
+    {
+      "detail": "DADEN (AWY Q2 SADAS-DADEN)",
+      "kind": "crossing",
+      "station_nm": 212.6904418362035,
+      "t_s": 1815.0913780290443
+    },
+    {
+      "detail": "LATOM (AWY Q2 DADEN-LATOM)",
+      "kind": "crossing",
+      "station_nm": 265.2639451152263,
+      "t_s": 2255.474659074514
+    },
+    {
+      "detail": "PATNO (AWY Q2 LATOM-PATNO)",
+      "kind": "crossing",
+      "station_nm": 330.1278666226644,
+      "t_s": 2797.1341952602506
+    },
+    {
+      "detail": "BIGBO (AWY Q2 PATNO-BIGBO)",
+      "kind": "crossing",
+      "station_nm": 364.7334716881793,
+      "t_s": 3098.610379153835
+    },
+    {
+      "detail": "TRABE (AWY Q2 BIGBO-TRABE)",
+      "kind": "crossing",
+      "station_nm": 391.6621660437186,
+      "t_s": 3333.337021346446
+    },
+    {
+      "detail": "VIDEN (AWY Q2 TRABE-VIDEN)",
+      "kind": "crossing",
+      "station_nm": 399.90905786065235,
+      "t_s": 3405.220363246667
+    },
+    {
+      "detail": "NIVEN (AWY Q2 VIDEN-NIVEN)",
+      "kind": "crossing",
+      "station_nm": 457.28919619040255,
+      "t_s": 3905.7596423975856
+    },
+    {
+      "detail": "BUVAN (AWY Q2 NIVEN-BUVAN)",
+      "kind": "crossing",
+      "station_nm": 501.8887800818526,
+      "t_s": 4294.758595816612
+    },
+    {
+      "detail": "MIBAM (AWY Q2 BUVAN-MIBAM)",
+      "kind": "crossing",
+      "station_nm": 525.1591992515796,
+      "t_s": 4497.698250893187
+    },
+    {
+      "detail": "BIVIM (AWY Q2 MIBAM-BIVIM)",
+      "kind": "crossing",
+      "station_nm": 565.0832263310724,
+      "t_s": 4845.838116946438
+    },
+    {
+      "detail": "VNAV path (update before T/D): T/D 163.6 NM before the end, DECEL 5.7 NM, 7 segments",
+      "kind": "path",
+      "station_nm": 566.943535054269,
+      "t_s": 4862.056476496305
+    },
+    {
+      "detail": "TOSCA (STAR BISO1A[BIV1A] #2 TOSCA)",
+      "kind": "crossing",
+      "station_nm": 584.039435503453,
+      "t_s": 5011.904463387988
+    },
+    {
+      "detail": "top of descent",
+      "kind": "phase",
+      "station_nm": 586.974764120119,
+      "t_s": 5038.8153677107985
+    },
+    {
+      "detail": "PATH (descent)",
+      "kind": "mode",
+      "station_nm": 586.974764120119,
+      "t_s": 5038.8153677107985
+    },
+    {
+      "detail": "NB501 (STAR BISO1A[BIV1A] #3 NB501)",
+      "kind": "crossing",
+      "station_nm": 597.2522051851277,
+      "t_s": 5135.192202706643
+    },
+    {
+      "detail": "NB502 (STAR BISO1A[BIV1A] #4 NB502)",
+      "kind": "crossing",
+      "station_nm": 612.2381645889793,
+      "t_s": 5285.766222559682
+    },
+    {
+      "detail": "NB503 (STAR BISO1A[BIV1A] #5 NB503)",
+      "kind": "crossing",
+      "station_nm": 626.5952292086027,
+      "t_s": 5439.253065141713
+    },
+    {
+      "detail": "BISON (STAR BISO1A[BIV1A] #6 BISON)",
+      "kind": "crossing",
+      "station_nm": 666.3763821002054,
+      "t_s": 5858.223498735203
+    },
+    {
+      "detail": "HOBIN (STAR BISO1A[11R] #2 HOBIN)",
+      "kind": "crossing",
+      "station_nm": 681.2820162802112,
+      "t_s": 6030.374036149049
+    },
+    {
+      "detail": "DRAG REQUIRED: speedbrake extend (on the path, 2 kt above the target)",
+      "kind": "drag",
+      "station_nm": 682.928594397971,
+      "t_s": 6049.64475635808
+    },
+    {
+      "detail": "speedbrake at 1",
+      "kind": "actuator",
+      "station_nm": 683.0992301649,
+      "t_s": 6051.64475635808
+    },
+    {
+      "detail": "speedbrake retract (path regained)",
+      "kind": "drag",
+      "station_nm": 683.7164414560194,
+      "t_s": 6059.00092708481
+    },
+    {
+      "detail": "speedbrake at 0",
+      "kind": "actuator",
+      "station_nm": 683.9669803788395,
+      "t_s": 6062.031230115113
+    },
+    {
+      "detail": "DRAG REQUIRED: speedbrake extend (on the path, 2 kt above the target)",
+      "kind": "drag",
+      "station_nm": 688.8842799758996,
+      "t_s": 6121.287302587098
+    },
+    {
+      "detail": "speedbrake at 1",
+      "kind": "actuator",
+      "station_nm": 689.0505075327007,
+      "t_s": 6123.287302587098
+    },
+    {
+      "detail": "speedbrake retract (path regained)",
+      "kind": "drag",
+      "station_nm": 689.824905937404,
+      "t_s": 6132.805291783595
+    },
+    {
+      "detail": "speedbrake at 0",
+      "kind": "actuator",
+      "station_nm": 690.066808020273,
+      "t_s": 6135.835594813898
+    },
+    {
+      "detail": "MIMON (STAR BISO1A[11R] #3 MIMON)",
+      "kind": "crossing",
+      "station_nm": 690.7841265280668,
+      "t_s": 6144.80953398147
+    },
+    {
+      "detail": "DRAG REQUIRED: speedbrake extend (on the path, 7.53 kt above the target)",
+      "kind": "drag",
+      "station_nm": 694.8468491029672,
+      "t_s": 6195.348160131479
+    },
+    {
+      "detail": "speedbrake at 1",
+      "kind": "actuator",
+      "station_nm": 695.0081048040627,
+      "t_s": 6197.348160131479
+    },
+    {
+      "detail": "speedbrake retract (path regained)",
+      "kind": "drag",
+      "station_nm": 696.745631788166,
+      "t_s": 6219.934290481393
+    },
+    {
+      "detail": "speedbrake at 0",
+      "kind": "actuator",
+      "station_nm": 696.9690624354977,
+      "t_s": 6222.964593511696
+    },
+    {
+      "detail": "DRAG REQUIRED: speedbrake extend (on the path, 6.64 kt above the target)",
+      "kind": "drag",
+      "station_nm": 698.7875945040103,
+      "t_s": 6247.516947277482
+    },
+    {
+      "detail": "speedbrake at 1",
+      "kind": "actuator",
+      "station_nm": 698.9361551572696,
+      "t_s": 6249.516947277482
+    },
+    {
+      "detail": "speedbrake retract (path regained)",
+      "kind": "drag",
+      "station_nm": 700.7293016088851,
+      "t_s": 6274.893805414766
+    },
+    {
+      "detail": "speedbrake at 0",
+      "kind": "actuator",
+      "station_nm": 700.9335383362912,
+      "t_s": 6277.924108445069
+    },
+    {
+      "detail": "SONTA (STAR BISO1A[11R] #4 SONTA)",
+      "kind": "crossing",
+      "station_nm": 701.5612211120279,
+      "t_s": 6287.232280986822
+    },
+    {
+      "detail": "DRAG REQUIRED: speedbrake extend (on the path, 2 kt above the target)",
+      "kind": "drag",
+      "station_nm": 704.3533344544225,
+      "t_s": 6328.644032390474
+    },
+    {
+      "detail": "speedbrake at 1",
+      "kind": "actuator",
+      "station_nm": 704.4889105375191,
+      "t_s": 6330.644032390474
+    },
+    {
+      "detail": "speedbrake retract (path regained)",
+      "kind": "drag",
+      "station_nm": 705.0702521965414,
+      "t_s": 6339.384902594923
+    },
+    {
+      "detail": "speedbrake at 0",
+      "kind": "actuator",
+      "station_nm": 705.2681633218425,
+      "t_s": 6342.415205625226
+    },
+    {
+      "detail": "DRAG REQUIRED: speedbrake extend (on the path, 2 kt above the target)",
+      "kind": "drag",
+      "station_nm": 708.2664574271413,
+      "t_s": 6387.825368277045
+    },
+    {
+      "detail": "speedbrake at 1",
+      "kind": "actuator",
+      "station_nm": 708.3995771874906,
+      "t_s": 6389.825368277045
+    },
+    {
+      "detail": "speedbrake retract (path regained)",
+      "kind": "drag",
+      "station_nm": 708.967880051735,
+      "t_s": 6398.528743577429
+    },
+    {
+      "detail": "speedbrake at 0",
+      "kind": "actuator",
+      "station_nm": 709.1621856017375,
+      "t_s": 6401.559046607732
+    },
+    {
+      "detail": "DONMO (STAR BISO1A[11R] #5 DONMO)",
+      "kind": "crossing",
+      "station_nm": 711.0879750132718,
+      "t_s": 6431.391081239659
+    },
+    {
+      "detail": "NB369 (STAR BISO1A[11R] #6 NB369)",
+      "kind": "crossing",
+      "station_nm": 715.4892182234704,
+      "t_s": 6499.591244100049
+    },
+    {
+      "detail": "NB368 (STAR BISO1A[11R] #7 NB368)",
+      "kind": "crossing",
+      "station_nm": 719.9894148056889,
+      "t_s": 6569.366372531318
+    },
+    {
+      "detail": "NB367 (STAR BISO1A[11R] #8 NB367)",
+      "kind": "crossing",
+      "station_nm": 724.4889485186262,
+      "t_s": 6639.293922903742
+    },
+    {
+      "detail": "NB366 (STAR BISO1A[11R] #9 NB366)",
+      "kind": "crossing",
+      "station_nm": 728.513014620017,
+      "t_s": 6701.975449560506
+    },
+    {
+      "detail": "NB365 (STAR BISO1A[11R] #10 NB365)",
+      "kind": "crossing",
+      "station_nm": 733.5531829431912,
+      "t_s": 6780.7281239600425
+    },
+    {
+      "detail": "NB364 (STAR BISO1A[11R] #11 NB364)",
+      "kind": "crossing",
+      "station_nm": 737.5726929853854,
+      "t_s": 6842.959639416514
+    },
+    {
+      "detail": "NB363 (STAR BISO1A[11R] #12 NB363)",
+      "kind": "crossing",
+      "station_nm": 742.0730504083082,
+      "t_s": 6912.916259607125
+    },
+    {
+      "detail": "deceleration onset (F1>F5>F15>GEAR)",
+      "kind": "phase",
+      "station_nm": 745.3327560119934,
+      "t_s": 6965.130746754403
+    },
+    {
+      "detail": "flap 1 selected",
+      "kind": "config",
+      "station_nm": 745.3327560119934,
+      "t_s": 6965.130746754403
+    },
+    {
+      "detail": "flap 5 selected",
+      "kind": "config",
+      "station_nm": 745.3327560119934,
+      "t_s": 6965.130746754403
+    },
+    {
+      "detail": "flap at 3",
+      "kind": "actuator",
+      "station_nm": 746.3350938011204,
+      "t_s": 6982.130746754403
+    },
+    {
+      "detail": "NB362 (STAR BISO1A[11R] #13 NB362)",
+      "kind": "crossing",
+      "station_nm": 746.5735370906779,
+      "t_s": 6986.245991770903
+    },
+    {
+      "detail": "flap 15 selected",
+      "kind": "config",
+      "station_nm": 747.0639137708114,
+      "t_s": 6994.769386641131
+    },
+    {
+      "detail": "gear down selected",
+      "kind": "config",
+      "station_nm": 747.0639137708114,
+      "t_s": 6994.769386641131
+    },
+    {
+      "detail": "flap at 5",
+      "kind": "actuator",
+      "station_nm": 747.5169354098937,
+      "t_s": 7002.769386641131
+    },
+    {
+      "detail": "gear at 1",
+      "kind": "actuator",
+      "station_nm": 747.5169354098937,
+      "t_s": 7002.769386641131
+    },
+    {
+      "detail": "NB361 (STAR BISO1A[11R] #14 NB361)",
+      "kind": "crossing",
+      "station_nm": 751.0735920561708,
+      "t_s": 7071.769464715813
+    },
+    {
+      "detail": "gate NB361",
+      "kind": "terminate",
+      "station_nm": 751.0735920561708,
+      "t_s": 7071.769464715813
+    }
+  ],
+  "feasible": true,
+  "fuel_used_kg": 4346.34629324761,
+  "margins": [
+    {
+      "id": "envelope.vmo",
+      "informational": false,
+      "kind": "placard",
+      "leg_id": "AWY Q2 KADUM-PATMA",
+      "margin": 61.05381375594886,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 587.4005418738251,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.mmo",
+      "informational": false,
+      "kind": "placard",
+      "leg_id": "AWY Q2 KADUM-PATMA",
+      "margin": 0.07911070726118152,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 631.4005418738251,
+      "tolerance": 0.0001,
+      "unit": "Mach"
+    },
+    {
+      "id": "envelope.min_speed",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "STAR BISO1A[11R] #13 NB362",
+      "margin": 8.654578092482021,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6965.130746754403,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.lift",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "STAR BISO1A[11R] #4 SONTA",
+      "margin": 0.7472505071513376,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6274.893805414766,
+      "tolerance": 0.001,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.buffet",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "AWY Q2 PATMA-SADAS",
+      "margin": 0.3360586998757549,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 979.9097916392465,
+      "tolerance": 0.001,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.bank",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "STAR BISO1A[BIV1A] #3 NB501",
+      "margin": 10.56212982801609,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 5042.8153677107985,
+      "tolerance": 0.05,
+      "unit": "deg"
+    },
+    {
+      "id": "envelope.bank_available",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "STAR BISO1A[BIV1A] #3 NB501",
+      "margin": 9.122153762208722,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 4990.056476496305,
+      "tolerance": 0.05,
+      "unit": "deg"
+    },
+    {
+      "id": "envelope.load",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "STAR BISO1A[11R] #14 NB361",
+      "margin": 0.9685315358895628,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 7054.769386641131,
+      "tolerance": 0.001,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.ceiling",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "AWY Q2 PATMA-SADAS",
+      "margin": 6000.000000000004,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 1137.3726549696223,
+      "tolerance": 1.0,
+      "unit": "ft"
+    },
+    {
+      "id": "envelope.speed_limit",
+      "informational": false,
+      "kind": "procedure",
+      "leg_id": "STAR BISO1A[11R] #4 SONTA",
+      "margin": 2.6249737987152386,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6195.348160131479,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "route.corridor",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "STAR BISO1A[BIV1A] #3 NB501",
+      "margin": 0.9767248263221745,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 5052.8153677107985,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.ROUTE TSH",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "ROUTE TSH",
+      "margin": 2.0,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 0.0,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.AWY Q2 TSH-KADUM",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "AWY Q2 TSH-KADUM",
+      "margin": 1.9996458615445438,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 403.4005418738251,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "envelope.buffet_reserve",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "AWY Q2 KADUM-PATMA",
+      "margin": 0.09610823972715421,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 847.9097916392465,
+      "tolerance": 0.001,
+      "unit": "g"
+    },
+    {
+      "id": "passage.AWY Q2 KADUM-PATMA",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "AWY Q2 KADUM-PATMA",
+      "margin": 1.9943837810338934,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 985.3726549696223,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.AWY Q2 PATMA-SADAS",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "AWY Q2 PATMA-SADAS",
+      "margin": 1.9999995033475986,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 1475.6619194086593,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.AWY Q2 SADAS-DADEN",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "AWY Q2 SADAS-DADEN",
+      "margin": 1.9978554721775317,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 1815.0913780290443,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.AWY Q2 DADEN-LATOM",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "AWY Q2 DADEN-LATOM",
+      "margin": 1.9969827711281827,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 2255.474659074514,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.AWY Q2 LATOM-PATNO",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "AWY Q2 LATOM-PATNO",
+      "margin": 1.991255097043137,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 2797.1341952602506,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.AWY Q2 PATNO-BIGBO",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "AWY Q2 PATNO-BIGBO",
+      "margin": 1.9999908263746702,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 3098.610379153835,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.AWY Q2 BIGBO-TRABE",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "AWY Q2 BIGBO-TRABE",
+      "margin": 1.9999909039887467,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 3333.337021346446,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.AWY Q2 TRABE-VIDEN",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "AWY Q2 TRABE-VIDEN",
+      "margin": 1.9999857545390316,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 3405.220363246667,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.AWY Q2 VIDEN-NIVEN",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "AWY Q2 VIDEN-NIVEN",
+      "margin": 1.9999908556209014,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 3905.7596423975856,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.AWY Q2 NIVEN-BUVAN",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "AWY Q2 NIVEN-BUVAN",
+      "margin": 1.9999909840603234,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 4294.758595816612,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.AWY Q2 BUVAN-MIBAM",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "AWY Q2 BUVAN-MIBAM",
+      "margin": 1.9999910741172104,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 4497.698250893187,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.AWY Q2 MIBAM-BIVIM",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "AWY Q2 MIBAM-BIVIM",
+      "margin": 0.9999911123784416,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 4845.838116946438,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "alt.AWY Q2 MIBAM-BIVIM",
+      "informational": false,
+      "kind": "altitude",
+      "leg_id": "AWY Q2 MIBAM-BIVIM",
+      "margin": 11999.999999999998,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 4845.838116946438,
+      "tolerance": 1.0,
+      "unit": "ft"
+    },
+    {
+      "id": "passage.STAR BISO1A[BIV1A] #2 TOSCA",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "STAR BISO1A[BIV1A] #2 TOSCA",
+      "margin": 0.9973154548053726,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 5011.904463387988,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "speed.STAR BISO1A[BIV1A] #2 TOSCA",
+      "informational": false,
+      "kind": "speed",
+      "leg_id": "STAR BISO1A[BIV1A] #2 TOSCA",
+      "margin": 15.441673553346819,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 5011.904463387988,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "procedure.speed_persistence.STAR BISO1A[BIV1A] #2 TOSCA",
+      "informational": false,
+      "kind": "speed",
+      "leg_id": "STAR BISO1A[BIV1A] #2 TOSCA",
+      "margin": 14.904845503210373,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 5046.8153677107985,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "vnav.path_deviation",
+      "informational": true,
+      "kind": "vnav",
+      "leg_id": "STAR BISO1A[BIV1A] #3 NB501",
+      "margin": 154.03167995699351,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 5042.8153677107985,
+      "tolerance": 1.0,
+      "unit": "ft"
+    },
+    {
+      "id": "passage.STAR BISO1A[BIV1A] #3 NB501",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "STAR BISO1A[BIV1A] #3 NB501",
+      "margin": 0.9923931906271848,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 5135.192202706643,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.STAR BISO1A[BIV1A] #4 NB502",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "STAR BISO1A[BIV1A] #4 NB502",
+      "margin": 0.989578145738538,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 5285.766222559682,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "speed.STAR BISO1A[BIV1A] #4 NB502",
+      "informational": false,
+      "kind": "speed",
+      "leg_id": "STAR BISO1A[BIV1A] #4 NB502",
+      "margin": 7.568325653053332,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 5285.766222559682,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "procedure.speed_persistence.STAR BISO1A[BIV1A] #4 NB502",
+      "informational": false,
+      "kind": "speed",
+      "leg_id": "STAR BISO1A[BIV1A] #4 NB502",
+      "margin": -3.1405213683174774e-05,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6049.64475635808,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "passage.STAR BISO1A[BIV1A] #5 NB503",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "STAR BISO1A[BIV1A] #5 NB503",
+      "margin": 0.9997637234488113,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 5439.253065141713,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.STAR BISO1A[BIV1A] #6 BISON",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "STAR BISO1A[BIV1A] #6 BISON",
+      "margin": 0.9932600134710802,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 5858.223498735203,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "alt.STAR BISO1A[BIV1A] #6 BISON",
+      "informational": false,
+      "kind": "altitude",
+      "leg_id": "STAR BISO1A[BIV1A] #6 BISON",
+      "margin": 38.18066814753527,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 5858.223498735203,
+      "tolerance": 1.0,
+      "unit": "ft"
+    },
+    {
+      "id": "passage.STAR BISO1A[11R] #2 HOBIN",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "STAR BISO1A[11R] #2 HOBIN",
+      "margin": 0.9999235996057696,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6030.374036149049,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "alt.STAR BISO1A[11R] #2 HOBIN",
+      "informational": false,
+      "kind": "altitude",
+      "leg_id": "STAR BISO1A[11R] #2 HOBIN",
+      "margin": 29.770750759213996,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6030.374036149049,
+      "tolerance": 1.0,
+      "unit": "ft"
+    },
+    {
+      "id": "config.speedbrake_flap",
+      "informational": false,
+      "kind": "configuration",
+      "leg_id": "STAR BISO1A[11R] #3 MIMON",
+      "margin": 4.0,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6051.64475635808,
+      "tolerance": 1e-06,
+      "unit": "detent"
+    },
+    {
+      "id": "passage.STAR BISO1A[11R] #3 MIMON",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "STAR BISO1A[11R] #3 MIMON",
+      "margin": 0.9995038588847222,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6144.80953398147,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.STAR BISO1A[11R] #4 SONTA",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "STAR BISO1A[11R] #4 SONTA",
+      "margin": 0.9933304368701367,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6287.232280986822,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "alt.STAR BISO1A[11R] #4 SONTA",
+      "informational": false,
+      "kind": "altitude",
+      "leg_id": "STAR BISO1A[11R] #4 SONTA",
+      "margin": 1552.8840333242936,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6287.232280986822,
+      "tolerance": 1.0,
+      "unit": "ft"
+    },
+    {
+      "id": "speed.STAR BISO1A[11R] #4 SONTA",
+      "informational": false,
+      "kind": "speed",
+      "leg_id": "STAR BISO1A[11R] #4 SONTA",
+      "margin": 6.120319905881307,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6287.232280986822,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "procedure.speed_persistence.STAR BISO1A[11R] #4 SONTA",
+      "informational": false,
+      "kind": "speed",
+      "leg_id": "STAR BISO1A[11R] #4 SONTA",
+      "margin": -2.292766408694578e-11,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6387.825368277045,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "passage.STAR BISO1A[11R] #5 DONMO",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "STAR BISO1A[11R] #5 DONMO",
+      "margin": 0.9927428182660287,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6431.391081239659,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "alt.STAR BISO1A[11R] #5 DONMO",
+      "informational": false,
+      "kind": "altitude",
+      "leg_id": "STAR BISO1A[11R] #5 DONMO",
+      "margin": 30.853045068726452,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6431.391081239659,
+      "tolerance": 1.0,
+      "unit": "ft"
+    },
+    {
+      "id": "passage.STAR BISO1A[11R] #6 NB369",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "STAR BISO1A[11R] #6 NB369",
+      "margin": 0.9996739781536471,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6499.591244100049,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.STAR BISO1A[11R] #7 NB368",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "STAR BISO1A[11R] #7 NB368",
+      "margin": 0.9999983082367269,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6569.366372531318,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.STAR BISO1A[11R] #8 NB367",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "STAR BISO1A[11R] #8 NB367",
+      "margin": 0.9999962411367648,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6639.293922903742,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.STAR BISO1A[11R] #9 NB366",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "STAR BISO1A[11R] #9 NB366",
+      "margin": 0.9977970165749077,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6701.975449560506,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.STAR BISO1A[11R] #10 NB365",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "STAR BISO1A[11R] #10 NB365",
+      "margin": 0.9982346584377987,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6780.7281239600425,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.STAR BISO1A[11R] #11 NB364",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "STAR BISO1A[11R] #11 NB364",
+      "margin": 0.9985146582851775,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6842.959639416514,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.STAR BISO1A[11R] #12 NB363",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "STAR BISO1A[11R] #12 NB363",
+      "margin": 0.9999969993975835,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6912.916259607125,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "envelope.vfe",
+      "informational": false,
+      "kind": "placard",
+      "leg_id": "STAR BISO1A[11R] #14 NB361",
+      "margin": 7.056081028650934,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 7000.769386641131,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "passage.STAR BISO1A[11R] #13 NB362",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "STAR BISO1A[11R] #13 NB362",
+      "margin": 0.9997994251385673,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6986.245991770903,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "speed.STAR BISO1A[11R] #13 NB362",
+      "informational": false,
+      "kind": "speed",
+      "leg_id": "STAR BISO1A[11R] #13 NB362",
+      "margin": 2.101710481346379,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6986.245991770903,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "procedure.speed_persistence.STAR BISO1A[11R] #13 NB362",
+      "informational": false,
+      "kind": "speed",
+      "leg_id": "STAR BISO1A[11R] #13 NB362",
+      "margin": 2.101710481346379,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6986.245991770903,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.vlo_extend",
+      "informational": false,
+      "kind": "placard",
+      "leg_id": "STAR BISO1A[11R] #14 NB361",
+      "margin": 74.00012007902943,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6994.769386641131,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.vle",
+      "informational": false,
+      "kind": "placard",
+      "leg_id": "STAR BISO1A[11R] #14 NB361",
+      "margin": 124.79884456484086,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 6996.769386641131,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "passage.STAR BISO1A[11R] #14 NB361",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "STAR BISO1A[11R] #14 NB361",
+      "margin": 0.9998852473360366,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 7071.769464715813,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "alt.STAR BISO1A[11R] #14 NB361",
+      "informational": false,
+      "kind": "altitude",
+      "leg_id": "STAR BISO1A[11R] #14 NB361",
+      "margin": 298.55316051971425,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 7071.769464715813,
+      "tolerance": 1.0,
+      "unit": "ft"
+    },
+    {
+      "id": "gate.altitude",
+      "informational": false,
+      "kind": "altitude",
+      "leg_id": "STAR BISO1A[11R] #14 NB361",
+      "margin": 298.55316051971425,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 7071.769464715813,
+      "tolerance": 1.0,
+      "unit": "ft"
+    },
+    {
+      "id": "gate.speed",
+      "informational": false,
+      "kind": "speed",
+      "leg_id": "STAR BISO1A[11R] #14 NB361",
+      "margin": 15.09874064022568,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 7071.769464715813,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "gate.flap",
+      "informational": false,
+      "kind": "configuration",
+      "leg_id": "STAR BISO1A[11R] #14 NB361",
+      "margin": 0.0,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 7071.769464715813,
+      "tolerance": 1e-09,
+      "unit": "detent"
+    },
+    {
+      "id": "gate.gear",
+      "informational": false,
+      "kind": "configuration",
+      "leg_id": "STAR BISO1A[11R] #14 NB361",
+      "margin": 0.0,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 7071.769464715813,
+      "tolerance": 1e-09,
+      "unit": "fraction"
+    },
+    {
+      "id": "gate.speedbrake",
+      "informational": false,
+      "kind": "configuration",
+      "leg_id": "STAR BISO1A[11R] #14 NB361",
+      "margin": -0.0,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 7071.769464715813,
+      "tolerance": 1e-09,
+      "unit": "fraction"
+    },
+    {
+      "id": "fuel.reserve",
+      "informational": false,
+      "kind": "fuel",
+      "leg_id": "STAR BISO1A[11R] #14 NB361",
+      "margin": 1203.6537067523896,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 7071.769464715813,
+      "tolerance": 0.1,
+      "unit": "kg"
+    },
+    {
+      "id": "mass.landing",
+      "informational": false,
+      "kind": "mass",
+      "leg_id": "STAR BISO1A[11R] #14 NB361",
+      "margin": 5796.34629324761,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 7071.769464715813,
+      "tolerance": 0.1,
+      "unit": "kg"
+    }
+  ],
+  "objective": {
+    "fuel_kg": 4346.34629324761,
+    "soft_penalty_kg": 0.0,
+    "time_cost_kg_per_s": 0.0,
+    "time_s": 7071.769464715813,
+    "total": 4346.34629324761
+  },
+  "profile": {
+    "config_sequence": 1,
+    "cruise_mach": 0.74,
+    "cruise_pressure_altitude_ft": 35000.0,
+    "decel_station_nm": 745.3327560119934,
+    "description": "FL350 M0.740, VNAV PATH descent 250 kt, T/D 164.1 NM before gate, decel 5.7 NM before gate, config F1>F5>F15>GEAR",
+    "tod_station_nm": 586.974764120119
+  },
+  "schema": "strangetide.result/1",
+  "status": "reached_gate",
+  "unable": [],
+  "versions": {
+    "integrator": "RK4 (event-aligned)",
+    "model": "B738-PRIOR@0.1.0",
+    "weather": "scenario-column-weather/1"
+  },
+  "vertical_path": {
+    "builds": 2,
+    "built_nm_to_go": 184.1300570018642,
+    "constraints": [
+      {
+        "fix": "BISON",
+        "nm_to_go": 84.69721005497286,
+        "path_pressure_altitude_ft": 14949.999999999985,
+        "pinned": true,
+        "published": "at or below FL150"
+      },
+      {
+        "fix": "HOBIN",
+        "nm_to_go": 69.79157783537457,
+        "path_pressure_altitude_ft": 13050.0,
+        "pinned": true,
+        "published": "at or above FL130"
+      },
+      {
+        "fix": "SONTA",
+        "nm_to_go": 49.512370951164066,
+        "path_pressure_altitude_ft": 7507.591466169971,
+        "pinned": false,
+        "published": "at or above 6000 ft"
+      },
+      {
+        "fix": "DONMO",
+        "nm_to_go": 39.98561707413433,
+        "path_pressure_altitude_ft": 4903.88204650528,
+        "pinned": true,
+        "published": "between 4000 ft and 5000 ft"
+      }
+    ],
+    "cruise_pressure_altitude_ft": 35000.0,
+    "decel_nm_to_go": 5.74083604810852,
+    "markers": [
+      {
+        "cas_kt": 249.4630122380569,
+        "detail": "",
+        "kind": "T/D",
+        "nm_to_go": 163.61035301870155,
+        "pressure_altitude_ft": 35000.0
+      },
+      {
+        "cas_kt": 248.87387554984397,
+        "detail": "deceleration",
+        "kind": "SPD",
+        "nm_to_go": 140.69721005497286,
+        "pressure_altitude_ft": 28777.290056981208
+      },
+      {
+        "cas_kt": 247.00408471735994,
+        "detail": "at 247 kt",
+        "kind": "SPD",
+        "nm_to_go": 139.69721005497286,
+        "pressure_altitude_ft": 28578.947766264075
+      },
+      {
+        "cas_kt": 200.9899776403816,
+        "detail": "approach deceleration",
+        "kind": "DECEL",
+        "nm_to_go": 5.74083604810852,
+        "pressure_altitude_ft": 2590.732899841917
+      },
+      {
+        "cas_kt": 170.00000000000006,
+        "detail": "end of descent",
+        "kind": "E/D",
+        "nm_to_go": 0.0,
+        "pressure_altitude_ft": 2252.9954289984935
+      }
+    ],
+    "notes": [],
+    "points_station_nm_alt_ft_cas_kt_kind": [
+      [
+        587.4632390374317,
+        35000.0,
+        249.4630122380569,
+        "cruise"
+      ],
+      [
+        588.3763820011603,
+        34727.839560961635,
+        250.0278403741381,
+        "idle"
+      ],
+      [
+        589.3763820011603,
+        34458.30473167348,
+        250.0270087504193,
+        "idle"
+      ],
+      [
+        590.3763820011603,
+        34188.31725800991,
+        250.02621837988076,
+        "idle"
+      ],
+      [
+        591.3763820011603,
+        33917.893652398634,
+        250.02547783330527,
+        "idle"
+      ],
+      [
+        592.3763820011603,
+        33647.13205936635,
+        250.02469929924203,
+        "idle"
+      ],
+      [
+        593.3763820011603,
+        33376.11436189647,
+        250.02394357773193,
+        "idle"
+      ],
+      [
+        594.3763820011603,
+        33104.84539758158,
+        250.02321042907434,
+        "idle"
+      ],
+      [
+        595.3763820011603,
+        32833.33108295791,
+        250.02247646908313,
+        "idle"
+      ],
+      [
+        596.3763820011603,
+        32561.56799150873,
+        250.02139463352742,
+        "idle"
+      ],
+      [
+        597.3763820011603,
+        32289.1597886357,
+        250.02123178098233,
+        "idle"
+      ],
+      [
+        598.3763820011603,
+        32016.246316316367,
+        250.0205520580002,
+        "idle"
+      ],
+      [
+        599.3763820011603,
+        31743.184995933923,
+        250.01991371911154,
+        "idle"
+      ],
+      [
+        600.3763820011603,
+        31469.967012655645,
+        250.0192948134934,
+        "idle"
+      ],
+      [
+        601.3763820011603,
+        31196.59785942101,
+        250.0186947967807,
+        "idle"
+      ],
+      [
+        602.3763820011603,
+        30923.083059870336,
+        250.01811313713915,
+        "idle"
+      ],
+      [
+        603.3763820011603,
+        30649.428166756003,
+        250.01754931511115,
+        "idle"
+      ],
+      [
+        604.3763820011603,
+        30375.638760357037,
+        250.0170028234233,
+        "idle"
+      ],
+      [
+        605.3763820011603,
+        30101.720446766583,
+        250.01647316996693,
+        "idle"
+      ],
+      [
+        606.3763820011603,
+        29827.67886869559,
+        250.01595957426284,
+        "idle"
+      ],
+      [
+        607.3763820011603,
+        29553.51854714866,
+        250.01548895741053,
+        "idle"
+      ],
+      [
+        608.3763820011603,
+        29279.27717495066,
+        250.01488444834868,
+        "idle"
+      ],
+      [
+        609.3763820011603,
+        29004.50093029626,
+        250.0262722645561,
+        "idle"
+      ],
+      [
+        610.3763820011603,
+        28777.290056981208,
+        248.87387554984397,
+        "idle"
+      ],
+      [
+        611.3763820011603,
+        28578.947766264075,
+        247.00408471735994,
+        "decel"
+      ],
+      [
+        612.3763820011603,
+        28264.93947842859,
+        248.01333474708318,
+        "idle"
+      ],
+      [
+        613.3763820011603,
+        27992.790297610827,
+        248.0121530904329,
+        "idle"
+      ],
+      [
+        614.3763820011603,
+        27721.358790238337,
+        248.01177515556472,
+        "idle"
+      ],
+      [
+        615.3763820011603,
+        27449.926315709137,
+        248.0114091614816,
+        "idle"
+      ],
+      [
+        616.3763820011603,
+        27178.49844727264,
+        248.0110547442873,
+        "idle"
+      ],
+      [
+        617.3763820011603,
+        26907.080756563984,
+        248.0107115508391,
+        "idle"
+      ],
+      [
+        618.3763820011603,
+        26635.67881647289,
+        248.01037912583263,
+        "idle"
+      ],
+      [
+        619.3763820011603,
+        26364.297618864824,
+        248.01007205331194,
+        "idle"
+      ],
+      [
+        620.3763820011603,
+        26092.960501675087,
+        248.00976230138582,
+        "idle"
+      ],
+      [
+        621.3763820011603,
+        25821.69896582536,
+        248.0095348921759,
+        "idle"
+      ],
+      [
+        622.3763820011603,
+        25550.594391217703,
+        248.01030719093274,
+        "idle"
+      ],
+      [
+        623.3763820011603,
+        25281.086285241912,
+        248.0102002340897,
+        "idle"
+      ],
+      [
+        624.3763820011603,
+        25014.740879012094,
+        248.01001170856824,
+        "idle"
+      ],
+      [
+        625.3763820011603,
+        24752.12663977379,
+        248.00974453829102,
+        "idle"
+      ],
+      [
+        626.3763820011603,
+        24493.625271552166,
+        248.00940593179874,
+        "idle"
+      ],
+      [
+        627.3763820011603,
+        24239.42256471875,
+        248.00900639823755,
+        "idle"
+      ],
+      [
+        628.3763820011603,
+        23989.51034329756,
+        248.00855859472713,
+        "idle"
+      ],
+      [
+        629.3763820011603,
+        23743.697790220776,
+        248.0080792716878,
+        "idle"
+      ],
+      [
+        630.3763820011603,
+        23501.649643393837,
+        248.00705035173849,
+        "idle"
+      ],
+      [
+        631.3763820011603,
+        23262.168632860787,
+        248.00619796911624,
+        "idle"
+      ],
+      [
+        632.3763820011603,
+        23023.463214588104,
+        248.0060459314958,
+        "idle"
+      ],
+      [
+        633.3763820011603,
+        22784.761928909917,
+        248.00588286362108,
+        "idle"
+      ],
+      [
+        634.3763820011603,
+        22546.09127415586,
+        248.00572417982153,
+        "idle"
+      ],
+      [
+        635.3763820011603,
+        22307.45963808869,
+        248.00556996031173,
+        "idle"
+      ],
+      [
+        636.3763820011603,
+        22068.869220359105,
+        248.00542007917423,
+        "idle"
+      ],
+      [
+        637.3763820011603,
+        21830.322206750534,
+        248.00527441390975,
+        "idle"
+      ],
+      [
+        638.3763820011603,
+        21591.82076890678,
+        248.00513284535404,
+        "idle"
+      ],
+      [
+        639.3763820011603,
+        21353.367064068112,
+        248.0049952575952,
+        "idle"
+      ],
+      [
+        640.3763820011603,
+        21114.96323481599,
+        248.00486153789382,
+        "idle"
+      ],
+      [
+        641.3763820011603,
+        20876.61140882603,
+        248.00473157660247,
+        "idle"
+      ],
+      [
+        642.3763820011603,
+        20638.313698629358,
+        248.0046052670896,
+        "idle"
+      ],
+      [
+        643.3763820011603,
+        20400.072201382136,
+        248.0044825056618,
+        "idle"
+      ],
+      [
+        644.3763820011603,
+        20161.8889986362,
+        248.00436319170666,
+        "idle"
+      ],
+      [
+        645.3763820011603,
+        19923.76615807504,
+        248.00424716807927,
+        "idle"
+      ],
+      [
+        646.3763820011603,
+        19685.705226801274,
+        248.00414953749413,
+        "idle"
+      ],
+      [
+        647.3763820011603,
+        19447.736555580104,
+        248.0040380424051,
+        "idle"
+      ],
+      [
+        648.3763820011603,
+        19209.88873112144,
+        248.00393058937635,
+        "idle"
+      ],
+      [
+        649.3763820011603,
+        18972.163971891143,
+        248.00382618850085,
+        "idle"
+      ],
+      [
+        650.3763820011603,
+        18734.564252026037,
+        248.00372475086462,
+        "idle"
+      ],
+      [
+        651.3763820011603,
+        18497.09152653659,
+        248.00362619011955,
+        "idle"
+      ],
+      [
+        652.3763820011603,
+        18259.74773118403,
+        248.0035304224162,
+        "idle"
+      ],
+      [
+        653.3763820011603,
+        18022.534782365285,
+        248.00343736633252,
+        "idle"
+      ],
+      [
+        654.3763820011603,
+        17785.454577005374,
+        248.00334694280767,
+        "idle"
+      ],
+      [
+        655.3763820011603,
+        17548.508992457224,
+        248.00325907507747,
+        "idle"
+      ],
+      [
+        656.3763820011603,
+        17311.699886409013,
+        248.00317368860917,
+        "idle"
+      ],
+      [
+        657.3763820011603,
+        17075.029096797924,
+        248.00309071106105,
+        "idle"
+      ],
+      [
+        658.3763820011603,
+        16838.498441973552,
+        248.00301006425323,
+        "idle"
+      ],
+      [
+        659.3763820011603,
+        16602.109635516426,
+        248.00293442945932,
+        "idle"
+      ],
+      [
+        660.3763820011603,
+        16365.869099960662,
+        248.0028691007738,
+        "idle"
+      ],
+      [
+        661.3763820011603,
+        16129.808708489232,
+        248.00279425365267,
+        "idle"
+      ],
+      [
+        662.3763820011603,
+        15893.954670285733,
+        248.0027215366043,
+        "idle"
+      ],
+      [
+        663.3763820011603,
+        15658.308633684843,
+        248.0026514326092,
+        "idle"
+      ],
+      [
+        664.3763820011603,
+        15422.87860943731,
+        248.00237108168145,
+        "idle"
+      ],
+      [
+        665.3763820011603,
+        15187.280556144502,
+        248.00170029932457,
+        "idle"
+      ],
+      [
+        666.3763820011603,
+        14949.999999999985,
+        247.99999999999997,
+        "idle"
+      ],
+      [
+        667.2820142207586,
+        14834.560333175634,
+        247.99999999999997,
+        "geometric"
+      ],
+      [
+        668.2820142207586,
+        14707.091737948804,
+        248.00000000000006,
+        "geometric"
+      ],
+      [
+        669.2820142207586,
+        14579.623142721974,
+        247.99999999999997,
+        "geometric"
+      ],
+      [
+        670.2820142207586,
+        14452.154547495144,
+        247.99999999999997,
+        "geometric"
+      ],
+      [
+        671.2820142207586,
+        14324.685952268312,
+        248.00000000000006,
+        "geometric"
+      ],
+      [
+        672.2820142207586,
+        14197.217357041482,
+        247.99999999999997,
+        "geometric"
+      ],
+      [
+        673.2820142207586,
+        14069.748761814652,
+        247.99999999999997,
+        "geometric"
+      ],
+      [
+        674.2820142207586,
+        13942.28016658782,
+        248.00000000000003,
+        "geometric"
+      ],
+      [
+        675.2820142207586,
+        13814.81157136099,
+        247.99999999999997,
+        "geometric"
+      ],
+      [
+        676.2820142207586,
+        13687.34297613416,
+        248.00000000000006,
+        "geometric"
+      ],
+      [
+        677.2820142207586,
+        13559.87438090733,
+        247.99999999999997,
+        "geometric"
+      ],
+      [
+        678.2820142207586,
+        13432.405785680498,
+        247.99999999999994,
+        "geometric"
+      ],
+      [
+        679.2820142207586,
+        13304.937190453664,
+        247.99999999999997,
+        "geometric"
+      ],
+      [
+        680.2820142207586,
+        13177.468595226832,
+        248.00000000000003,
+        "geometric"
+      ],
+      [
+        681.2820142207586,
+        13050.0,
+        247.99999999999997,
+        "geometric"
+      ],
+      [
+        681.5612211049691,
+        12973.691363938044,
+        248.00000000000009,
+        "geometric"
+      ],
+      [
+        682.5612211049691,
+        12700.38636904964,
+        248.00000000000006,
+        "geometric"
+      ],
+      [
+        683.5612211049691,
+        12427.081374161236,
+        248.00000000000006,
+        "geometric"
+      ],
+      [
+        684.5612211049691,
+        12153.776379272833,
+        247.99999999999997,
+        "geometric"
+      ],
+      [
+        685.5612211049691,
+        11880.47138438443,
+        248.00000000000006,
+        "geometric"
+      ],
+      [
+        686.5612211049691,
+        11607.166389496026,
+        248.00000000000003,
+        "geometric"
+      ],
+      [
+        687.5612211049691,
+        11333.861394607622,
+        247.99999999999997,
+        "geometric"
+      ],
+      [
+        688.5612211049691,
+        11060.556399719218,
+        248.00000000000006,
+        "geometric"
+      ],
+      [
+        689.5612211049691,
+        10787.251404830815,
+        245.0,
+        "geometric"
+      ],
+      [
+        690.5612211049691,
+        10513.946409942411,
+        245.0,
+        "geometric"
+      ],
+      [
+        691.5612211049691,
+        10240.641415054008,
+        245.0,
+        "geometric"
+      ],
+      [
+        692.5612211049691,
+        9967.336420165604,
+        244.99999999999994,
+        "geometric"
+      ],
+      [
+        693.5612211049691,
+        9694.0314252772,
+        244.12098520478884,
+        "geometric"
+      ],
+      [
+        694.5612211049691,
+        9420.726430388797,
+        240.81811363905442,
+        "geometric"
+      ],
+      [
+        695.5612211049691,
+        9147.421435500393,
+        237.40447242617898,
+        "geometric"
+      ],
+      [
+        696.5612211049691,
+        8874.11644061199,
+        233.8740562820721,
+        "geometric"
+      ],
+      [
+        697.5612211049691,
+        8600.811445723584,
+        230.22026752608832,
+        "geometric"
+      ],
+      [
+        698.5612211049691,
+        8327.50645083518,
+        226.4358284975779,
+        "geometric"
+      ],
+      [
+        699.5612211049691,
+        8054.201455946778,
+        222.51267635022188,
+        "geometric"
+      ],
+      [
+        700.5612211049691,
+        7780.896461058374,
+        218.44183565298093,
+        "geometric"
+      ],
+      [
+        701.5612211049691,
+        7507.591466169971,
+        217.00000000000006,
+        "geometric"
+      ],
+      [
+        702.0879749819989,
+        7363.627000500913,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        703.0879749819989,
+        7090.322005612509,
+        218.00000000000003,
+        "geometric"
+      ],
+      [
+        704.0879749819989,
+        6817.017010724106,
+        218.00000000000009,
+        "geometric"
+      ],
+      [
+        705.0879749819989,
+        6543.712015835702,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        706.0879749819989,
+        6270.407020947298,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        707.0879749819989,
+        5997.102026058895,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        708.0879749819989,
+        5723.797031170491,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        709.0879749819989,
+        5450.492036282088,
+        218.00000000000003,
+        "geometric"
+      ],
+      [
+        710.0879749819989,
+        5177.187041393684,
+        218.00000000000003,
+        "geometric"
+      ],
+      [
+        711.0879749819989,
+        4903.88204650528,
+        218.00000000000009,
+        "geometric"
+      ],
+      [
+        711.3327560080247,
+        4887.347701577197,
+        218.00000000000003,
+        "geometric"
+      ],
+      [
+        712.3327560080247,
+        4819.8002074085125,
+        218.00000000000009,
+        "geometric"
+      ],
+      [
+        713.3327560080247,
+        4752.252713239828,
+        218.0000000000001,
+        "geometric"
+      ],
+      [
+        714.3327560080247,
+        4684.705219071143,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        715.3327560080247,
+        4617.1577249024585,
+        218.00000000000009,
+        "geometric"
+      ],
+      [
+        716.3327560080247,
+        4549.610230733773,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        717.3327560080247,
+        4482.062736565089,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        718.3327560080247,
+        4414.515242396405,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        719.3327560080247,
+        4346.967748227719,
+        218.00000000000003,
+        "geometric"
+      ],
+      [
+        720.3327560080247,
+        4279.420254059035,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        721.3327560080247,
+        4211.872759890351,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        722.3327560080247,
+        4144.325265721665,
+        218.00000000000003,
+        "geometric"
+      ],
+      [
+        723.3327560080247,
+        4076.7777715529805,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        724.3327560080247,
+        4009.230277384296,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        725.3327560080247,
+        3941.6827832156114,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        726.3327560080247,
+        3874.1352890469266,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        727.3327560080247,
+        3806.5877948782418,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        728.3327560080247,
+        3739.0403007095574,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        729.3327560080247,
+        3671.4928065408726,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        730.3327560080247,
+        3603.945312372188,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        731.3327560080247,
+        3536.397818203503,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        732.3327560080247,
+        3468.850324034818,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        733.3327560080247,
+        3401.302829866134,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        734.3327560080247,
+        3333.755335697449,
+        218.00000000000009,
+        "geometric"
+      ],
+      [
+        735.3327560080247,
+        3266.207841528764,
+        218.00000000000003,
+        "geometric"
+      ],
+      [
+        736.3327560080247,
+        3198.6603473600794,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        737.3327560080247,
+        3131.112853191395,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        738.3327560080247,
+        3063.5653590227103,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        739.3327560080247,
+        2996.0178648540254,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        740.3327560080247,
+        2928.4703706853406,
+        218.00000000000009,
+        "geometric"
+      ],
+      [
+        741.3327560080247,
+        2860.922876516656,
+        218.00000000000006,
+        "geometric"
+      ],
+      [
+        742.3327560080247,
+        2793.3753823479715,
+        217.68534793356787,
+        "geometric"
+      ],
+      [
+        743.3327560080247,
+        2725.8278881792867,
+        212.4440998273405,
+        "geometric"
+      ],
+      [
+        744.3327560080247,
+        2658.280394010602,
+        206.9341039694204,
+        "geometric"
+      ],
+      [
+        745.3327560080247,
+        2590.732899841917,
+        200.9899776403816,
+        "geometric"
+      ],
+      [
+        746.3327560080247,
+        2523.1854056732327,
+        197.5531835649539,
+        "geometric"
+      ],
+      [
+        747.3327560080247,
+        2455.637911504548,
+        191.09478659699977,
+        "geometric"
+      ],
+      [
+        748.3327560080247,
+        2388.090417335863,
+        184.37243580825805,
+        "geometric"
+      ],
+      [
+        749.3327560080247,
+        2320.5429231671783,
+        177.35387648279013,
+        "geometric"
+      ],
+      [
+        750.3327560080247,
+        2252.9954289984935,
+        169.99999999999787,
+        "geometric"
+      ],
+      [
+        751.0735920561332,
+        2252.9954289984935,
+        170.00000000000006,
+        "level"
+      ]
+    ],
+    "reason": "update before T/D",
+    "segments": [
+      {
+        "angle_deg": 2.5591901415897755,
+        "cas_from_kt": 249.4630122380569,
+        "cas_to_kt": 248.87387554984397,
+        "from_nm_to_go": 163.61035301870155,
+        "from_pressure_altitude_ft": 35000.0,
+        "geometric_angle_deg": 2.629281139994685,
+        "kind": "idle",
+        "to_nm_to_go": 140.69721005497286,
+        "to_pressure_altitude_ft": 28777.290056981208
+      },
+      {
+        "angle_deg": 1.8696389744959545,
+        "cas_from_kt": 248.87387554984397,
+        "cas_to_kt": 247.00408471735994,
+        "from_nm_to_go": 140.69721005497286,
+        "from_pressure_altitude_ft": 28777.290056981208,
+        "geometric_angle_deg": 1.9208776700009218,
+        "kind": "decel",
+        "to_nm_to_go": 139.69721005497286,
+        "to_pressure_altitude_ft": 28578.947766264075
+      },
+      {
+        "angle_deg": 2.335369743436596,
+        "cas_from_kt": 247.00408471735994,
+        "cas_to_kt": 247.99999999999997,
+        "from_nm_to_go": 139.69721005497286,
+        "from_pressure_altitude_ft": 28578.947766264075,
+        "geometric_angle_deg": 2.3993455853664125,
+        "kind": "idle",
+        "to_nm_to_go": 84.69721005497286,
+        "to_pressure_altitude_ft": 14949.999999999985
+      },
+      {
+        "angle_deg": 1.2018108294916174,
+        "cas_from_kt": 247.99999999999997,
+        "cas_to_kt": 247.99999999999997,
+        "from_nm_to_go": 84.69721005497286,
+        "from_pressure_altitude_ft": 14949.999999999985,
+        "geometric_angle_deg": 1.234761546722235,
+        "kind": "geometric",
+        "to_nm_to_go": 69.79157783537457,
+        "to_pressure_altitude_ft": 13050.0
+      },
+      {
+        "angle_deg": 2.5754406547488338,
+        "cas_from_kt": 247.99999999999997,
+        "cas_to_kt": 218.00000000000009,
+        "from_nm_to_go": 69.79157783537457,
+        "from_pressure_altitude_ft": 13050.0,
+        "geometric_angle_deg": 2.6459754755100944,
+        "kind": "geometric",
+        "to_nm_to_go": 39.98561707413433,
+        "to_pressure_altitude_ft": 4903.88204650528
+      },
+      {
+        "angle_deg": 0.6369245155048014,
+        "cas_from_kt": 218.00000000000009,
+        "cas_to_kt": 169.99999999999787,
+        "from_nm_to_go": 39.98561707413433,
+        "from_pressure_altitude_ft": 4903.88204650528,
+        "geometric_angle_deg": 0.6543912669587144,
+        "kind": "geometric",
+        "to_nm_to_go": 0.7408360481085196,
+        "to_pressure_altitude_ft": 2252.9954289984935
+      },
+      {
+        "angle_deg": 0.0,
+        "cas_from_kt": 169.99999999999787,
+        "cas_to_kt": 170.00000000000006,
+        "from_nm_to_go": 0.7408360481085196,
+        "from_pressure_altitude_ft": 2252.9954289984935,
+        "geometric_angle_deg": 0.0,
+        "kind": "level",
+        "to_nm_to_go": 0.0,
+        "to_pressure_altitude_ft": 2252.9954289984935
+      }
+    ],
+    "tod_nm_to_go": 163.61035301870155
+  },
+  "work": {
+    "event_localizations": 48,
+    "rhs_evaluations": 10068,
+    "steps": 2305,
+    "wall_time_s": 0.0271208
+  }
+}

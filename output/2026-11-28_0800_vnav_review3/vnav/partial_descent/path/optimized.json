@@ -1,0 +1,1132 @@
+{
+  "crossings": [
+    {
+      "cas_kt": 277.60490197802625,
+      "fix": "SYNB",
+      "flap": 0.0,
+      "gear": 0.0,
+      "ground_speed_kt": 367.2306996788738,
+      "ias_kt": 277.60490197802625,
+      "leg_id": "LEG 1 SYNB",
+      "mach": 0.6536048135451537,
+      "mass_kg": 56686.73244720635,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 24000.0,
+      "qnh_altitude_ft": 23925.745810288743,
+      "station_nm": 167.3866112438289,
+      "t_s": 927.5592432369613,
+      "utc": "2026-11-27T06:15:27.559Z"
+    },
+    {
+      "cas_kt": 141.08827285858396,
+      "fix": "SYNG",
+      "flap": 4.0,
+      "gear": 1.0,
+      "ground_speed_kt": 130.6588295130031,
+      "ias_kt": 137.08827285864206,
+      "leg_id": "LEG 2 SYNG",
+      "mach": 0.22548818788090866,
+      "mass_kg": 55975.55935170919,
+      "path": {
+        "leg_type": "TF"
+      },
+      "pressure_altitude_ft": 3081.224007205996,
+      "qnh_altitude_ft": 2994.1793104021544,
+      "station_nm": 332.2638667586114,
+      "t_s": 2840.9541804064716,
+      "utc": "2026-11-27T06:47:20.954Z"
+    }
+  ],
+  "diagnostics": [],
+  "elapsed_s": 2840.9541804064716,
+  "epoch": "2026-11-27T06:00:00.000Z",
+  "eta": "2026-11-27T06:47:20.954Z",
+  "events": [
+    {
+      "detail": "SYNA behind initial position (not evaluated)",
+      "kind": "crossing",
+      "station_nm": 66.93030478449742,
+      "t_s": 0.0
+    },
+    {
+      "detail": "2026-11-27T06:00:00.000Z",
+      "kind": "start",
+      "station_nm": 66.93030478449742,
+      "t_s": 0.0
+    },
+    {
+      "detail": "VNAV path (start): T/D 76.0 NM before the end, DECEL 9.6 NM, 6 segments",
+      "kind": "path",
+      "station_nm": 66.93030478449742,
+      "t_s": 0.0
+    },
+    {
+      "detail": "SYNB (LEG 1 SYNB)",
+      "kind": "crossing",
+      "station_nm": 167.3866112438289,
+      "t_s": 927.5592432369613
+    },
+    {
+      "detail": "VNAV path (update before T/D): T/D 75.0 NM before the end, DECEL 9.6 NM, 6 segments",
+      "kind": "path",
+      "station_nm": 236.271373112078,
+      "t_s": 1578.9377356218977
+    },
+    {
+      "detail": "top of descent",
+      "kind": "phase",
+      "station_nm": 256.7589284101961,
+      "t_s": 1772.472110787726
+    },
+    {
+      "detail": "PATH (descent)",
+      "kind": "mode",
+      "station_nm": 256.7589284101961,
+      "t_s": 1772.472110787726
+    },
+    {
+      "detail": "deceleration onset (F1>F2>F3>GEAR>FULL)",
+      "kind": "phase",
+      "station_nm": 322.7066324309633,
+      "t_s": 2614.626852805402
+    },
+    {
+      "detail": "flap 1 selected",
+      "kind": "config",
+      "station_nm": 322.7066324309633,
+      "t_s": 2614.626852805402
+    },
+    {
+      "detail": "flap at 1",
+      "kind": "actuator",
+      "station_nm": 323.153441104901,
+      "t_s": 2622.626852805402
+    },
+    {
+      "detail": "flap 2 selected",
+      "kind": "config",
+      "station_nm": 323.54386705873696,
+      "t_s": 2629.720391478475
+    },
+    {
+      "detail": "flap at 2",
+      "kind": "actuator",
+      "station_nm": 323.9236516003536,
+      "t_s": 2636.720391478475
+    },
+    {
+      "detail": "flap 3 selected",
+      "kind": "config",
+      "station_nm": 325.60832002159657,
+      "t_s": 2669.231780037906
+    },
+    {
+      "detail": "gear down selected",
+      "kind": "config",
+      "station_nm": 325.60832002159657,
+      "t_s": 2669.231780037906
+    },
+    {
+      "detail": "flap at 3",
+      "kind": "actuator",
+      "station_nm": 325.9065247027326,
+      "t_s": 2675.231780037906
+    },
+    {
+      "detail": "gear at 1",
+      "kind": "actuator",
+      "station_nm": 326.1010864362964,
+      "t_s": 2679.231780037906
+    },
+    {
+      "detail": "flap FULL selected",
+      "kind": "config",
+      "station_nm": 326.1951194568551,
+      "t_s": 2681.1910679123816
+    },
+    {
+      "detail": "flap at 4",
+      "kind": "actuator",
+      "station_nm": 326.5695652311321,
+      "t_s": 2689.1910679123816
+    },
+    {
+      "detail": "SYNG (LEG 2 SYNG)",
+      "kind": "crossing",
+      "station_nm": 332.2638667586114,
+      "t_s": 2840.9541804064716
+    },
+    {
+      "detail": "gate SYNG",
+      "kind": "terminate",
+      "station_nm": 332.2638667586114,
+      "t_s": 2840.9541804064716
+    }
+  ],
+  "feasible": true,
+  "fuel_used_kg": 1295.4884873060946,
+  "margins": [
+    {
+      "id": "envelope.vmo",
+      "informational": false,
+      "kind": "placard",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 59.99466931390437,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 983.5592432369613,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.mmo",
+      "informational": false,
+      "kind": "placard",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 0.138896941924474,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 983.5592432369613,
+      "tolerance": 0.0001,
+      "unit": "Mach"
+    },
+    {
+      "id": "envelope.min_speed",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 12.048756036847,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 2825.1910679123816,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.lift",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 0.7158848221740863,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 2823.1910679123816,
+      "tolerance": 0.001,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.buffet",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 0.7435015518333778,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 2614.626852805402,
+      "tolerance": 0.001,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.buffet_reserve",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 1.1290005726536225,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 927.5592432369613,
+      "tolerance": 0.001,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.bank",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 11.87063029965046,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 943.5592432369613,
+      "tolerance": 0.05,
+      "unit": "deg"
+    },
+    {
+      "id": "envelope.bank_available",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 12.427940061571169,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 943.5592432369613,
+      "tolerance": 0.05,
+      "unit": "deg"
+    },
+    {
+      "id": "envelope.load",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 0.8796795142991887,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 2823.1910679123816,
+      "tolerance": 0.001,
+      "unit": "g"
+    },
+    {
+      "id": "envelope.ceiling",
+      "informational": false,
+      "kind": "envelope",
+      "leg_id": "LEG 1 SYNB",
+      "margin": 15800.000000000002,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 0.0,
+      "tolerance": 1.0,
+      "unit": "ft"
+    },
+    {
+      "id": "route.corridor",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "LEG 1 SYNB",
+      "margin": 0.7699921799936067,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 0.0,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "passage.LEG 1 SYNB",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "LEG 1 SYNB",
+      "margin": 0.9946237655556716,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 927.5592432369613,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "speed.LEG 1 SYNB",
+      "informational": false,
+      "kind": "speed",
+      "leg_id": "LEG 1 SYNB",
+      "margin": 2.395098021973718,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 927.5592432369613,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "vnav.path_deviation",
+      "informational": true,
+      "kind": "vnav",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 153.90473116893207,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 1776.472110787726,
+      "tolerance": 1.0,
+      "unit": "ft"
+    },
+    {
+      "id": "envelope.speed_limit",
+      "informational": false,
+      "kind": "procedure",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 8.058309778334662,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 2346.472110787726,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.vfe",
+      "informational": false,
+      "kind": "placard",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 4.936690372262852,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 2631.720391478475,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.vlo_extend",
+      "informational": false,
+      "kind": "placard",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 69.0000697481809,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 2669.231780037906,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "envelope.vle",
+      "informational": false,
+      "kind": "placard",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 99.93760074996842,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 2671.231780037906,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "passage.LEG 2 SYNG",
+      "informational": false,
+      "kind": "route",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 0.9999972436536934,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 2840.9541804064716,
+      "tolerance": 0.0001,
+      "unit": "NM"
+    },
+    {
+      "id": "gate.altitude",
+      "informational": false,
+      "kind": "altitude",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 294.1793104021544,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 2840.9541804064716,
+      "tolerance": 1.0,
+      "unit": "ft"
+    },
+    {
+      "id": "gate.speed",
+      "informational": false,
+      "kind": "speed",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 7.088272858642075,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 2840.9541804064716,
+      "tolerance": 0.05,
+      "unit": "kt"
+    },
+    {
+      "id": "gate.flap",
+      "informational": false,
+      "kind": "configuration",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 0.0,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 2840.9541804064716,
+      "tolerance": 1e-09,
+      "unit": "detent"
+    },
+    {
+      "id": "gate.gear",
+      "informational": false,
+      "kind": "configuration",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 0.0,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 2840.9541804064716,
+      "tolerance": 1e-09,
+      "unit": "fraction"
+    },
+    {
+      "id": "gate.speedbrake",
+      "informational": false,
+      "kind": "configuration",
+      "leg_id": "LEG 2 SYNG",
+      "margin": -0.0,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 2840.9541804064716,
+      "tolerance": 1e-09,
+      "unit": "fraction"
+    },
+    {
+      "id": "fuel.reserve",
+      "informational": false,
+      "kind": "fuel",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 85.5593517091911,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 2840.9541804064716,
+      "tolerance": 0.1,
+      "unit": "kg"
+    },
+    {
+      "id": "mass.landing",
+      "informational": false,
+      "kind": "mass",
+      "leg_id": "LEG 2 SYNG",
+      "margin": 10174.440648290809,
+      "satisfied": true,
+      "slack": 0.0,
+      "soft": false,
+      "t_s": 2840.9541804064716,
+      "tolerance": 0.1,
+      "unit": "kg"
+    }
+  ],
+  "objective": {
+    "fuel_kg": 1295.4884873060946,
+    "soft_penalty_kg": 0.0,
+    "time_cost_kg_per_s": 0.0,
+    "time_s": 2840.9541804064716,
+    "total": 1295.4884873060946
+  },
+  "profile": {
+    "config_sequence": 1,
+    "cruise_mach": 0.74,
+    "cruise_pressure_altitude_ft": 24000.0,
+    "decel_station_nm": 322.7066324309633,
+    "description": "FL240 M0.740, VNAV PATH descent 251 kt, T/D 75.5 NM before gate, decel 9.6 NM before gate, config F1>F2>F3>GEAR>FULL",
+    "tod_station_nm": 256.7589284101961
+  },
+  "schema": "strangetide.result/1",
+  "status": "reached_gate",
+  "unable": [],
+  "versions": {
+    "integrator": "RK4 (event-aligned)",
+    "model": "SYN-TWIN-1@0.1.0",
+    "weather": "scenario-column-weather/1"
+  },
+  "vertical_path": {
+    "builds": 2,
+    "built_nm_to_go": 95.9924936365285,
+    "constraints": [],
+    "cruise_pressure_altitude_ft": 24000.0,
+    "decel_nm_to_go": 9.557234319225323,
+    "markers": [
+      {
+        "cas_kt": 280.0365281071972,
+        "detail": "",
+        "kind": "T/D",
+        "nm_to_go": 75.04296543360884,
+        "pressure_altitude_ft": 24000.0
+      },
+      {
+        "cas_kt": 280.0365281071972,
+        "detail": "deceleration",
+        "kind": "SPD",
+        "nm_to_go": 75.04296543360884,
+        "pressure_altitude_ft": 24000.0
+      },
+      {
+        "cas_kt": 251.1213029602922,
+        "detail": "at 251 kt",
+        "kind": "SPD",
+        "nm_to_go": 60.55723431922532,
+        "pressure_altitude_ft": 20256.648902169145
+      },
+      {
+        "cas_kt": 248.81448369731183,
+        "detail": "deceleration",
+        "kind": "SPD",
+        "nm_to_go": 31.557234319225323,
+        "pressure_altitude_ft": 11265.409935022428
+      },
+      {
+        "cas_kt": 245.0588354243987,
+        "detail": "at 245 kt",
+        "kind": "SPD",
+        "nm_to_go": 30.557234319225323,
+        "pressure_altitude_ft": 11061.616455559635
+      },
+      {
+        "cas_kt": 207.27620235780032,
+        "detail": "approach deceleration",
+        "kind": "DECEL",
+        "nm_to_go": 9.557234319225323,
+        "pressure_altitude_ft": 5856.2549438589685
+      },
+      {
+        "cas_kt": 144.0,
+        "detail": "end of descent",
+        "kind": "E/D",
+        "nm_to_go": 0.0,
+        "pressure_altitude_ft": 3087.0411399954405
+      }
+    ],
+    "notes": [],
+    "points_station_nm_alt_ft_cas_kt_kind": [
+      [
+        257.22090131499766,
+        24000.0,
+        280.0365281071972,
+        "cruise"
+      ],
+      [
+        257.70663242938116,
+        23860.999558805983,
+        279.30221762134676,
+        "decel"
+      ],
+      [
+        258.70663242938116,
+        23578.183934414647,
+        277.73060258018637,
+        "decel"
+      ],
+      [
+        259.70663242938116,
+        23298.831357515053,
+        276.0976698101604,
+        "decel"
+      ],
+      [
+        260.70663242938116,
+        23023.051238086697,
+        274.40192409723994,
+        "decel"
+      ],
+      [
+        261.70663242938116,
+        22750.974831319585,
+        272.64173179821324,
+        "decel"
+      ],
+      [
+        262.70663242938116,
+        22482.736711097263,
+        270.8154014582071,
+        "decel"
+      ],
+      [
+        263.70663242938116,
+        22218.443790859306,
+        268.9213160509317,
+        "decel"
+      ],
+      [
+        264.70663242938116,
+        21958.192790224315,
+        266.95784793512047,
+        "decel"
+      ],
+      [
+        265.70663242938116,
+        21702.07599795901,
+        264.9233268199273,
+        "decel"
+      ],
+      [
+        266.70663242938116,
+        21450.180607950497,
+        262.8160355918577,
+        "decel"
+      ],
+      [
+        267.70663242938116,
+        21202.587991535303,
+        260.63420543827476,
+        "decel"
+      ],
+      [
+        268.70663242938116,
+        20959.372897869423,
+        258.3760101543272,
+        "decel"
+      ],
+      [
+        269.70663242938116,
+        20720.602572450523,
+        256.03955950028404,
+        "decel"
+      ],
+      [
+        270.70663242938116,
+        20486.335775600917,
+        253.6228921422615,
+        "decel"
+      ],
+      [
+        271.70663242938116,
+        20256.648902169145,
+        251.1213029602922,
+        "decel"
+      ],
+      [
+        272.70663242938116,
+        19943.681533112933,
+        251.12108638640507,
+        "idle"
+      ],
+      [
+        273.70663242938116,
+        19630.615598156044,
+        251.12088658021096,
+        "idle"
+      ],
+      [
+        274.70663242938116,
+        19317.491754934625,
+        251.12067971034375,
+        "idle"
+      ],
+      [
+        275.70663242938116,
+        19004.343994798408,
+        251.12048003678424,
+        "idle"
+      ],
+      [
+        276.70663242938116,
+        18691.180198742186,
+        251.12028730897563,
+        "idle"
+      ],
+      [
+        277.70663242938116,
+        18378.008218836643,
+        251.12010128460878,
+        "idle"
+      ],
+      [
+        278.70663242938116,
+        18064.835876632664,
+        251.1199217293887,
+        "idle"
+      ],
+      [
+        279.70663242938116,
+        17751.670961604286,
+        251.11974841680342,
+        "idle"
+      ],
+      [
+        280.70663242938116,
+        17438.521229630147,
+        251.11958112790063,
+        "idle"
+      ],
+      [
+        281.70663242938116,
+        17125.3944015171,
+        251.1194196509901,
+        "idle"
+      ],
+      [
+        282.70663242938116,
+        16812.29816245229,
+        251.11926374167146,
+        "idle"
+      ],
+      [
+        283.70663242938116,
+        16499.239724965046,
+        251.1191276440747,
+        "idle"
+      ],
+      [
+        284.70663242938116,
+        16186.25180463657,
+        251.11898381588443,
+        "idle"
+      ],
+      [
+        285.70663242938116,
+        15873.37616556303,
+        251.1188425111257,
+        "idle"
+      ],
+      [
+        286.70663242938116,
+        15560.630808923961,
+        251.11870615100787,
+        "idle"
+      ],
+      [
+        287.70663242938116,
+        15248.023113769807,
+        251.11857455749075,
+        "idle"
+      ],
+      [
+        288.70663242938116,
+        14935.560406019065,
+        251.11844755881526,
+        "idle"
+      ],
+      [
+        289.70663242938116,
+        14623.249957394835,
+        251.11832498929982,
+        "idle"
+      ],
+      [
+        290.70663242938116,
+        14311.098984402319,
+        251.11820668914038,
+        "idle"
+      ],
+      [
+        291.70663242938116,
+        13999.114647348197,
+        251.11809250419307,
+        "idle"
+      ],
+      [
+        292.70663242938116,
+        13687.304049524855,
+        251.11798227866058,
+        "idle"
+      ],
+      [
+        293.70663242938116,
+        13375.674134353127,
+        251.11787953659004,
+        "idle"
+      ],
+      [
+        294.70663242938116,
+        13064.23888395586,
+        251.11778883624805,
+        "idle"
+      ],
+      [
+        295.70663242938116,
+        12753.043085218696,
+        251.11768873302364,
+        "idle"
+      ],
+      [
+        296.70663242938116,
+        12442.123350603073,
+        251.1175921228246,
+        "idle"
+      ],
+      [
+        297.70663242938116,
+        12131.486293718988,
+        251.11749881207209,
+        "idle"
+      ],
+      [
+        298.70663242938116,
+        11821.13809423767,
+        251.11741849854872,
+        "idle"
+      ],
+      [
+        299.70663242938116,
+        11510.981672399104,
+        251.1227095021368,
+        "idle"
+      ],
+      [
+        300.70663242938116,
+        11265.409935022428,
+        248.81448369731183,
+        "idle"
+      ],
+      [
+        301.70663242938116,
+        11061.616455559635,
+        245.0588354243987,
+        "decel"
+      ],
+      [
+        302.70663242938116,
+        10761.956105377321,
+        245.00212877502236,
+        "idle"
+      ],
+      [
+        303.70663242938116,
+        10460.867300977065,
+        245.00206603899494,
+        "idle"
+      ],
+      [
+        304.70663242938116,
+        10160.130801600888,
+        245.0020054121531,
+        "idle"
+      ],
+      [
+        305.70663242938116,
+        9859.751588169687,
+        245.00196199416146,
+        "idle"
+      ],
+      [
+        306.70663242938116,
+        9559.772428112601,
+        245.00190333048639,
+        "idle"
+      ],
+      [
+        307.70663242938116,
+        9260.236513901464,
+        245.0018480037067,
+        "idle"
+      ],
+      [
+        308.70663242938116,
+        8961.151015395668,
+        245.00179455177314,
+        "idle"
+      ],
+      [
+        309.70663242938116,
+        8662.520695604351,
+        245.00174289237003,
+        "idle"
+      ],
+      [
+        310.70663242938116,
+        8364.350116898815,
+        245.0016971537294,
+        "idle"
+      ],
+      [
+        311.70663242938116,
+        8066.619169759471,
+        245.00332660462075,
+        "idle"
+      ],
+      [
+        312.70663242938116,
+        7796.792219811467,
+        243.9144180166836,
+        "idle"
+      ],
+      [
+        313.70663242938116,
+        7578.388920054769,
+        240.81055235152388,
+        "idle"
+      ],
+      [
+        314.70663242938116,
+        7365.667928683232,
+        237.59565854399742,
+        "idle"
+      ],
+      [
+        315.70663242938116,
+        7158.621638471706,
+        234.26374591355352,
+        "idle"
+      ],
+      [
+        316.70663242938116,
+        6957.19736440585,
+        230.80917254421126,
+        "idle"
+      ],
+      [
+        317.70663242938116,
+        6761.387778063636,
+        227.22246077992074,
+        "idle"
+      ],
+      [
+        318.70663242938116,
+        6570.963967765984,
+        223.50166427043544,
+        "idle"
+      ],
+      [
+        319.70663242938116,
+        6386.252296185179,
+        219.61821575778905,
+        "idle"
+      ],
+      [
+        320.70663242938116,
+        6205.861866997543,
+        215.6191171002984,
+        "idle"
+      ],
+      [
+        321.70663242938116,
+        6033.500515530354,
+        211.3066197399928,
+        "idle"
+      ],
+      [
+        322.70663242938116,
+        5856.2549438589685,
+        207.27620235780032,
+        "idle"
+      ],
+      [
+        323.70663242938116,
+        5704.1207141665645,
+        201.54453648193058,
+        "idle"
+      ],
+      [
+        324.70663242938116,
+        5512.677303110955,
+        195.4617742657774,
+        "decel"
+      ],
+      [
+        325.70663242938116,
+        5295.748064368738,
+        189.15586581698477,
+        "decel"
+      ],
+      [
+        326.70663242938116,
+        5098.916054100445,
+        182.45221726442537,
+        "decel"
+      ],
+      [
+        327.70663242938116,
+        4807.242745415874,
+        175.60283845102947,
+        "decel"
+      ],
+      [
+        328.70663242938116,
+        4359.423955656528,
+        168.6875017549907,
+        "decel"
+      ],
+      [
+        329.70663242938116,
+        3886.3568015698875,
+        161.27594690299065,
+        "decel"
+      ],
+      [
+        330.70663242938116,
+        3464.0868341734904,
+        153.07957052746875,
+        "decel"
+      ],
+      [
+        331.70663242938116,
+        3087.0411399954405,
+        144.0,
+        "decel"
+      ],
+      [
+        332.2638667486065,
+        3087.0411399954405,
+        144.0,
+        "level"
+      ]
+    ],
+    "reason": "update before T/D",
+    "segments": [
+      {
+        "angle_deg": 2.435314819337303,
+        "cas_from_kt": 280.0365281071972,
+        "cas_to_kt": 251.1213029602922,
+        "from_nm_to_go": 75.04296543360884,
+        "from_pressure_altitude_ft": 24000.0,
+        "geometric_angle_deg": 2.4790333317405886,
+        "kind": "decel",
+        "to_nm_to_go": 60.55723431922532,
+        "to_pressure_altitude_ft": 20256.648902169145
+      },
+      {
+        "angle_deg": 2.9210679223626537,
+        "cas_from_kt": 251.1213029602922,
+        "cas_to_kt": 248.81448369731183,
+        "from_nm_to_go": 60.55723431922532,
+        "from_pressure_altitude_ft": 20256.648902169145,
+        "geometric_angle_deg": 2.9734781559494463,
+        "kind": "idle",
+        "to_nm_to_go": 31.557234319225323,
+        "to_pressure_altitude_ft": 11265.409935022428
+      },
+      {
+        "angle_deg": 1.9209856689199059,
+        "cas_from_kt": 248.81448369731183,
+        "cas_to_kt": 245.0588354243987,
+        "from_nm_to_go": 31.557234319225323,
+        "from_pressure_altitude_ft": 11265.409935022428,
+        "geometric_angle_deg": 1.9554871253982284,
+        "kind": "decel",
+        "to_nm_to_go": 30.557234319225323,
+        "to_pressure_altitude_ft": 11061.616455559635
+      },
+      {
+        "angle_deg": 2.2951094046428997,
+        "cas_from_kt": 245.0588354243987,
+        "cas_to_kt": 201.54453648193058,
+        "from_nm_to_go": 30.557234319225323,
+        "from_pressure_altitude_ft": 11061.616455559635,
+        "geometric_angle_deg": 2.336316666909435,
+        "kind": "idle",
+        "to_nm_to_go": 8.557234319225323,
+        "to_pressure_altitude_ft": 5704.1207141665645
+      },
+      {
+        "angle_deg": 3.0818000036925683,
+        "cas_from_kt": 201.54453648193058,
+        "cas_to_kt": 144.0,
+        "from_nm_to_go": 8.557234319225323,
+        "from_pressure_altitude_ft": 5704.1207141665645,
+        "geometric_angle_deg": 3.137082981558085,
+        "kind": "decel",
+        "to_nm_to_go": 0.5572343192253233,
+        "to_pressure_altitude_ft": 3087.0411399954405
+      },
+      {
+        "angle_deg": 0.0,
+        "cas_from_kt": 144.0,
+        "cas_to_kt": 144.0,
+        "from_nm_to_go": 0.5572343192253233,
+        "from_pressure_altitude_ft": 3087.0411399954405,
+        "geometric_angle_deg": 0.0,
+        "kind": "level",
+        "to_nm_to_go": 0.0,
+        "to_pressure_altitude_ft": 3087.0411399954405
+      }
+    ],
+    "tod_nm_to_go": 75.04296543360884
+  },
+  "work": {
+    "event_localizations": 8,
+    "rhs_evaluations": 4020,
+    "steps": 981,
+    "wall_time_s": 0.0114422
+  }
+}
