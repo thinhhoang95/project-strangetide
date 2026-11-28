@@ -74,6 +74,19 @@ target_compile_definitions(strangetide_core PUBLIC _USE_MATH_DEFINES)
 add_executable(strangetide src/main.cpp src/leg_sweep.cpp)
 target_link_libraries(strangetide PRIVATE strangetide_core strangetide_warnings)
 
+# CasADi-free support of the optional sparse NLP (milestone 5): smooth table
+# surrogates, the reduced along-path model, the phase sequence, warm-start
+# splicing and replay acceptance. Built in every toolchain.
+add_library(strangetide_nlp_support
+    src/nlp/smooth_table.cpp
+    src/nlp/arrival_model.cpp
+    src/nlp/phases.cpp
+    src/nlp/initial_guess.cpp
+    src/nlp/warm_start.cpp
+    src/nlp/replay.cpp
+)
+target_link_libraries(strangetide_nlp_support PUBLIC strangetide_core PRIVATE strangetide_warnings)
+
 # Tests
 option(STRANGETIDE_BUILD_TESTS "Build tests" ON)
 if(STRANGETIDE_BUILD_TESTS)

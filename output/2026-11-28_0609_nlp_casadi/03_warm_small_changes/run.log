@@ -1,0 +1,12 @@
+﻿power throttling (EcoQoS) disabled: yes
+base: verified (replay accepted), fuel 1192.55 kg, 41 iterations
+| run | outcome | Ipopt iterations | solve s | build s | NLP fuel kg | replay fuel kg | replay gate s | crossing err s | fuel err kg | max s defect m | intervals |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| base (40 kt), cold from the native optimum | verified | 41 (2 solves) | 8.75 | 3.51 | 1192.55 | 1192.63 | 3526.7 | 0.223 | 0.083 | 23.5 | 73 |
+| wind 35 kt, cold (rollout seed) | failed | 800 (1 solve) | 164.86 | 1.74 | 1178.40 | 1178.52 | 3554.3 | 0.438 | 0.119 | 35.5 | 70 |
+| wind 35 kt, warm (previous NLP, duals) | verified | 10 (2 solves) | 2.20 | 3.52 | 1172.79 | 1172.87 | 3513.7 | 0.178 | 0.075 | 20.6 | 71 |
+| wind 45 kt, cold (rollout seed) | failed | 800 (1 solve) | 164.82 | 1.76 | 1218.86 | 1218.98 | 3579.5 | 0.437 | 0.121 | 40.2 | 73 |
+| wind 45 kt, warm (previous NLP, duals) | verified | 9 (2 solves) | 2.02 | 3.39 | 1212.93 | 1213.02 | 3539.5 | 0.268 | 0.088 | 27.0 | 74 |
+| RTA 1350-1410 s, cold (rollout seed) | verified | 32 (2 solves) | 6.66 | 3.43 | 1196.72 | 1196.79 | 3496.0 | 0.183 | 0.075 | 21.4 | 73 |
+| RTA 1350-1410 s, warm (previous NLP, duals) | verified | 9 (2 solves) | 1.99 | 3.45 | 1196.72 | 1196.79 | 3496.0 | 0.183 | 0.075 | 21.4 | 73 |
+| RTA shift on the same instance (set_window), warm | verified | 5 | 1.12 | 0 (reused) | 1196.72 | 1196.79 | 3496.0 | 0.183 | 0.075 | 21.4 | 73 |

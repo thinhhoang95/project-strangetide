@@ -1,0 +1,5 @@
+﻿solve: exit 0, 21 s
+compare: exit 0, 111.6 s
+warm-small: exit 0, 388.1 s
+warm-structure: exit 0, 206.1 s
+sgn-han: exit 2, 51.8 s

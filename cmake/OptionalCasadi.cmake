@@ -60,3 +60,31 @@ if(STRANGETIDE_BUILD_TESTS)
             ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${STRANGETIDE_CASADI_RUNTIME_DIR}")
     endif()
 endif()
+
+# The sparse multiphase NLP (milestone 5) on CasADi/Ipopt.
+add_library(strangetide_nlp src/nlp/arrival_nlp.cpp)
+target_link_libraries(strangetide_nlp PUBLIC strangetide_nlp_support strangetide::casadi PRIVATE strangetide_warnings)
+if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    # The wheel's DLLs use MSVCRT and their own libstdc++; this g++ targets the
+    # UCRT. Consumers link libstdc++/libgcc statically and allocate C++ objects
+    # on the MSVCRT heap (src/nlp/msvcrt_heap.cpp), so objects can cross the
+    # CasADi API. At run time the casadi directory must come first on PATH.
+    target_link_options(strangetide_nlp INTERFACE -static-libstdc++ -static-libgcc)
+    target_sources(strangetide_nlp INTERFACE ${PROJECT_SOURCE_DIR}/src/nlp/msvcrt_heap.cpp)
+endif()
+
+# Experiment driver (output/<batch>/...).
+add_executable(strangetide_nlp_experiments tools/nlp/nlp_experiments.cpp)
+target_link_libraries(strangetide_nlp_experiments PRIVATE strangetide_nlp strangetide_warnings)
+
+if(STRANGETIDE_BUILD_TESTS)
+    add_executable(strangetide_nlp_tests tests/nlp/test_nlp_casadi.cpp)
+    target_link_libraries(strangetide_nlp_tests PRIVATE strangetide_nlp strangetide_warnings Catch2::Catch2WithMain)
+    target_include_directories(strangetide_nlp_tests PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+    target_compile_definitions(strangetide_nlp_tests PRIVATE STRANGETIDE_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+    add_test(NAME nlp_casadi_tests COMMAND strangetide_nlp_tests)
+    if(WIN32)
+        set_tests_properties(nlp_casadi_tests PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${STRANGETIDE_CASADI_RUNTIME_DIR}")
+    endif()
+endif()
