@@ -895,7 +895,7 @@ int cmd_sgn_han(const Args& a) {
     std::cout << "native optimizer: " << to_string(nat.outcome) << ", fuel " << fmt(nat.trajectory.fuel_used, 2) << " kg, t "
               << fmt(nat.trajectory.t_end, 1) << " s, " << fmt(native_wall, 1) << " s\n";
     SpecOptions so;
-    so.start_time = kNaN;  // from the native top of climb (cruise capture)
+    so.start_time = a.opt.count("start") ? std::stod(a.get("start")) : kNaN;  // default: native cruise capture
     so.cruise_mach_lo = sc->optimizer.bounds.mach_min;
     so.cruise_mach_hi = sc->optimizer.bounds.mach_max;
     const Variant v = make_variant("SGN-HAN", sc->problem, nat.best, sc->optimizer.rollout, so);
@@ -1059,7 +1059,7 @@ int cmd_rewarm(const Args& a) {
 
 // Diagnostic: evaluate every NLP variable bound and constraint at the native
 // seed (before Ipopt runs) and print every violation per phase.
-int seed_check_one(const std::string& path) {
+int seed_check_one(const std::string& path, double start_time = kNaN) {
     Diagnostics d;
     auto sc = load_scenario_file(path, d);
     if (!sc) {
@@ -1075,7 +1075,7 @@ int seed_check_one(const std::string& path) {
               << ", soft(t/a/s)=" << sc->problem.soft.time << "/" << sc->problem.soft.altitude << "/"
               << sc->problem.soft.speed << "\n";
     SpecOptions so;
-    so.start_time = kNaN;
+    so.start_time = start_time;
     so.cruise_mach_lo = sc->optimizer.bounds.mach_min;
     so.cruise_mach_hi = sc->optimizer.bounds.mach_max;
     const Variant v = make_variant(path, sc->problem, nat.best, sc->optimizer.rollout, so);
@@ -1153,7 +1153,8 @@ int cmd_seed_check(const Args& a) {
         for (const std::string& f : files) rc |= seed_check_one(f);
         return rc;
     }
-    return seed_check_one(a.get("scenario", "data/scenarios/sgn_han_b738.json"));
+    const double start_time = a.opt.count("start") ? std::stod(a.get("start")) : kNaN;
+    return seed_check_one(a.get("scenario", "data/scenarios/sgn_han_b738.json"), start_time);
 }
 
 // ---------------------------------------------------------------------------

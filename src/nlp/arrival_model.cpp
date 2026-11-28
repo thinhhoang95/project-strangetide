@@ -313,8 +313,19 @@ Surrogates build_surrogates(const Problem& P, double s_lo, double s_hi, double t
             }
         }
     }
-    std::vector<double> wsgrid =
-        (probe_ti || probe_aff) ? sgrid : uniform_grid(s_lo, s_hi, o.ds_weather > 0 ? o.ds_weather : o.ds, 4);
+    std::vector<double> wsgrid;
+    if (probe_ti) {
+        wsgrid = sgrid;
+    } else if (probe_aff) {
+        // Gridded weather (e.g. 0.25 deg ~ 15 NM GFS) has spatial slope kinks at
+        // cell boundaries; 5 NM spacing along straight legs resolves them cleanly
+        // in the 2D (s, h) B-spline at negligible evaluation cost.
+        SurrogateOptions o_aff = o;
+        o_aff.ds = std::min(o.ds, 5.0 * units::nm);
+        wsgrid = station_grid(P.route, s_lo, s_hi, o_aff);
+    } else {
+        wsgrid = uniform_grid(s_lo, s_hi, o.ds_weather > 0 ? o.ds_weather : o.ds, 4);
+    }
     int kinks = 0;
     const std::vector<double> hgrid = height_grid(P, wsgrid, tgrid, o, &kinks);
     sg.s_lo = sgrid.front();

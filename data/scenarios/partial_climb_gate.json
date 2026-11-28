@@ -1,0 +1,40 @@
+{
+  "schema": "strangetide.scenario/1",
+  "name": "Partial: departure climb ending mid-climb at a SID fix before cruise",
+  "epoch": "2026-11-27T06:00:00Z",
+  "aircraft": "synthetic",
+  "qnh": "1010 hPa",
+  "transition_altitude": "11000 ft",
+  "weather": {
+    "msl_pressure": "1010 hPa",
+    "isa_deviation": "5 K",
+    "wind": [
+      {"altitude": "0 ft", "from": "220", "speed": "10 kt"},
+      {"altitude": "20000 ft", "from": "250", "speed": "25 kt"}
+    ]
+  },
+  "route": {
+    "legs": [
+      {"fix": "DEP0", "position": "10.82, 106.67"},
+      {"fix": "CLB1", "position": "11.02, 106.92", "altitude": "at or above 5000 ft", "speed": "at or below 245 kt"},
+      {"fix": "CLB2", "position": "11.22, 107.18"}
+    ]
+  },
+  "initial": {
+    "position": "DEP0",
+    "altitude": "1500 ft",
+    "speed": "220 kt",
+    "vertical_speed": "+2000 fpm",
+    "zero_fuel_mass": "56 t",
+    "fuel": "4 t",
+    "flap": "0"
+  },
+  "profile": {
+    "cruise_altitude": "FL350",
+    "climb_cas": "280 kt"
+  },
+  "end": {
+    "fix": "CLB2",
+    "altitude": "at or above 11000 ft"
+  }
+}

@@ -26,7 +26,7 @@
 
 namespace strangetide::nlp {
 
-enum class PhaseKind { Cruise, Hold, Descent, Transit, Config };
+enum class PhaseKind { Climb, Cruise, Hold, Descent, Transit, Config };
 std::string_view to_string(PhaseKind kind);
 
 // A window at a phase-end event, in a basis the NLP evaluates directly. The
@@ -80,10 +80,10 @@ struct PhaseSpec {
     double duration_lb = 0.5, duration_ub = 3600.0, duration_guess = 60.0;
     double t_begin_guess = 0, s_begin_guess = 0, s_end_guess = 0;
 
-    enum class End { Free, Station, BaroAltitude };
+    enum class End { Free, Station, BaroAltitude, PressureAltitude };
     End end = End::Free;
-    double end_station = 0;                      // End::Station
-    double end_altitude = 0, end_setting = phys::p0;  // End::BaroAltitude (QNH datum)
+    double end_station = 0;                           // End::Station
+    double end_altitude = 0, end_setting = phys::p0;  // End::BaroAltitude (QNH) or End::PressureAltitude (Hp)
     bool gate = false;                           // the last phase: ends at the gate
     int end_leg = -1;                            // plan leg whose crossing ends the phase (station events)
     std::vector<WindowSpec> end_windows;
@@ -131,12 +131,13 @@ struct ArrivalSpec {
 
 struct SpecOptions {
     double start_time = 0;      // NLP start (elapsed s along the native trajectory); NaN: the first cruise capture
-    double cruise_dt = 100.0;   // target interval length per phase kind, s
+    double climb_dt = 40.0;     // target interval length per phase kind, s
+    double cruise_dt = 100.0;
     double hold_dt = 20.0;
     double descent_dt = 40.0;
     double config_dt = 12.0;
     int transit_intervals = 2;
-    int min_cruise = 3, min_hold = 6, min_descent = 4, min_config = 2;
+    int min_climb = 4, min_cruise = 3, min_hold = 6, min_descent = 4, min_config = 2;
     // Admissible cruise Mach (0: unbounded). Pass the native search bounds
     // (OptimizerSettings::bounds.mach_min / mach_max) to keep the NLP inside them;
     // a fixed default would be wrong for a low cruise level or another type.

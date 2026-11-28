@@ -6,6 +6,7 @@
 #include <sstream>
 
 #include "strangetide/atmosphere.hpp"
+#include "strangetide/geodesy.hpp"
 #include "strangetide/guidance.hpp"
 #include "strangetide/nlp/initial_guess.hpp"
 
@@ -13,6 +14,7 @@ namespace strangetide::nlp {
 
 std::string_view to_string(PhaseKind kind) {
     switch (kind) {
+        case PhaseKind::Climb: return "climb";
         case PhaseKind::Cruise: return "cruise";
         case PhaseKind::Hold: return "hold";
         case PhaseKind::Descent: return "descent";
@@ -128,7 +130,7 @@ double time_at_station(const Trajectory& tr, double s, double t_from) {
 }
 
 struct Item {
-    enum class Type { Fix, HoldEntry, HoldExit, Tod, Capture, Transit };
+    enum class Type { Fix, HoldEntry, HoldExit, Toc, Tod, ClimbSpeedRelease, Capture, Transit };
     Type type = Type::Fix;
     double t = 0;
     double s = 0;
@@ -137,6 +139,7 @@ struct Item {
     // Transit
     double flap_a = 0, flap_b = 0, gear_a = 0, gear_b = 0, duration = 0;
     bool pinned = false;  // already in progress at t_start (must not be shifted)
+    double end_alt = 0;   // ClimbSpeedRelease (QNH) or Toc (Hp)
 };
 
 }  // namespace
@@ -314,12 +317,218 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
             items.push_back({Item::Type::Fix, c.t, route_station(c), leg.fix_ident, c.leg_index});
         }
     }
+    // Detect a start inside a holding pattern (or right at its entry fix) and
+    // whether the initial segment climbs before cruise / TOD / gate.
+    std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.t < b.t; });
+    bool holding = false;
+    for (const Item& it : items) {
+        if (it.type == Item::Type::HoldEntry) break;
+        if (it.type == Item::Type::HoldExit) {
+            holding = true;
+            break;
+        }
+    }
+    {
+        const RouteSegment& seg0 = P.route.segments()[static_cast<std::size_t>(P.route.segment_at(s0.station))];
+        const bool on_hold_seg = (seg0.role == "hold" || seg0.role == "hold-entry") && s0.station < spec.gate_station - 1.0;
+        if (!holding && on_hold_seg && seg0.leg_index == spec.gate_leg) holding = true;
+        if (holding && seg0.leg_index >= 0) {
+            const PlanLeg& hleg = legs[static_cast<std::size_t>(seg0.leg_index)];
+            if (hleg.hold && hleg.hold->exit != HoldSpec::Exit::Laps) {
+                diags.error("nlp.spec.hold_exit",
+                            "hold at " + hleg.fix_ident +
+                                ": timed (EFC) and HA holds are not modelled by the NLP (the exit lap is decided in flight)",
+                            hleg.id);
+                return std::nullopt;
+            }
+        }
+    }
+    const bool climbing_start =
+        !tod_before_start && !holding &&
+        (s0.mode == VerticalMode::Climb ||
+         s0.pressure_altitude < prof.cruise_pressure_altitude - 50.0 * units::ft ||
+         (s0.pressure_altitude < prof.cruise_pressure_altitude - 15.0 * units::ft && s0.gamma_deg > 0.3));
+    if (!tod_before_start && !holding && !climbing_start &&
+        s0.pressure_altitude > prof.cruise_pressure_altitude + 100.0 * units::ft) {
+        diags.error("nlp.spec.unsupported_start",
+                    "start altitude lies above cruise pressure altitude before TOD", where);
+        return std::nullopt;
+    }
+    // Fixed-path turn feasibility check: the NLP constrains cross-track error to
+    // zero, so every route arc must be flyable within commanded bank at the
+    // initial state (if already on an arc) and at minimum operating speed along
+    // any climb/cruise/hold arc ahead (where altitude cannot drop below the start
+    // or cruise level and flaps stay at s0.flap). Routes whose shrunk transition
+    // turns rely on lateral corridor width fail fast here instead of burning Ipopt.
+    {
+        NativeStage ns0;
+        native_stage(P, t_start, spec.x0, NlpU{s0.gamma_deg * units::deg, 0.5, 0.0}, s0.flap, s0.gear, ns0);
+        if (std::abs(ns0.curvature) > 1e-9 && std::abs(ns0.ctx.bank) > ac.bank_max_cmd + 0.05 * units::deg) {
+            std::ostringstream msg;
+            msg << "initial state on a route turn requires " << (std::abs(ns0.ctx.bank) / units::deg)
+                << " deg bank on the fixed centerline (exceeds commanded limit " << (ac.bank_max_cmd / units::deg)
+                << " deg)";
+            diags.error("nlp.spec.unsupported_start", msg.str(), where);
+            return std::nullopt;
+        }
+        const double t_before_desc = std::min(t_tod, t_gate);
+        const double flap0_min_ratio = ac.aero_at(s0.flap).min_speed_ratio;
+        for (const RouteSegment& seg : P.route.segments()) {
+            if (seg.kind != SegmentKind::Arc) continue;
+            const double a = std::max(seg.s_start, s0.station);
+            const double b = std::min(seg.s_end, spec.gate_station);
+            if (b - a <= 10.0) continue;
+            const double t_mid = time_at_station(native, 0.5 * (a + b), t_start);
+            if (!std::isfinite(t_mid) || t_mid >= t_before_desc - 1e-3) continue;
+            double min_req_bank = 0.0;
+            // Sweep across the entire arc azimuth range (a ~180 deg turn's peak
+            // tailwind can occur near the entry or exit rather than the midpoint).
+            for (int q = 0; q <= 8; ++q) {
+                const double frac = 0.05 + 0.90 * (static_cast<double>(q) / 8.0);
+                const double s = a + frac * (b - a);
+                const double t_s = time_at_station(native, s, t_start);
+                if (!std::isfinite(t_s)) continue;
+                const TrajectorySample sx = sample_at(native, t_s);
+                const double h_lo = climbing_start ? std::min(sx.h_ell, s0.h_ell) : sx.h_ell;
+                const PathPoint pp = P.route.point_at(s);
+                if (std::abs(pp.curvature) <= 1e-9) continue;
+                const double lat = pp.position.lat_deg * units::deg;
+                const double lon = pp.position.lon_deg * units::deg;
+                WeatherSample ws;
+                P.weather->sample(P.epoch_unix + t_s, lat, lon, h_lo, ws);
+                const double m_lo = std::min(sx.mass, spec.x0[kM]);
+                const double vmin_eas = flap0_min_ratio * ac.stall_eas(m_lo, s0.flap, 1.0) + opt.placard_backoff;
+                const double vmin_tas = airdata::tas_from_eas(vmin_eas, ws.ambient.rho);
+                const double az = pp.azimuth_deg * units::deg;
+                const double wa = ws.wind[0] * std::sin(az) + ws.wind[1] * std::cos(az);
+                const double wc = ws.wind[0] * std::cos(az) - ws.wind[1] * std::sin(az);
+                const double sd = std::clamp(-wc / std::max(vmin_tas, 1.0), -0.9, 0.9);
+                const double cd = std::max(std::sqrt(std::max(1.0 - sd * sd, 1e-6)), 0.3);
+                const double gs = vmin_tas * cd + wa;
+                if (gs <= 1.0) continue;
+                const double M_rad = geo::meridian_radius(lat), N_rad = geo::normal_radius(lat);
+                const double Rd = 1.0 / (std::cos(az) * std::cos(az) / M_rad + std::sin(az) * std::sin(az) / N_rad);
+                const double sdot = gs * Rd / (Rd + h_lo);
+                const double h_msl = h_lo - ws.geoid_undulation;
+                const double gr = phys::r0_geopotential / (phys::r0_geopotential + h_msl);
+                const double g_lo = P.model.gravity_varies_with_height ? phys::g0 * gr * gr : phys::g0;
+                const double bank = std::atan(std::abs(pp.curvature) * sdot * gs / (g_lo * cd));
+                min_req_bank = std::max(min_req_bank, bank);
+            }
+            const double bank_limit = ac.bank_max_cmd - opt.bank_backoff;
+            if (min_req_bank > bank_limit) {
+                const std::string leg_id =
+                    seg.leg_index >= 0 && seg.leg_index < static_cast<int>(legs.size())
+                        ? legs[static_cast<std::size_t>(seg.leg_index)].id
+                        : std::string("route");
+                std::ostringstream msg;
+                msg << "fixed-path turn on " << leg_id << " requires at least " << (min_req_bank / units::deg)
+                    << " deg bank even at minimum operating speed (exceeds NLP bank limit "
+                    << (bank_limit / units::deg) << " deg; native flight uses lateral corridor width)";
+                diags.error("nlp.spec.unsupported_start", msg.str(), leg_id);
+                return std::nullopt;
+            }
+        }
+    }
+    // Climb boundaries:
+    //  - TOC (level-off at prof.cruise_pressure_altitude) when the flight settles
+    //    into cruise before TOD and before the gate; omitted on short hops (TOD
+    //    before cruise capture) and climb-only flights (gate reached in climb);
+    //  - ascending 10,000 ft QNH speed-limit release when starting below the
+    //    limit altitude and climbing above it.
+    if (climbing_start) {
+        const double t_before_desc = std::min(t_tod, t_gate);
+        double t_toc = kNaN;
+        double s_toc = 0.0;
+        for (const TrajectorySample& s : native.samples) {
+            if (s.t <= t_start + opt.min_steady) continue;
+            if (s.t >= t_before_desc - std::max(opt.min_steady, 5.0)) break;
+            if (s.mode == VerticalMode::Cruise &&
+                std::abs(s.pressure_altitude - prof.cruise_pressure_altitude) <= 15.0 * units::ft &&
+                std::abs(s.gamma_deg) <= 0.5) {
+                t_toc = s.t;
+                s_toc = s.station;
+                break;
+            }
+        }
+        if (std::isfinite(t_toc)) {
+            // Keep TOC cleanly separated from any coincident fix boundary.
+            for (const Item& other : items) {
+                if (std::abs(other.t - t_toc) < opt.min_steady + 0.5) {
+                    const double cand = other.t + opt.min_steady + 0.5;
+                    if (cand < t_before_desc - opt.min_steady) {
+                        t_toc = cand;
+                        s_toc = sample_at(native, t_toc).station;
+                    }
+                }
+            }
+            if (t_toc > t_start + opt.min_steady && t_toc < t_before_desc - opt.min_steady) {
+                Item toc;
+                toc.type = Item::Type::Toc;
+                toc.t = t_toc;
+                toc.s = s_toc;
+                toc.label = "TOC";
+                toc.end_alt = prof.cruise_pressure_altitude;
+                items.push_back(std::move(toc));
+            } else {
+                t_toc = kNaN;
+            }
+        }
+        if (prof.speed_limit_ias > 0 && s0.qnh_altitude < prof.speed_limit_altitude) {
+            const double t_clb_end = std::isfinite(t_toc) ? t_toc : t_before_desc;
+            double max_qnh = s0.qnh_altitude;
+            for (const TrajectorySample& s : native.samples) {
+                if (s.t > t_clb_end) break;
+                if (s.t >= t_start) max_qnh = std::max(max_qnh, s.qnh_altitude);
+            }
+            // Buffer the ascending release slightly above speed_limit_altitude so
+            // surrogate/native barometric differences never trip envelope.speed_limit
+            // during post-10,000 ft acceleration in replay.
+            const double h_rel = prof.speed_limit_altitude + opt.window_altitude_inset;
+            if (max_qnh > prof.speed_limit_altitude + 200.0 * units::ft) {
+                for (std::size_t i = 1; i < native.samples.size(); ++i) {
+                    const TrajectorySample& a = native.samples[i - 1];
+                    const TrajectorySample& b = native.samples[i];
+                    if (b.t <= t_start) continue;
+                    if (a.t >= t_clb_end) break;
+                    if (a.qnh_altitude <= h_rel && b.qnh_altitude > h_rel) {
+                        const double f = (h_rel - a.qnh_altitude) / (b.qnh_altitude - a.qnh_altitude);
+                        double t_rel = std::max(a.t + f * (b.t - a.t), t_start + opt.min_steady);
+                        for (const Item& other : items) {
+                            if (std::abs(other.t - t_rel) < opt.min_steady + 0.5) {
+                                if (t_rel < other.t && other.t - opt.min_steady - 0.5 > t_start + opt.min_steady) {
+                                    t_rel = other.t - opt.min_steady - 0.5;
+                                } else if (other.t + opt.min_steady + 0.5 < t_clb_end - opt.min_steady) {
+                                    t_rel = other.t + opt.min_steady + 0.5;
+                                }
+                            }
+                        }
+                        bool clash = false;
+                        for (const Item& other : items) {
+                            if (std::abs(other.t - t_rel) < 1e-3) clash = true;
+                        }
+                        if (!clash && t_rel > t_start + 1e-6 && t_rel < t_clb_end - opt.min_steady) {
+                            Item rel;
+                            rel.type = Item::Type::ClimbSpeedRelease;
+                            rel.t = t_rel;
+                            rel.s = sample_at(native, t_rel).station;
+                            rel.label = std::to_string(static_cast<long>(std::lround(prof.speed_limit_altitude / units::ft))) +
+                                        "ft";
+                            rel.end_alt = h_rel;
+                            items.push_back(std::move(rel));
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
     // Speed-limit capture (descending through the limit altitude, QNH).
     if (prof.speed_limit_ias > 0) {
         for (std::size_t i = 1; i < native.samples.size(); ++i) {
             const TrajectorySample& a = native.samples[i - 1];
             const TrajectorySample& b = native.samples[i];
-            if (b.t <= t_start || b.t < t_tod) continue;
+            if (b.t <= t_start || (std::isfinite(t_tod) && b.t < t_tod)) continue;
             if (a.qnh_altitude >= prof.speed_limit_altitude && b.qnh_altitude < prof.speed_limit_altitude) {
                 const double f = (a.qnh_altitude - prof.speed_limit_altitude) / (a.qnh_altitude - b.qnh_altitude);
                 const double t = a.t + f * (b.t - a.t);
@@ -530,50 +739,8 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
     }
 
     // ---- phases ----
-    enum class Mode { Cruise, Descent };
-    Mode mode = tod_before_start ? Mode::Descent : Mode::Cruise;
-    // Detect a start inside a holding pattern (or right at its entry fix):
-    // either the first hold boundary ahead is a HoldExit (entry already passed
-    // at or before t_start), or the start lies on a hold segment whose exit is
-    // the gate itself.
-    bool holding = false;
-    for (const Item& it : items) {
-        if (it.type == Item::Type::HoldEntry) break;
-        if (it.type == Item::Type::HoldExit) {
-            holding = true;
-            break;
-        }
-    }
-    {
-        const RouteSegment& seg0 = P.route.segments()[static_cast<std::size_t>(P.route.segment_at(s0.station))];
-        const bool on_hold_seg = (seg0.role == "hold" || seg0.role == "hold-entry") && s0.station < spec.gate_station - 1.0;
-        if (!holding && on_hold_seg && seg0.leg_index == spec.gate_leg) holding = true;
-        if (holding && seg0.leg_index >= 0) {
-            const PlanLeg& hleg = legs[static_cast<std::size_t>(seg0.leg_index)];
-            if (hleg.hold && hleg.hold->exit != HoldSpec::Exit::Laps) {
-                diags.error("nlp.spec.hold_exit",
-                            "hold at " + hleg.fix_ident +
-                                ": timed (EFC) and HA holds are not modelled by the NLP (the exit lap is decided in flight)",
-                            hleg.id);
-                return std::nullopt;
-            }
-        }
-    }
-    // Fail fast on structurally unrepresentable starts before Ipopt runs.
-    if (!tod_before_start && !holding) {
-        if (s0.mode == VerticalMode::Climb ||
-            s0.pressure_altitude < prof.cruise_pressure_altitude - 50.0 * units::ft ||
-            (s0.pressure_altitude < prof.cruise_pressure_altitude - 15.0 * units::ft && s0.gamma_deg > 0.3)) {
-            diags.error("nlp.spec.unsupported_start",
-                        "start lies in climb or below cruise pressure altitude (climb phase not modelled)", where);
-            return std::nullopt;
-        }
-        if (s0.pressure_altitude > prof.cruise_pressure_altitude + 100.0 * units::ft) {
-            diags.error("nlp.spec.unsupported_start",
-                        "start altitude lies above cruise pressure altitude before TOD", where);
-            return std::nullopt;
-        }
-    }
+    enum class Mode { Climb, Cruise, Descent };
+    Mode mode = tod_before_start ? Mode::Descent : climbing_start ? Mode::Climb : Mode::Cruise;
     double flap = s0.flap, gear = s0.gear;
     bool below_limit = prof.speed_limit_ias > 0 && s0.qnh_altitude < prof.speed_limit_altitude;
     // Persisting procedure caps, in their published basis (as the simulator keeps
@@ -605,6 +772,24 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
             const double inset = level_phase ? 0.0 : opt.window_altitude_inset;
             ws.lower = w->has_lower() ? w->lower - tol + inset : -kInf;
             ws.upper = w->has_upper() ? w->upper + tol - inset : kInf;
+            // In Climb (gamma >= 0) on the first phase, if the aircraft is already
+            // level at a climb ceiling within the inset, do not push the upper
+            // bound below the fixed initial altitude.
+            if (ph.kind == PhaseKind::Climb && spec.phases.empty() && w->has_upper()) {
+                double h0 = s0.pressure_altitude;
+                switch (w->datum) {
+                    case AltitudeDatum::PressureAltitude: h0 = s0.pressure_altitude; break;
+                    case AltitudeDatum::Qnh:
+                        h0 = std::abs(w->altimeter_setting - P.qnh) < 1e-6
+                                 ? s0.qnh_altitude
+                                 : atmosphere::baro_altitude(atmosphere::isa_pressure(s0.pressure_altitude),
+                                                             w->altimeter_setting);
+                        break;
+                    case AltitudeDatum::Msl: h0 = s0.h_msl; break;
+                    case AltitudeDatum::Ellipsoidal: h0 = s0.h_ell; break;
+                }
+                if (h0 > ws.upper && h0 <= w->upper + tol) ws.upper = w->upper + tol;
+            }
             if (ws.lower > ws.upper) ws.lower = ws.upper = 0.5 * (ws.lower + ws.upper);
             ws.met_lower = w->has_lower() ? w->lower - tol : -kInf;
             ws.met_upper = w->has_upper() ? w->upper + tol : kInf;
@@ -767,7 +952,13 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
         for (int k = 2; used_ids.count(ph.id); ++k) ph.id = base + "#" + std::to_string(k);
         used_ids.insert(ph.id);
         // Bounds.
-        if (ph.kind == PhaseKind::Cruise || ph.kind == PhaseKind::Hold) {
+        if (ph.kind == PhaseKind::Climb) {
+            ph.gamma_min = 0.0;
+            ph.gamma_max = 12.0 * units::deg;
+            ph.level = false;
+            ph.level_hp = kNaN;
+            ph.ceiling = true;
+        } else if (ph.kind == PhaseKind::Cruise || ph.kind == PhaseKind::Hold) {
             ph.gamma_min = -3 * units::deg;
             ph.gamma_max = 3 * units::deg;
             ph.level = true;
@@ -862,6 +1053,20 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
                 ph.caps.push_back(c);
             }
         }
+        if (ph.kind == PhaseKind::Climb && prof.climb_cas > 0) {
+            SpeedCapSpec c;
+            c.id = "climb_cas";
+            c.mach = false;
+            c.value = prof.climb_cas;
+            ph.caps.push_back(std::move(c));
+        }
+        if (ph.kind == PhaseKind::Climb && prof.climb_mach > 0) {
+            SpeedCapSpec c;
+            c.id = "climb_mach";
+            c.mach = true;
+            c.value = prof.climb_mach;
+            ph.caps.push_back(std::move(c));
+        }
         if (ph.kind == PhaseKind::Cruise && opt.cruise_mach_hi > 0) {
             SpeedCapSpec c;
             c.id = "cruise_mach";
@@ -881,6 +1086,10 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
         double dt = opt.descent_dt;
         int nmin = opt.min_descent;
         switch (ph.kind) {
+            case PhaseKind::Climb:
+                dt = below_limit ? std::min(opt.climb_dt, 15.0) : opt.climb_dt;
+                nmin = opt.min_climb;
+                break;
             case PhaseKind::Cruise: dt = opt.cruise_dt; nmin = opt.min_cruise; break;
             case PhaseKind::Hold: dt = opt.hold_dt; nmin = opt.min_hold; break;
             case PhaseKind::Descent: break;
@@ -964,6 +1173,7 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
 
     auto steady_kind = [&]() {
         if (holding) return PhaseKind::Hold;
+        if (mode == Mode::Climb) return PhaseKind::Climb;
         if (mode == Mode::Cruise) return PhaseKind::Cruise;
         return flap > 1e-9 || gear > 1e-9 ? PhaseKind::Config : PhaseKind::Descent;
     };
@@ -1024,7 +1234,17 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
                 // simulator evaluates none at the intermediate passages).
                 add_windows(ph, legs[static_cast<std::size_t>(it.leg)], "", it.t);
                 break;
+            case Item::Type::Toc:
+                ph.end = PhaseSpec::End::PressureAltitude;
+                ph.end_altitude = it.end_alt;
+                ph.end_setting = phys::p0;
+                break;
             case Item::Type::Tod: break;
+            case Item::Type::ClimbSpeedRelease:
+                ph.end = PhaseSpec::End::BaroAltitude;
+                ph.end_altitude = it.end_alt;
+                ph.end_setting = P.qnh;
+                break;
             case Item::Type::Capture:
                 ph.end = PhaseSpec::End::BaroAltitude;
                 ph.end_altitude = prof.speed_limit_altitude;
@@ -1045,7 +1265,9 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
                 break;
             }
             case Item::Type::HoldExit: holding = false; break;
+            case Item::Type::Toc: mode = Mode::Cruise; break;
             case Item::Type::Tod: mode = Mode::Descent; break;
+            case Item::Type::ClimbSpeedRelease: below_limit = false; break;
             case Item::Type::Capture: below_limit = true; break;
             case Item::Type::Transit: break;
         }
@@ -1107,8 +1329,11 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
                 const double sd = std::clamp(-wc / std::max(v_lo, 1.0), -0.9, 0.9);
                 const double cd = std::sqrt(std::max(1.0 - sd * sd, 1e-6));
                 const double gs = v_lo * cd + wa;
-                const double bank = std::atan(std::abs(pp.curvature) * gs * gs / (phys::g0 * cd));
-                if (bank > ph.max_bank - 0.25 * units::deg) {
+                const double h_msl = sx.h_ell - ws.geoid_undulation;
+                const double gr = phys::r0_geopotential / (phys::r0_geopotential + h_msl);
+                const double g_loc = P.model.gravity_varies_with_height ? phys::g0 * gr * gr : phys::g0;
+                const double bank = std::atan(std::abs(pp.curvature) * gs * gs / (g_loc * cd));
+                if (bank > ph.max_bank - 1.0 * units::deg) {
                     bank_limited[k] = true;
                     break;
                 }
@@ -1145,6 +1370,37 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
         ph.caps.erase(std::remove_if(ph.caps.begin(), ph.caps.end(),
                                      [](const SpeedCapSpec& c) { return c.id == "cruise_mach_min"; }),
                       ph.caps.end());
+    }
+    // Drop climb schedule caps on a climb phase if they conflict with an already-
+    // captured cruise pullout, a fix lower speed window, or the successor cruise's
+    // minimum Mach.
+    for (std::size_t k = 0; k < spec.phases.size(); ++k) {
+        PhaseSpec& ph = spec.phases[k];
+        if (ph.kind != PhaseKind::Climb) continue;
+        bool drop_cas = k == 0 && s0.mode == VerticalMode::Cruise;
+        bool drop_mach = k == 0 && s0.mode == VerticalMode::Cruise;
+        auto check_lower_win = [&](const PhaseSpec& q) {
+            for (const WindowSpec& w : q.end_windows) {
+                if (w.kind != WindowSpec::Kind::Speed || !(w.lower > -1e100)) continue;
+                if (w.mach && prof.climb_mach > 0 && w.lower > prof.climb_mach - 1e-6) drop_mach = true;
+                if (!w.mach && prof.climb_cas > 0 && w.lower > prof.climb_cas - 1e-6) drop_cas = true;
+            }
+        };
+        check_lower_win(ph);
+        if (k > 0) check_lower_win(spec.phases[k - 1]);
+        if (k + 1 < spec.phases.size() && spec.phases[k + 1].kind == PhaseKind::Cruise) {
+            for (const SpeedCapSpec& c : spec.phases[k + 1].caps) {
+                if (c.id == "cruise_mach_min" && prof.climb_mach > 0 && c.value > prof.climb_mach - 1e-6) {
+                    drop_mach = true;
+                }
+            }
+        }
+        if (drop_cas || drop_mach) {
+            ph.caps.erase(std::remove_if(ph.caps.begin(), ph.caps.end(), [&](const SpeedCapSpec& c) {
+                              return (drop_cas && c.id == "climb_cas") || (drop_mach && c.id == "climb_mach");
+                          }),
+                          ph.caps.end());
+        }
     }
 
     // Anchors: the next fixed-station boundary at or after each phase's end.
