@@ -456,6 +456,9 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
             ws.lower = w->has_lower() ? w->lower - tol + inset : -kInf;
             ws.upper = w->has_upper() ? w->upper + tol - inset : kInf;
             if (ws.lower > ws.upper) ws.lower = ws.upper = 0.5 * (ws.lower + ws.upper);
+            ws.met_lower = w->has_lower() ? w->lower - tol : -kInf;
+            ws.met_upper = w->has_upper() ? w->upper + tol : kInf;
+            ws.soft = P.soft.altitude;
             ws.datum = w->datum;
             ws.setting = w->altimeter_setting;
             ws.published = w->published;
@@ -468,6 +471,7 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
             // The bounds per basis (IAS as CAS with the crossing's calibration).
             struct Box {
                 double lo = -kInf, hi = kInf;
+                double met_lo = -kInf, met_hi = kInf;
                 bool any = false;
             } cas, mach;
             auto put = [&](const SpeedBound& b, bool upper) {
@@ -483,11 +487,14 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
                         return;
                 }
                 const double tol = w->tolerance_for(b.basis);
+                const double met_tol = std::max(is_mach ? 1e-4 : 0.05 * units::kt, tol);
                 Box& box = is_mach ? mach : cas;
                 if (upper) {
                     box.hi = std::min(box.hi, v + tol);
+                    box.met_hi = std::min(box.met_hi, v + met_tol);
                 } else {
                     box.lo = std::max(box.lo, v - tol);
+                    box.met_lo = std::max(box.met_lo, v - met_tol);
                 }
                 box.any = true;
             };
@@ -511,6 +518,9 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
                 // An AT (or narrow) window: the insets would cross, so it collapses
                 // to its centre (as altitude windows do).
                 if (ws.lower > ws.upper) ws.lower = ws.upper = 0.5 * (box.lo + box.hi);
+                ws.met_lower = box.met_lo;
+                ws.met_upper = box.met_hi;
+                ws.soft = P.soft.speed;
                 ph.end_windows.push_back(ws);
             }
         }
@@ -519,8 +529,12 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
             WindowSpec ws;
             ws.kind = WindowSpec::Kind::Time;
             ws.id = "rta." + leg.id;
+            const double met_tol = std::max(0.05, w.tolerance);
             ws.lower = w.has_earliest() ? w.earliest_met() : -kInf;
             ws.upper = w.has_latest() ? w.latest_met() : kInf;
+            ws.met_lower = w.has_earliest() ? w.earliest - met_tol : -kInf;
+            ws.met_upper = w.has_latest() ? w.latest + met_tol : kInf;
+            ws.soft = P.soft.time;
             const double inset = opt.window_time_inset;
             if (ws.upper - ws.lower > 2 * inset) {
                 if (w.has_earliest()) ws.lower += inset;
@@ -613,12 +627,24 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
             for (const GuidanceState::SpeedCap& pc : persist) {
                 const PlanLeg& l = legs[static_cast<std::size_t>(pc.leg_index)];
                 const int k = ++count[pc.leg_index];
-                const std::string id =
-                    "procedure.speed_persistence." + l.id + (k > 1 ? "#" + std::to_string(k) : std::string());
-                cap(placard_cap(ac, pc.basis == airdata::SpeedBasis::Mach ? id + " [Mach]" : id,
-                                SpeedPlacard{pc.value, pc.basis}, fa, fb));
+                const std::string base_id = "procedure.speed_persistence." + l.id;
+                const std::string id = base_id + (k > 1 ? "#" + std::to_string(k) : std::string());
+                auto add_persist_cap = [&](std::optional<SpeedCapSpec> c) {
+                    if (!c) return;
+                    c->backoff = c->mach ? opt.mach_backoff : opt.placard_backoff;
+                    c->value -= c->backoff;
+                    if (P.soft.speed) {
+                        c->soft = true;
+                        c->soft_id = base_id;
+                        c->tolerance = c->mach ? 1e-4 : 0.05 * units::kt;
+                    }
+                    ph.caps.push_back(*c);
+                };
+                add_persist_cap(placard_cap(ac, pc.basis == airdata::SpeedBasis::Mach ? id + " [Mach]" : id,
+                                            SpeedPlacard{pc.value, pc.basis}, fa, fb));
                 if (pc.basis != airdata::SpeedBasis::Mach && pc.mach < 1e100) {
-                    cap(placard_cap(ac, id + " [Mach]", SpeedPlacard{pc.mach, airdata::SpeedBasis::Mach}, fa, fb));
+                    add_persist_cap(
+                        placard_cap(ac, id + " [Mach]", SpeedPlacard{pc.mach, airdata::SpeedBasis::Mach}, fa, fb));
                 }
             }
         }
@@ -634,10 +660,19 @@ std::optional<ArrivalSpec> derive_arrival_spec(const Problem& P, const ProfilePa
             }
         }
         if (ph.kind == PhaseKind::Cruise && opt.cruise_mach_hi > 0) {
-            ph.caps.push_back({"cruise_mach", true, false, opt.cruise_mach_hi});
+            SpeedCapSpec c;
+            c.id = "cruise_mach";
+            c.mach = true;
+            c.value = opt.cruise_mach_hi;
+            ph.caps.push_back(std::move(c));
         }
         if (ph.kind == PhaseKind::Cruise && opt.cruise_mach_lo > 0) {
-            ph.caps.push_back({"cruise_mach_min", true, true, opt.cruise_mach_lo});
+            SpeedCapSpec c;
+            c.id = "cruise_mach_min";
+            c.mach = true;
+            c.lower = true;
+            c.value = opt.cruise_mach_lo;
+            ph.caps.push_back(std::move(c));
         }
         // Duration bounds and mesh.
         double dt = opt.descent_dt;

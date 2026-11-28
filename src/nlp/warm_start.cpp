@@ -255,6 +255,7 @@ WarmStart primal_only(const WarmStart& w) {
     WarmStart o = w;
     o.has_duals = false;
     o.duals_optimal = false;
+    o.lam_soft_slack.clear();
     for (PhaseRecord& r : o.phases) clear_duals(r);
     return o;
 }
@@ -464,6 +465,11 @@ WarmStart splice_warm_start(const WarmStart& prev, const ArrivalSpec& spec, cons
     }
     out.t_end = t;
     if (!out.phases.empty() && !out.phases.front().x.empty()) out.phases.front().x.front() = spec.x0;
+    out.soft_slacks = prev.soft_slacks;
+    for (const auto& [id, s] : guess.soft_slacks) out.soft_slacks.try_emplace(id, s);
+    out.soft_slack_vars = prev.soft_slack_vars;
+    for (const auto& [id, v] : guess.soft_slack_vars) out.soft_slack_vars.try_emplace(id, v);
+    if (opt.keep_duals) out.lam_soft_slack = prev.lam_soft_slack;
     out.partial = !rep.filled.empty() || !rep.remapped.empty() || !rep.dropped.empty() || rescaled;
     if (report) *report = rep;
     return out;

@@ -16,9 +16,11 @@
 // that apply from the replayed crossing on, in their published basis.
 // Checked: node defects, crossing times at every NLP station event and the
 // gate, the endpoint, every envelope, turn and procedure margin at accepted
-// steps and quarter points between events, table-domain exits, and fuel. A
-// soft constraint that is missed rejects the iterate (the NLP enforces it as
-// hard); its penalty is still reported. NaN never passes a comparison.
+// steps and quarter points between events, table-domain exits, and fuel. Soft
+// constraints follow the native policy (ReplayTolerances): every soft margin
+// must agree between the NLP and replay on met vs missed and on shortfall
+// within the slack tolerances (so an unmodeled miss still rejects the iterate).
+// NaN never passes a comparison.
 //
 // An iterate that fails replay is never reported as the solution
 // (arrival_nlp.hpp keeps the verified fallback).
@@ -39,6 +41,10 @@ struct NlpReplayTolerances {
     double fuel_absolute = 5.0;     // kg floor
     double gate_overrun = 180.0;    // s flown past the NLP's end with its last control, looking for the gate
     double sample_interval = 10.0;  // s between output samples (nodes always sampled)
+    // Agreement of each soft constraint's shortfall (as ReplayTolerances).
+    double slack_time = 1.0;        // s
+    double slack_altitude = 50.0;   // ft
+    double slack_speed = 2.0;       // kt (Mach x 600)
     // Diagnostic only: integrate the NLP's own smooth model instead of the native
     // stage functions (separates transcription error from surrogate error). A
     // replay with this set is never an acceptance.

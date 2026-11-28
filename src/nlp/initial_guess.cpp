@@ -95,6 +95,9 @@ WarmStart guess_from_trajectory(const Problem& P, const ArrivalSpec& spec, const
         w.phases.push_back(std::move(r));
     }
     if (!w.phases.empty()) w.phases.front().x.front() = spec.x0;
+    for (const MarginRecord& m : native.margins) {
+        if (m.soft && m.evaluated) w.soft_slacks[m.id] = {m.slack(), m.unit};
+    }
     w.t_end = t;
     return w;
 }

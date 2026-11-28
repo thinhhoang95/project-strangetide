@@ -932,7 +932,10 @@ int cmd_sgn_han(const Args& a) {
     if (a.opt.count("sub")) s.surrogate.table_subdivisions = std::stoi(a.get("sub"));
     ArrivalOptions ao;
     ao.refine_rounds = std::stoi(a.get("refine", "1"));
-    const Trajectory* fb = nat.outcome == OptimizationOutcome::VerifiedFeasible ? &nat.trajectory : nullptr;
+    const Trajectory* fb = (nat.outcome == OptimizationOutcome::VerifiedFeasible ||
+                            nat.outcome == OptimizationOutcome::VerifiedWithSlack)
+                               ? &nat.trajectory
+                               : nullptr;
     const NlpResult r = solve_arrival(v.problem, v.profile, v.spec, v.guess, false, s, ao, fb);
     print_result("SGN-HAN NLP", r);
     json attribution = json::array();

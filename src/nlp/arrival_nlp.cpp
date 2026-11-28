@@ -216,7 +216,25 @@ struct ArrivalNlp::Impl {
         std::map<std::string, PathIdx> g_path_mid;  // at the interval midpoints (Hermite-Simpson)
         std::map<std::string, casadi_int> g_event;
     };
+    struct SoftVar {
+        std::string id;  // native margin id
+        WindowSpec::Kind kind = WindowSpec::Kind::Time;
+        casadi_int var = -1;
+        double var_scale = 10.0;  // native penalty units per scaled var (10 s, 100 ft, 10 kt-eq)
+        double penalty_w = 0.0, penalty_a = 0.0;
+    };
+    struct SoftEvalItem {
+        std::string id;
+        WindowSpec::Kind kind = WindowSpec::Kind::Time;
+        bool mach = false;
+        double met_lower = -kInf, met_upper = kInf;
+        std::size_t row_begin = 0, row_end = 0;
+    };
     std::vector<PhaseIdx> idx;
+    std::vector<SoftVar> soft_vars;
+    std::map<std::string, std::size_t> soft_index;
+    std::vector<SoftEvalItem> soft_eval_items;
+    Function soft_eval_fn;
     casadi_int nw = 0;
     std::vector<MX> gparts;
     casadi_int ng = 0;
@@ -310,9 +328,61 @@ struct ArrivalNlp::Impl {
                 nw += static_cast<casadi_int>(kNx) * I.n;
             }
         }
+        auto ensure_soft = [&](const std::string& id, WindowSpec::Kind kind) -> std::size_t {
+            if (const auto it = soft_index.find(id); it != soft_index.end()) return it->second;
+            SoftVar sv;
+            sv.id = id;
+            sv.kind = kind;
+            sv.var = nw++;
+            switch (kind) {
+                case WindowSpec::Kind::Time:
+                    sv.var_scale = 10.0;
+                    sv.penalty_w = P.soft.w_time;
+                    sv.penalty_a = P.soft.a_time;
+                    break;
+                case WindowSpec::Kind::Altitude:
+                    sv.var_scale = 100.0;
+                    sv.penalty_w = P.soft.w_altitude;
+                    sv.penalty_a = P.soft.a_altitude;
+                    break;
+                case WindowSpec::Kind::Speed:
+                    sv.var_scale = 10.0;
+                    sv.penalty_w = P.soft.w_speed;
+                    sv.penalty_a = P.soft.a_speed;
+                    break;
+            }
+            const std::size_t qi = soft_vars.size();
+            soft_index[id] = qi;
+            soft_vars.push_back(std::move(sv));
+            return qi;
+        };
+        for (const PhaseSpec& ph : spec.phases) {
+            for (const SpeedCapSpec& c : ph.caps) {
+                if (c.soft) ensure_soft(c.soft_id.empty() ? c.id : c.soft_id, WindowSpec::Kind::Speed);
+            }
+            for (const WindowSpec& ws : ph.end_windows) {
+                if (ws.soft) ensure_soft(ws.id, ws.kind);
+            }
+        }
         w = MX::sym("w", nw);
         lbx.assign(static_cast<std::size_t>(nw), -kInf);
         ubx.assign(static_cast<std::size_t>(nw), kInf);
+        std::vector<MX> S_var(soft_vars.size());
+        for (std::size_t q = 0; q < soft_vars.size(); ++q) {
+            S_var[q] = w(soft_vars[q].var) * soft_vars[q].var_scale;
+            lbx[static_cast<std::size_t>(soft_vars[q].var)] = 0.0;
+            ubx[static_cast<std::size_t>(soft_vars[q].var)] = kInf;
+        }
+        std::vector<MX> soft_eval_parts;
+        std::size_t soft_eval_rows = 0;
+        auto add_soft_eval = [&](const std::string& id, WindowSpec::Kind kind, bool mach, double met_lo, double met_hi,
+                                 const MX& expr) {
+            const casadi_int n = expr.numel();
+            soft_eval_parts.push_back(reshape(expr, n, 1));
+            const std::size_t r0 = soft_eval_rows;
+            soft_eval_rows += static_cast<std::size_t>(n);
+            soft_eval_items.push_back({id, kind, mach, met_lo, met_hi, r0, soft_eval_rows});
+        };
         const DM xsc = column(kXs), usc = column(kUs);
         std::vector<MX> T(np), X(np), U(np), XM(np), tstart(np), tnode(np);
         MX tcur = MX(spec.t0);
@@ -515,6 +585,11 @@ struct ArrivalNlp::Impl {
         };
         const AircraftModel& ac = P.aircraft;
         auto cap_expr = [&](const SpeedCapSpec& c, const View& v) -> MX {
+            if (c.soft) {
+                const MX& s_eq = S_var[soft_index.at(c.soft_id.empty() ? c.id : c.soft_id)];
+                if (c.mach) return (v.A(A_MACH) - c.value - s_eq / 600.0) * 10.0;
+                return (v.A(A_CAS) - c.value - s_eq * units::kt) / 10.0;
+            }
             if (c.mach) return (v.A(A_MACH) - c.value) * 10.0;
             if (!c.speed_limit_floor) return (v.A(A_CAS) - c.value) / 10.0;
             // The speed limit as the simulator applies it, at every node:
@@ -546,7 +621,8 @@ struct ArrivalNlp::Impl {
         auto same_cap = [](const PhaseSpec& p, const SpeedCapSpec& c) {
             return std::any_of(p.caps.begin(), p.caps.end(), [&](const SpeedCapSpec& o) {
                 return o.id == c.id && o.mach == c.mach && o.lower == c.lower && o.speed_limit_floor == c.speed_limit_floor &&
-                       std::abs(o.value - c.value) < 1e-12 && std::abs(o.backoff - c.backoff) < 1e-12;
+                       o.soft == c.soft && o.soft_id == c.soft_id && std::abs(o.value - c.value) < 1e-12 &&
+                       std::abs(o.backoff - c.backoff) < 1e-12;
             });
         };
         auto same_config_at_boundary = [](const PhaseSpec& a, const PhaseSpec& b) {
@@ -581,8 +657,14 @@ struct ArrivalNlp::Impl {
             for (const SpeedCapSpec& c : ph.caps) {
                 const auto e = [&](const View& v) { return cap_expr(c, v); };
                 const double lo = c.lower ? 0.0 : -kInf, hi = c.lower ? kInf : 0.0;
-                node_path(c.id, first_of(prev && same_cap(*prev, c)), e, lo, hi);
+                const int first = first_of(prev && same_cap(*prev, c));
+                node_path(c.id, first, e, lo, hi);
                 mid_path(c.id, e, lo, hi);
+                if (c.soft && first <= n) {
+                    const View v{&AUX, &XN, &UN, c0 + first, c0 + n + 1};
+                    add_soft_eval(c.soft_id.empty() ? c.id : c.soft_id, WindowSpec::Kind::Speed, c.mach, -kInf,
+                                  c.value + c.backoff + c.tolerance, v.A(c.mach ? A_MACH : A_CAS));
+                }
             }
             {
                 const bool dup = prev && same_config_at_boundary(*prev, ph) &&
@@ -678,13 +760,37 @@ struct ArrivalNlp::Impl {
                 }
                 const double lo = ws.lower > -1e100 ? ws.lower / sc : -kInf;
                 const double hi = ws.upper < 1e100 ? ws.upper / sc : kInf;
-                I.g_event[key] = add_g(e / sc, lo, hi);
+                if (!ws.soft) {
+                    I.g_event[key] = add_g(e / sc, lo, hi);
+                } else {
+                    const double met_lo = ws.met_lower > -1e100 ? ws.met_lower : ws.lower;
+                    const double met_hi = ws.met_upper < 1e100 ? ws.met_upper : ws.upper;
+                    add_soft_eval(ws.id, ws.kind, ws.mach, met_lo, met_hi, e);
+                    const MX& s_u = S_var[soft_index.at(ws.id)];
+                    const MX s_phys = ws.kind == WindowSpec::Kind::Time       ? s_u
+                                      : ws.kind == WindowSpec::Kind::Altitude ? s_u * units::ft
+                                      : ws.mach                               ? s_u / 600.0
+                                                                              : s_u * units::kt;
+                    if (lo > -1e100 && hi < 1e100) {
+                        I.g_event[key + ":lo"] = add_g((e + s_phys) / sc, lo, kInf);
+                        I.g_event[key + ":hi"] = add_g((e - s_phys) / sc, -kInf, hi);
+                    } else if (lo > -1e100) {
+                        I.g_event[key] = add_g((e + s_phys) / sc, lo, kInf);
+                    } else if (hi < 1e100) {
+                        I.g_event[key] = add_g((e - s_phys) / sc, -kInf, hi);
+                    }
+                }
             }
         }
 
         // ---- objective ----
         const std::size_t last = np - 1;
         MX J = (spec.x0[kM] - X[last](cM, idx[last].n)) + spec.time_cost * (t_end - spec.t0);
+        for (std::size_t q = 0; q < soft_vars.size(); ++q) {
+            const SoftVar& sv = soft_vars[q];
+            const MX& s = S_var[q];
+            J = J + sv.penalty_w * (s * s + sv.penalty_a * s);
+        }
         for (std::size_t k = 0; k < np; ++k) {
             const int n = idx[k].n;
             const PhaseSpec& ph = spec.phases[k];
@@ -708,6 +814,9 @@ struct ArrivalNlp::Impl {
         }
         f = J / kJs;
         g = MX::vertcat(gparts);
+        if (!soft_eval_parts.empty()) {
+            soft_eval_fn = Function("soft_eval", {w}, {MX::vertcat(soft_eval_parts)});
+        }
     }
 
     // warm: 0 cold, 1 dual warm start from an optimal record of the same
@@ -819,6 +928,20 @@ struct ArrivalNlp::Impl {
                 if (it != r.lam_event.end()) lg[static_cast<std::size_t>(at)] = it->second;
             }
         }
+        for (const SoftVar& sv : soft_vars) {
+            double val = 0.0;
+            if (const auto it = ws.soft_slack_vars.find(sv.id); it != ws.soft_slack_vars.end()) {
+                val = it->second;
+            } else if (const auto it2 = ws.soft_slacks.find(sv.id); it2 != ws.soft_slacks.end()) {
+                val = it2->second.unit == "Mach" ? it2->second.slack * 600.0 : it2->second.slack;
+            }
+            x0[static_cast<std::size_t>(sv.var)] = std::max(0.0, val) / sv.var_scale;
+            if (ws.has_duals) {
+                if (const auto it = ws.lam_soft_slack.find(sv.id); it != ws.lam_soft_slack.end()) {
+                    lx[static_cast<std::size_t>(sv.var)] = it->second;
+                }
+            }
+        }
         // The initial point inside the variable bounds (a spliced or remapped
         // record can carry a control another phase kind allows, e.g. gamma > 0
         // mapped into a descent, or a speedbrake into a cruise).
@@ -914,6 +1037,54 @@ struct ArrivalNlp::Impl {
             ws.phases.push_back(std::move(r));
         }
         ws.t_end = t;
+        for (const SoftVar& sv : soft_vars) {
+            ws.soft_slack_vars[sv.id] = x[static_cast<std::size_t>(sv.var)] * sv.var_scale;
+            ws.lam_soft_slack[sv.id] = lx[static_cast<std::size_t>(sv.var)];
+        }
+        if (!soft_eval_items.empty() && !soft_eval_fn.is_null()) {
+            const std::vector<double> vals =
+                static_cast<std::vector<double>>(soft_eval_fn(std::vector<DM>{DM(x)}).at(0));
+            std::map<std::string, double> best_score;
+            for (const SoftEvalItem& it : soft_eval_items) {
+                double raw = 0.0;
+                for (std::size_t r = it.row_begin; r < it.row_end; ++r) {
+                    const double v = vals[r];
+                    if (!std::isfinite(v)) {
+                        raw = kInf;
+                        break;
+                    }
+                    if (it.met_lower > -1e100) raw = std::max(raw, it.met_lower - v);
+                    if (it.met_upper < 1e100) raw = std::max(raw, v - it.met_upper);
+                }
+                double sl = 0.0, score = 0.0;
+                std::string unit;
+                switch (it.kind) {
+                    case WindowSpec::Kind::Time:
+                        sl = raw;
+                        score = sl;
+                        unit = "s";
+                        if (sl < 1e-4) sl = score = 0.0;
+                        break;
+                    case WindowSpec::Kind::Altitude:
+                        sl = raw / units::ft;
+                        score = sl;
+                        unit = "ft";
+                        if (sl < 1e-3) sl = score = 0.0;
+                        break;
+                    case WindowSpec::Kind::Speed:
+                        sl = it.mach ? raw : raw / units::kt;
+                        score = it.mach ? sl * 600.0 : sl;
+                        unit = it.mach ? "Mach" : "kt";
+                        if (score < 1e-4) sl = score = 0.0;
+                        break;
+                }
+                const auto prev = best_score.find(it.id);
+                if (prev == best_score.end() || score > prev->second) {
+                    best_score[it.id] = score;
+                    ws.soft_slacks[it.id] = {sl, unit};
+                }
+            }
+        }
         return ws;
     }
 };
@@ -969,7 +1140,17 @@ bool ArrivalNlp::set_window(const std::string& id, double lower, double upper, s
     ws.lower = lower;
     ws.upper = upper;
     const double sc = window_scale(ws);
-    const auto at = static_cast<std::size_t>(I.idx[hits[0].phase].g_event.at(ws.id + "@" + std::to_string(hits[0].window)));
+    const std::string key = ws.id + "@" + std::to_string(hits[0].window);
+    const auto& ev = I.idx[hits[0].phase].g_event;
+    if (ev.count(key + ":lo") && ev.count(key + ":hi")) {
+        I.lbg[static_cast<std::size_t>(ev.at(key + ":lo"))] = lower > -1e100 ? lower / sc : -kInf;
+        I.ubg[static_cast<std::size_t>(ev.at(key + ":hi"))] = upper < 1e100 ? upper / sc : kInf;
+        return true;
+    }
+    const auto it = ev.find(key);
+    if (it == ev.end()) return false;
+    if (ws.soft && lower > -1e100 && upper < 1e100) return false;
+    const auto at = static_cast<std::size_t>(it->second);
     I.lbg[at] = lower > -1e100 ? lower / sc : -kInf;
     I.ubg[at] = upper < 1e100 ? upper / sc : kInf;
     return true;
@@ -1080,6 +1261,10 @@ std::vector<ConstraintViolation> ArrivalNlp::evaluate(const WarmStart& point, do
                 }
             }
         }
+    }
+    for (const Impl::SoftVar& sv : I.soft_vars) {
+        const auto p = static_cast<std::size_t>(sv.var);
+        check_row("soft", "bound", sv.id, -1, x0[p], I.lbx[p], I.ubx[p], sv.var_scale);
     }
     for (std::size_t i = 0; i < x0.size(); ++i) x0[i] = std::clamp(x0[i], I.lbx[i], I.ubx[i]);
     const Function fg("eval_g", {I.w}, {I.g});
@@ -1217,7 +1402,11 @@ NlpResult solve_arrival(const Problem& problem, const ProfileParams& profile, Ar
     for (std::size_t i = converged.size(); i-- > 0;) {
         if (!reports[i].accepted) continue;
         const double tie = std::max(settings.replay.fuel_absolute, settings.replay.fuel_fraction * reports[i].fuel_replay);
-        if (!best || reports[i].trajectory.objective < reports[*best].trajectory.objective - tie) best = i;
+        const int ci = reports[i].trajectory.all_met() ? 0 : 1;
+        const int cb = best ? (reports[*best].trajectory.all_met() ? 0 : 1) : 2;
+        if (!best || ci < cb || (ci == cb && reports[i].trajectory.objective < reports[*best].trajectory.objective - tie)) {
+            best = i;
+        }
     }
     auto take = [&](const Round& r) {
         res.spec = r.spec;

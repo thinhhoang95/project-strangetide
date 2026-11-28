@@ -907,3 +907,63 @@ TEST_CASE("Phase derivation handles clean gates, low-altitude/capped cruise, lev
         CHECK(std::abs(s0.gamma_deg) <= 0.25 + 1e-6);
     }
 }
+
+TEST_CASE("Soft constraints: phase flags, replay slack agreement, and class-0 vs class-1 fallback ranking",
+          "[nlp][acceptance]") {
+    const FirstBuild& fb = first_build();
+
+    SECTION("derive_arrival_spec marks soft windows and persisting caps according to Problem::soft") {
+        Problem P = fb.sc.problem;
+        P.soft.time = true;
+        P.soft.altitude = true;
+        P.soft.speed = true;
+        Diagnostics d;
+        const auto spec = derive_arrival_spec(P, fb.sc.baseline, fb.native, SpecOptions{}, d);
+        REQUIRE(spec);
+        bool saw_rta = false, saw_gate_alt = false, saw_gate_spd = false;
+        for (const PhaseSpec& ph : spec->phases) {
+            for (const WindowSpec& w : ph.end_windows) {
+                CHECK(w.soft);
+                if (w.id == "rta.SYN SYNB") saw_rta = true;
+                if (w.id == "gate.altitude") saw_gate_alt = true;
+                if (w.id == "gate.speed") saw_gate_spd = true;
+            }
+        }
+        CHECK(saw_rta);
+        CHECK(saw_gate_alt);
+        CHECK(saw_gate_spd);
+    }
+
+    SECTION("compare_with_fallback ranks zero-slack (class 0) strictly ahead of slack (class 1)") {
+        Problem P = fb.sc.problem;
+        P.soft.time = true;
+        Diagnostics d;
+        const auto spec = derive_arrival_spec(P, fb.sc.baseline, fb.native, SpecOptions{}, d);
+        REQUIRE(spec);
+        Trajectory met = fb.native;
+        met.objective = 2000.0;
+        Trajectory slack = fb.native;
+        MarginRecord m;
+        m.id = "rta.SYN SYNB";
+        m.kind = "time";
+        m.unit = "s";
+        m.soft = true;
+        m.evaluated = true;
+        m.tolerance = 0.05;
+        m.margin = -20.0;  // missed by 19.95 s
+        slack.margins.push_back(m);
+        slack.penalty = 500.0;
+        slack.objective = 1000.0;  // artificially lower than `met`, still class 1
+        REQUIRE(met.all_met());
+        REQUIRE(slack.feasible());
+        REQUIRE_FALSE(slack.all_met());
+        // Class 1 cannot displace class 0 even with a lower objective.
+        const FallbackComparison c1 = compare_with_fallback(P, *spec, slack, met);
+        CHECK(c1.comparable);
+        CHECK_FALSE(c1.improved);
+        // Class 0 beats class 1 even with a higher objective.
+        const FallbackComparison c2 = compare_with_fallback(P, *spec, met, slack);
+        CHECK(c2.comparable);
+        CHECK(c2.improved);
+    }
+}

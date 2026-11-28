@@ -348,6 +348,60 @@ TEST_CASE("set_window: one window per basis; a shifted RTA re-converges warm on 
     CHECK(t_synb >= 1351.0 - 1e-3);
 }
 
+TEST_CASE("Soft RTA window solves with slack and verifies in replay", "[nlp][casadi][acceptance]") {
+    Scenario sc = make_first_build_scenario(40.0);
+    sc.problem.soft.time = true;
+    FlightPlan plan = sc.problem.route.plan();
+    for (PlanLeg& l : plan.legs) {
+        if (l.fix_ident != "SYNB" || !l.rta) continue;
+        l.rta->earliest = -kInf;
+        l.rta->latest = 1200.0;  // unreachable at M <= 0.80
+        l.rta->published = "at or before +1200 s";
+    }
+    CompileOptions co;
+    co.design_ground_speed = 500 * units::kt;
+    co.design_bank = 25 * units::deg;
+    Diagnostics d;
+    auto compiled = compile_plan(plan, co, d);
+    REQUIRE(compiled);
+    sc.problem.route = std::move(*compiled);
+    SimSettings rs = sc.optimizer.rollout;
+    rs.record_samples = true;
+    rs.sample_interval = 1.0;
+    const Trajectory native = simulate(sc.problem, sc.baseline, rs);
+    REQUIRE(native.reached_gate());
+    REQUIRE(native.feasible());
+    REQUIRE_FALSE(native.all_met());
+    SpecOptions so;
+    so.cruise_mach_lo = sc.optimizer.bounds.mach_min;
+    so.cruise_mach_hi = sc.optimizer.bounds.mach_max;
+    const auto spec = derive_arrival_spec(sc.problem, sc.baseline, native, so, d);
+    REQUIRE(spec);
+    const nlp::WarmStart guess = guess_from_trajectory(sc.problem, *spec, native);
+    NlpSettings st;
+    ArrivalOptions ao;
+    ao.refine_rounds = 1;
+    const NlpResult r = solve_arrival(sc.problem, sc.baseline, *spec, guess, false, st, ao, &native);
+    INFO(r.reason);
+    REQUIRE(r.outcome == NlpOutcome::Verified);
+    REQUIRE(r.replay);
+    CHECK(r.replay->accepted);
+    CHECK(r.replay->trajectory.feasible());
+    CHECK_FALSE(r.replay->trajectory.all_met());
+    CHECK(r.replay->trajectory.penalty > 0.0);
+    const MarginRecord* rm = r.replay->trajectory.margin("rta.SYN SYNB");
+    REQUIRE(rm != nullptr);
+    REQUIRE(r.solution.soft_slacks.count("rta.SYN SYNB") == 1);
+    const double sc_sl = r.solution.soft_slacks.at("rta.SYN SYNB").slack;
+    CHECK(sc_sl > 100.0);
+    CHECK_THAT(sc_sl, WithinAbs(rm->slack(), st.replay.slack_time));
+    // A corrupted predicted slack outside the tolerance rejects the replay.
+    nlp::WarmStart bad = r.solution;
+    bad.soft_slacks["rta.SYN SYNB"].slack += 5.0;
+    const NlpReplayReport rp_bad = replay_nlp(sc.problem, sc.baseline, r.spec, bad, st.replay);
+    CHECK_FALSE(rp_bad.accepted);
+}
+
 #if defined(_WIN32) && defined(__GNUC__)
 namespace {
 int g_handler_calls = 0;
