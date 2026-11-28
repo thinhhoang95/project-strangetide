@@ -18,6 +18,7 @@
 #include <iostream>
 #include <map>
 #include <nlohmann/json.hpp>
+#include <set>
 #include <sstream>
 #include <tuple>
 
@@ -1155,6 +1156,515 @@ int cmd_seed_check(const Args& a) {
     return seed_check_one(a.get("scenario", "data/scenarios/sgn_han_b738.json"));
 }
 
+// ---------------------------------------------------------------------------
+// Start-point sweep across scenarios and start kinds.
+
+struct StartPoint {
+    std::string kind;
+    bool exists = false;
+    double t = kNaN;  // elapsed s; NaN with exists=true means default (cruise capture)
+    std::string skip_reason;
+};
+
+std::vector<StartPoint> compute_start_points(const Problem& P, const ProfileParams& prof, const Trajectory& dense) {
+    std::vector<StartPoint> out;
+    const auto& legs = P.route.plan().legs;
+    const int gate_leg = P.gate.leg_index >= 0 ? P.gate.leg_index : static_cast<int>(legs.size()) - 1;
+    double t_gate = dense.t_end;
+    for (const CrossingRecord& c : dense.crossings) {
+        if (c.leg_index == gate_leg && c.kind != CrossingKind::HoldPassage) t_gate = c.t;
+    }
+
+    auto is_hold_seg = [&](double s) {
+        const RouteSegment& seg = P.route.segments()[static_cast<std::size_t>(P.route.segment_at(s))];
+        return seg.role == "hold" || seg.role == "hold-entry";
+    };
+
+    double t_tod = kNaN;
+    double t_cruise_cap = kNaN;
+    for (const EventRecord& e : dense.events) {
+        if (std::isnan(t_tod) && e.kind == "phase" && e.detail.rfind("top of descent", 0) == 0) t_tod = e.t;
+        if (std::isnan(t_cruise_cap) && e.kind == "mode" &&
+            e.detail.find("cruise level capture") != std::string::npos) {
+            t_cruise_cap = e.t;
+        }
+    }
+
+    // 1. t=0
+    out.push_back({"t0", true, dense.t_start, ""});
+    // 2. default (NaN)
+    out.push_back({"default", true, kNaN, ""});
+
+    // 3. Mid-climb at 25 %, 50 % and 75 % of the climb altitude.
+    {
+        bool has_climb = false;
+        const double t_clb_limit = std::isfinite(t_tod) ? std::min(t_tod, t_gate) : t_gate;
+        double hp0 = dense.samples.empty() ? 0.0 : dense.samples.front().pressure_altitude;
+        double hp_top = hp0;
+        double t_top = dense.t_start;
+        for (const TrajectorySample& s : dense.samples) {
+            if (s.t > t_clb_limit + 1e-6) break;
+            if (s.mode == VerticalMode::Climb) has_climb = true;
+            if (s.pressure_altitude > hp_top) {
+                hp_top = s.pressure_altitude;
+                t_top = s.t;
+            }
+            if (std::isfinite(t_cruise_cap) && s.t >= t_cruise_cap &&
+                std::abs(s.pressure_altitude - prof.cruise_pressure_altitude) <= 15.0 * units::ft &&
+                std::abs(s.gamma_deg) <= 0.5) {
+                hp_top = std::max(hp_top, prof.cruise_pressure_altitude);
+                t_top = s.t;
+                break;
+            }
+        }
+        const double climb_span = hp_top - hp0;
+        const std::pair<const char*, double> fracs[] = {{"climb_25", 0.25}, {"climb_50", 0.50}, {"climb_75", 0.75}};
+        for (const auto& [name, frac] : fracs) {
+            if (!has_climb || climb_span < 1000.0 * units::ft) {
+                out.push_back({name, false, kNaN, "no climb phase"});
+                continue;
+            }
+            const double target_hp = hp0 + frac * climb_span;
+            double tc = kNaN;
+            for (std::size_t i = 1; i < dense.samples.size(); ++i) {
+                const TrajectorySample& a = dense.samples[i - 1];
+                const TrajectorySample& b = dense.samples[i];
+                if (b.t > t_top + 1e-6) break;
+                if (a.pressure_altitude <= target_hp && b.pressure_altitude > target_hp) {
+                    const double dh = b.pressure_altitude - a.pressure_altitude;
+                    tc = dh > 1e-9 ? a.t + (target_hp - a.pressure_altitude) / dh * (b.t - a.t) : b.t;
+                    break;
+                }
+            }
+            if (std::isfinite(tc) && tc > dense.t_start + 1e-3 && tc < t_gate - 1.0) {
+                out.push_back({name, true, tc, ""});
+            } else {
+                out.push_back({name, false, kNaN, "climb altitude fraction not crossed"});
+            }
+        }
+    }
+
+    // 4. Cruise capture.
+    if (std::isfinite(t_cruise_cap) && t_cruise_cap < t_gate - 1.0) {
+        out.push_back({"cruise_capture", true, t_cruise_cap, ""});
+    } else {
+        out.push_back({"cruise_capture", false, kNaN, "no cruise level capture"});
+    }
+
+    // Longest contiguous sample span matching a predicate.
+    auto longest_span = [&](auto pred, double min_dur) -> std::optional<std::pair<double, double>> {
+        double best_a = 0, best_b = 0, best_len = -1.0;
+        bool in = false;
+        double cur_a = 0;
+        for (std::size_t i = 0; i < dense.samples.size(); ++i) {
+            const TrajectorySample& s = dense.samples[i];
+            if (pred(s)) {
+                if (!in) {
+                    in = true;
+                    cur_a = s.t;
+                }
+                const double len = s.t - cur_a;
+                if (len > best_len) {
+                    best_len = len;
+                    best_a = cur_a;
+                    best_b = s.t;
+                }
+            } else {
+                in = false;
+            }
+        }
+        if (best_len >= min_dur) return std::make_pair(best_a, best_b);
+        return std::nullopt;
+    };
+
+    // 5. Mid-cruise.
+    {
+        const auto sp = longest_span(
+            [&](const TrajectorySample& s) {
+                return s.mode == VerticalMode::Cruise && !is_hold_seg(s.station) &&
+                       std::abs(s.pressure_altitude - prof.cruise_pressure_altitude) <= 100.0 * units::ft &&
+                       std::abs(s.gamma_deg) <= 0.5 && s.t < t_gate - 1.0;
+            },
+            10.0);
+        if (sp) out.push_back({"mid_cruise", true, 0.5 * (sp->first + sp->second), ""});
+        else out.push_back({"mid_cruise", false, kNaN, "no settled cruise span"});
+    }
+
+    // 6. Exactly at TOD.
+    if (std::isfinite(t_tod) && t_tod < t_gate - 1.0) {
+        out.push_back({"at_tod", true, t_tod, ""});
+    } else {
+        out.push_back({"at_tod", false, kNaN, "no top of descent"});
+    }
+
+    // 7. Mid-descent (clean, descending, not in hold).
+    {
+        if (std::isfinite(t_tod)) {
+            const auto sp = longest_span(
+                [&](const TrajectorySample& s) {
+                    return s.t > t_tod + 1e-6 && s.t < t_gate - 1.0 && !is_hold_seg(s.station) && s.flap < 1e-6 &&
+                           s.gear < 1e-6 && (s.mode == VerticalMode::Descent || s.mode == VerticalMode::Path);
+                },
+                10.0);
+            if (sp) out.push_back({"mid_descent", true, 0.5 * (sp->first + sp->second), ""});
+            else out.push_back({"mid_descent", false, kNaN, "no clean descent span"});
+        } else {
+            out.push_back({"mid_descent", false, kNaN, "no descent"});
+        }
+    }
+
+    // 8. Exactly at a restricted-fix crossing (prefer non-gate, non-CA/VA fix).
+    {
+        double t_fix = kNaN;
+        double t_fix_fallback = kNaN;
+        for (const CrossingRecord& c : dense.crossings) {
+            if (c.t <= dense.t_start + 1.0 || c.t >= t_gate - 1.0 || c.kind == CrossingKind::HoldPassage ||
+                c.leg_index == gate_leg) {
+                continue;
+            }
+            const PlanLeg& leg = legs[static_cast<std::size_t>(c.leg_index)];
+            const bool has_non_term_alt = !altitude_windows(leg).empty() && !has_altitude_termination(leg.type);
+            const bool has_spd_rta = !speed_windows(leg).empty() || leg.rta.has_value();
+            if (has_non_term_alt || has_spd_rta) {
+                t_fix = c.t;
+                break;
+            }
+            if (std::isnan(t_fix_fallback) && !altitude_windows(leg).empty()) t_fix_fallback = c.t;
+        }
+        if (std::isnan(t_fix)) t_fix = t_fix_fallback;
+        if (std::isfinite(t_fix)) out.push_back({"at_restricted_fix", true, t_fix, ""});
+        else out.push_back({"at_restricted_fix", false, kNaN, "no intermediate restricted fix"});
+    }
+
+    // 9. Just after the 10,000 ft speed-limit capture (descending).
+    {
+        double t_cap = kNaN;
+        if (prof.speed_limit_ias > 0 && std::isfinite(t_tod)) {
+            for (std::size_t i = 1; i < dense.samples.size(); ++i) {
+                const TrajectorySample& a = dense.samples[i - 1];
+                const TrajectorySample& b = dense.samples[i];
+                if (b.t < t_tod) continue;
+                if (a.qnh_altitude >= prof.speed_limit_altitude && b.qnh_altitude < prof.speed_limit_altitude) {
+                    const double f = (a.qnh_altitude - prof.speed_limit_altitude) / (a.qnh_altitude - b.qnh_altitude);
+                    t_cap = a.t + f * (b.t - a.t);
+                    break;
+                }
+            }
+        }
+        if (std::isfinite(t_cap) && t_cap < t_gate - 2.0) {
+            const double t_after = t_cap + 5.0 < t_gate - 1.0 ? t_cap + 5.0 : 0.5 * (t_cap + t_gate);
+            out.push_back({"after_10k_capture", true, t_after, ""});
+        } else {
+            out.push_back({"after_10k_capture", false, kNaN, "no descending 10000 ft speed-limit capture"});
+        }
+    }
+
+    // 10. During a flap transit (first flap motion).
+    {
+        double ta = kNaN, tb = kNaN;
+        for (const TrajectorySample& s : dense.samples) {
+            const double frac = s.flap - std::floor(s.flap);
+            const bool moving = frac > 0.01 && frac < 0.99;
+            if (moving) {
+                if (std::isnan(ta)) ta = s.t;
+                tb = s.t;
+            } else if (std::isfinite(ta)) {
+                break;
+            }
+        }
+        if (std::isfinite(ta) && std::isfinite(tb) && tb > ta) {
+            out.push_back({"flap_transit", true, 0.5 * (ta + tb), ""});
+        } else {
+            out.push_back({"flap_transit", false, kNaN, "no flap transit"});
+        }
+    }
+
+    // 11. During a gear transit.
+    {
+        double ta = kNaN, tb = kNaN;
+        for (const TrajectorySample& s : dense.samples) {
+            const bool moving = s.gear > 0.01 && s.gear < 0.99;
+            if (moving) {
+                if (std::isnan(ta)) ta = s.t;
+                tb = s.t;
+            } else if (std::isfinite(ta)) {
+                break;
+            }
+        }
+        if (std::isfinite(ta) && std::isfinite(tb) && tb > ta) {
+            out.push_back({"gear_transit", true, 0.5 * (ta + tb), ""});
+        } else {
+            out.push_back({"gear_transit", false, kNaN, "no gear transit"});
+        }
+    }
+
+    // 12. In a steady configured phase.
+    {
+        const auto sp = longest_span(
+            [&](const TrajectorySample& s) {
+                const bool configured = s.flap > 0.5 || s.gear > 0.5;
+                const bool flap_steady = std::abs(s.flap - std::round(s.flap)) < 1e-6;
+                const bool gear_steady = s.gear < 1e-6 || s.gear > 1.0 - 1e-6;
+                return configured && flap_steady && gear_steady && s.t < t_gate - 1.0;
+            },
+            2.0);
+        if (sp) out.push_back({"steady_config", true, 0.5 * (sp->first + sp->second), ""});
+        else out.push_back({"steady_config", false, kNaN, "no steady configured phase"});
+    }
+
+    // 13. Inside a hold & 14. Just after a hold exit.
+    {
+        double hold_a = kNaN, hold_b = kNaN;
+        for (const TrajectorySample& s : dense.samples) {
+            if (is_hold_seg(s.station)) {
+                if (std::isnan(hold_a)) hold_a = s.t;
+                hold_b = s.t;
+            } else if (std::isfinite(hold_a)) {
+                break;
+            }
+        }
+        if (std::isfinite(hold_a) && std::isfinite(hold_b) && hold_b - hold_a > 4.0) {
+            out.push_back({"in_hold", true, 0.5 * (hold_a + hold_b), ""});
+        } else {
+            out.push_back({"in_hold", false, kNaN, "no hold"});
+        }
+
+        // Hold exit: last HoldPassage of the first hold leg.
+        int first_hold_leg = -1;
+        double t_exit = kNaN;
+        for (const CrossingRecord& c : dense.crossings) {
+            if (c.kind != CrossingKind::HoldPassage) continue;
+            if (first_hold_leg < 0) first_hold_leg = c.leg_index;
+            if (c.leg_index == first_hold_leg) t_exit = c.t;
+        }
+        if (std::isfinite(t_exit) && t_exit < t_gate - 2.0) {
+            const double t_after = t_exit + 5.0 < t_gate - 1.0 ? t_exit + 5.0 : 0.5 * (t_exit + t_gate);
+            out.push_back({"after_hold_exit", true, t_after, ""});
+        } else {
+            out.push_back({"after_hold_exit", false, kNaN, "no hold exit before gate"});
+        }
+    }
+
+    // 15. 60 s before the gate.
+    if (t_gate > dense.t_start + 61.0) {
+        out.push_back({"before_gate_60s", true, t_gate - 60.0, ""});
+    } else {
+        out.push_back({"before_gate_60s", false, kNaN, "flight shorter than 61 s"});
+    }
+
+    return out;
+}
+
+std::set<std::string> split_csv(const std::string& s) {
+    std::set<std::string> out;
+    std::stringstream ss(s);
+    std::string item;
+    while (std::getline(ss, item, ',')) {
+        if (!item.empty()) out.insert(item);
+    }
+    return out;
+}
+
+int cmd_start_sweep(const Args& a) {
+    const std::string out = a.get("out");
+    const int refine = std::stoi(a.get("refine", "1"));
+    const double max_wall = std::stod(a.get("max-wall", "300"));
+    const std::set<std::string> only_scenarios = split_csv(a.get("only"));
+    const std::set<std::string> only_kinds = split_csv(a.get("kinds"));
+
+    std::vector<std::filesystem::path> files;
+    if (a.opt.count("scenario")) {
+        files.emplace_back(a.get("scenario"));
+    } else {
+        for (const auto& e : std::filesystem::directory_iterator("data/scenarios")) {
+            if (e.path().extension() != ".json") continue;
+            const std::string stem = e.path().stem().string();
+            if (!only_scenarios.empty() && !only_scenarios.count(stem)) continue;
+            files.push_back(e.path());
+        }
+        std::sort(files.begin(), files.end());
+    }
+
+    json rows = json::array();
+    std::ostringstream md;
+    md << "# NLP Start-Point Sweep\n\n"
+       << "| Scenario | Start kind | t0 s | Start state | Outcome | It | Wall s | Improved / FB | Crossing err s | Fuel err kg | Reason |\n"
+       << "|---|---|---:|---|---|---:|---:|---|---:|---:|---|\n";
+
+    int n_verified = 0, n_unsupported = 0, n_unverified = 0, n_failed = 0, n_skipped = 0, n_slow_unsup = 0;
+
+    for (const auto& path : files) {
+        const std::string name = path.stem().string();
+        Diagnostics ld;
+        auto sc = load_scenario_file(path.string(), ld);
+        if (!sc) {
+            std::cerr << "load failed for " << name << ": " << ld.to_string() << "\n";
+            return 1;
+        }
+        const double tw_nat = now();
+        const OptimizationResult nat = optimize(sc->problem, sc->baseline, sc->optimizer);
+        const double nat_wall = now() - tw_nat;
+        const Trajectory dense = dense_rollout(sc->problem, nat.best, sc->optimizer.rollout);
+        const Trajectory* fb = (nat.outcome == OptimizationOutcome::VerifiedFeasible ||
+                                nat.outcome == OptimizationOutcome::VerifiedWithSlack)
+                                   ? &nat.trajectory
+                                   : nullptr;
+        std::cout << "=== " << name << " (native " << to_string(nat.outcome) << ", fuel "
+                  << fmt(nat.trajectory.fuel_used, 1) << " kg, t_end " << fmt(dense.t_end, 1) << " s, "
+                  << fmt(nat_wall, 1) << " s) ===\n"
+                  << std::flush;
+
+        const std::vector<StartPoint> pts = compute_start_points(sc->problem, nat.best, dense);
+        for (const StartPoint& sp : pts) {
+            if (!only_kinds.empty() && !only_kinds.count(sp.kind)) continue;
+            if (!sp.exists) {
+                ++n_skipped;
+                rows.push_back({{"scenario", name}, {"start_kind", sp.kind}, {"outcome", "skipped"},
+                                {"skipped", true}, {"reason", sp.skip_reason}});
+                md << "| " << name << " | " << sp.kind << " | - | - | skipped | - | - | - | - | - | "
+                   << sp.skip_reason << " |\n";
+                continue;
+            }
+
+            const double w0 = now();
+            SpecOptions so;
+            so.start_time = sp.t;
+            so.cruise_mach_lo = sc->optimizer.bounds.mach_min;
+            so.cruise_mach_hi = sc->optimizer.bounds.mach_max;
+            Diagnostics d;
+            const auto spec = derive_arrival_spec(sc->problem, nat.best, dense, so, d);
+
+            json rec = {{"scenario", name}, {"start_kind", sp.kind}, {"skipped", false},
+                        {"requested_start_time_s", std::isnan(sp.t) ? json(nullptr) : json(sp.t)}};
+            double actual_t0 = std::isnan(sp.t) ? dense.t_start : sp.t;
+            if (spec) actual_t0 = spec->t0;
+            const TrajectorySample s0 = sample_at(dense, actual_t0);
+            const std::string state_str =
+                fmt(s0.pressure_altitude / units::ft, 0) + " ft, " + fmt(s0.cas / units::kt, 0) + " kt, F" +
+                fmt(s0.flap, 1) + "/G" + fmt(s0.gear, 1) + " (" + std::string(to_string(s0.mode)) + ")";
+            rec["t0_s"] = actual_t0;
+            rec["start_hp_ft"] = s0.pressure_altitude / units::ft;
+            rec["start_cas_kt"] = s0.cas / units::kt;
+            rec["start_flap"] = s0.flap;
+            rec["start_gear"] = s0.gear;
+            rec["start_mode"] = std::string(to_string(s0.mode));
+
+            if (!spec) {
+                const double wall_s = now() - w0;
+                const std::string code = d.first_error() ? d.first_error()->code : std::string("nlp.spec");
+                const std::string reason = d.first_error() ? d.first_error()->message : d.to_string();
+                const std::string outcome = "unsupported";
+                ++n_unsupported;
+                if (wall_s >= 1.0) ++n_slow_unsup;
+                rec["outcome"] = outcome;
+                rec["diag_code"] = code;
+                rec["reason"] = reason;
+                rec["iterations"] = 0;
+                rec["wall_s"] = wall_s;
+                rec["improved"] = false;
+                rec["fallback"] = fb != nullptr;
+                rows.push_back(rec);
+                md << "| " << name << " | " << sp.kind << " | " << fmt(actual_t0, 1) << " | " << state_str
+                   << " | unsupported | 0 | " << fmt(wall_s, 3) << " | fallback | - | - | " << code << ": " << reason
+                   << " |\n";
+                std::cout << "  " << std::setw(18) << std::left << sp.kind << std::right << " t0=" << std::setw(6)
+                          << fmt(actual_t0, 1) << " s -> unsupported (" << fmt(wall_s, 3) << " s) " << code << ": "
+                          << reason << "\n"
+                          << std::flush;
+                continue;
+            }
+
+            const nlp::WarmStart guess = guess_from_trajectory(sc->problem, *spec, dense);
+            NlpSettings s = experiment_settings();
+            s.max_wall_time = max_wall;
+            ArrivalOptions ao;
+            ao.refine_rounds = refine;
+            const NlpResult r = solve_arrival(sc->problem, nat.best, *spec, guess, false, s, ao, fb);
+            const double wall_s = now() - w0;
+            const int iters = total_iterations(r);
+            const std::string outcome(to_string(r.outcome));
+            if (r.outcome == NlpOutcome::Verified) ++n_verified;
+            else if (r.outcome == NlpOutcome::Unverified) ++n_unverified;
+            else ++n_failed;
+
+            json pids = json::array();
+            for (const PhaseSpec& ph : r.spec.phases) pids.push_back(ph.id);
+            rec["outcome"] = outcome;
+            rec["reason"] = r.reason;
+            rec["ipopt_status"] = r.stats.status;
+            rec["iterations"] = iters;
+            rec["rounds"] = r.rounds.size();
+            rec["wall_s"] = wall_s;
+            rec["improved"] = r.improved;
+            rec["fallback"] = r.fallback;
+            rec["phases"] = pids;
+            rec["intervals"] = r.spec.total_intervals();
+            rec["candidate_objective_kg"] = std::isfinite(r.candidate_objective) ? json(r.candidate_objective) : json(nullptr);
+            rec["fallback_objective_kg"] = std::isfinite(r.fallback_objective) ? json(r.fallback_objective) : json(nullptr);
+            rec["native_fuel_from_start_kg"] = s0.mass - dense.mass_end;
+            std::string xerr_str = "-", ferr_str = "-";
+            if (r.replay) {
+                rec["crossing_err_s"] = r.replay->max_crossing_time_error;
+                rec["worst_crossing"] = r.replay->worst_crossing;
+                rec["fuel_err_kg"] = r.replay->fuel_error;
+                rec["fuel_nlp_kg"] = r.replay->fuel_nlp;
+                rec["fuel_replay_kg"] = r.replay->fuel_replay;
+                rec["replay_accepted"] = r.replay->accepted;
+                rec["replay_reason"] = r.replay->reason;
+                xerr_str = fmt(r.replay->max_crossing_time_error, 3);
+                ferr_str = fmt(r.replay->fuel_error, 3);
+            }
+            rows.push_back(rec);
+
+            const std::string imp_fb = r.improved ? "improved" : (r.fallback ? "fallback" : "none");
+            std::string short_reason = r.reason;
+            for (char& ch : short_reason) {
+                if (ch == '|' || ch == '\n' || ch == '\r') ch = ' ';
+            }
+            if (short_reason.size() > 140) short_reason = short_reason.substr(0, 137) + "...";
+            md << "| " << name << " | " << sp.kind << " | " << fmt(actual_t0, 1) << " | " << state_str << " | "
+               << outcome << " | " << iters << " | " << fmt(wall_s, 1) << " | " << imp_fb << " | " << xerr_str << " | "
+               << ferr_str << " | " << short_reason << " |\n";
+
+            std::cout << "  " << std::setw(18) << std::left << sp.kind << std::right << " t0=" << std::setw(6)
+                      << fmt(actual_t0, 1) << " s -> " << std::setw(11) << std::left << outcome << std::right
+                      << " it=" << std::setw(3) << iters << " wall=" << std::setw(6) << fmt(wall_s, 1) << " s ["
+                      << imp_fb << "] xerr=" << xerr_str << " s ferr=" << ferr_str << " kg (" << short_reason << ")\n"
+                      << std::flush;
+        }
+        // Flush intermediate results after each scenario so progress is never lost.
+        if (!out.empty()) {
+            write_json(out, "results.json",
+                       {{"summary", {{"verified", n_verified}, {"unsupported", n_unsupported},
+                                     {"unverified", n_unverified}, {"failed", n_failed},
+                                     {"skipped", n_skipped}, {"slow_unsupported", n_slow_unsup}}},
+                        {"rows", rows}});
+            std::filesystem::create_directories(out);
+            std::ofstream(std::filesystem::path(out) / "summary.md") << md.str();
+        }
+    }
+
+    md << "\n## Totals\n\n"
+       << "- Verified: " << n_verified << "\n"
+       << "- Unsupported: " << n_unsupported << " (slow >= 1 s: " << n_slow_unsup << ")\n"
+       << "- Unverified: " << n_unverified << "\n"
+       << "- Failed: " << n_failed << "\n"
+       << "- Skipped: " << n_skipped << "\n";
+    if (!out.empty()) {
+        write_json(out, "results.json",
+                   {{"summary", {{"verified", n_verified}, {"unsupported", n_unsupported},
+                                 {"unverified", n_unverified}, {"failed", n_failed},
+                                 {"skipped", n_skipped}, {"slow_unsupported", n_slow_unsup}}},
+                    {"rows", rows}});
+        std::filesystem::create_directories(out);
+        std::ofstream(std::filesystem::path(out) / "summary.md") << md.str();
+    }
+    std::cout << "\nTotals: verified=" << n_verified << " unsupported=" << n_unsupported
+              << " (slow=" << n_slow_unsup << ") unverified=" << n_unverified << " failed=" << n_failed
+              << " skipped=" << n_skipped << "\n";
+    return (n_unverified == 0 && n_failed == 0 && n_slow_unsup == 0) ? 0 : 2;
+}
+
 int main(int argc, char** argv) {
     const Args a = parse(argc, argv);
     std::cout << "power throttling (EcoQoS) disabled: " << (disable_power_throttling() ? "yes" : "NO") << "\n";
@@ -1167,7 +1677,8 @@ int main(int argc, char** argv) {
         if (a.cmd == "warm-structure") return cmd_warm_structure(a);
         if (a.cmd == "sgn-han") return cmd_sgn_han(a);
         if (a.cmd == "seed-check") return cmd_seed_check(a);
-        std::cerr << "usage: strangetide_nlp_experiments solve|compare|warm-small|warm-structure|sgn-han|seed-check [--out DIR]\n";
+        if (a.cmd == "start-sweep") return cmd_start_sweep(a);
+        std::cerr << "usage: strangetide_nlp_experiments solve|compare|warm-small|warm-structure|sgn-han|seed-check|start-sweep [--out DIR]\n";
         return 1;
     } catch (const std::exception& e) {
         std::cerr << "error: " << e.what() << "\n";
