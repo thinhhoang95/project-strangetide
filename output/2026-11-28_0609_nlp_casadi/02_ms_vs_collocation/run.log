@@ -1,0 +1,23 @@
+﻿power throttling (EcoQoS) disabled: yes
+| run | outcome | Ipopt iterations | solve s | build s | NLP fuel kg | replay fuel kg | replay gate s | crossing err s | fuel err kg | max s defect m | intervals |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| MS RK4x1, base mesh | verified | 87 (1 solve) | 26.98 | 1.69 | 1192.55 | 1192.64 | 3526.6 | 0.291 | 0.092 | 24.2 | 72 |
+| MS RK4x2, base mesh | verified | 37 (1 solve) | 9.36 | 1.80 | 1192.51 | 1192.63 | 3526.7 | 0.409 | 0.116 | 35.4 | 72 |
+| MS RK4x4, base mesh | verified | 32 (1 solve) | 13.67 | 1.99 | 1192.55 | 1192.63 | 3526.5 | 0.207 | 0.081 | 23.3 | 72 |
+| HS, base mesh | verified | 18 (1 solve) | 1.95 | 2.04 | 1192.55 | 1192.64 | 3526.6 | 0.295 | 0.093 | 24.7 | 72 |
+| HS, 2x mesh | verified | 78 (1 solve) | 13.32 | 1.84 | 1192.52 | 1192.64 | 3527.0 | 0.430 | 0.121 | 37.5 | 122 |
+| MS RK4x2, coarse mesh (1/2) + 2 refinements | verified | 39 (1 solve) | 5.46 | 1.73 | 1193.01 | 1193.10 | 3527.4 | 0.283 | 0.093 | 24.9 | 47 |
+| MS RK4x2, base mesh + 2 refinements | verified | 41 (2 solves) | 8.78 | 3.50 | 1192.55 | 1192.63 | 3526.7 | 0.223 | 0.083 | 23.5 | 73 |
+| HS, base mesh + 2 refinements | verified | 18 (1 solve) | 1.93 | 1.78 | 1192.55 | 1192.64 | 3526.6 | 0.295 | 0.093 | 24.7 | 72 |
+
+transcription error (replay on the NLP's own smooth model):
+| run | intervals | variables | crossing err s | max s defect m | fuel err kg | beats native |
+|---|---|---|---|---|---|---|
+| MS RK4x1, base mesh | 72 | 574 | 0.061 | 3.90 | 0.0064 | yes |
+| MS RK4x2, base mesh | 72 | 574 | 0.176 | 11.33 | 0.0310 | yes |
+| MS RK4x4, base mesh | 72 | 574 | 0.020 | 1.30 | 0.0035 | yes |
+| HS, base mesh | 72 | 862 | 0.065 | 4.19 | 0.0074 | yes |
+| HS, 2x mesh | 122 | 1412 | 0.199 | 13.19 | 0.0358 | yes |
+| MS RK4x2, coarse mesh (1/2) + 2 refinements | 47 | 399 | 0.054 | 3.49 | 0.0075 | yes |
+| MS RK4x2, base mesh + 2 refinements | 73 | 581 | 0.009 | 1.08 | 0.0020 | yes |
+| HS, base mesh + 2 refinements | 72 | 862 | 0.065 | 4.19 | 0.0074 | yes |

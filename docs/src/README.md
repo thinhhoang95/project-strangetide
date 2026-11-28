@@ -23,3 +23,16 @@ One page per source file in [`src/`](../../src). Headers are in `include/strange
 | [scenario](scenario.md) | first-build scenario, JSON scenario loader | optimizer, airac |
 | [report](report.md) | text, CSV and JSON reports | optimizer |
 | [main](main.md) | `strangetide` CLI | all |
+
+Sparse-NLP backend (milestone 5), in [`src/nlp/`](../../src/nlp). The CasADi-free part is the library `strangetide_nlp_support` (every toolchain). `arrival_nlp` is the optional `strangetide_nlp` (`-DSTRANGETIDE_WITH_CASADI=ON`).
+
+| Source | Feature | Depends on |
+|---|---|---|
+| [nlp/smooth_table](nlp/smooth_table.md) | C2 tensor B-spline surrogates in CasADi's coefficient layout; shape checks | table |
+| [nlp/arrival_model](nlp/arrival_model.md) | reduced along-path model (template stage kernel), surrogates, native stage | simulator |
+| [nlp/phases](nlp/phases.md) | fixed legal phase sequence, events, windows, caps, mesh | optimizer |
+| [nlp/initial_guess](nlp/initial_guess.md) | primal guess from a native trajectory | phases |
+| [nlp/warm_start](nlp/warm_start.md) | per-phase primal/dual record, remesh, structure splicing | phases |
+| [nlp/replay](nlp/replay.md) | independent replay acceptance, interval errors, mesh refinement | arrival_model |
+| [nlp/arrival_nlp](nlp/arrival_nlp.md) | CasADi/Ipopt transcription (multiple shooting, Hermite–Simpson), solve, outcome | CasADi |
+| [nlp/msvcrt_heap](nlp/msvcrt_heap.md) | MinGW runtime bridge to the CasADi wheel | - |

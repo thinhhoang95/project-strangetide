@@ -1,6 +1,6 @@
 # Milestone 5 setup: CasADi + Ipopt
 
-Preparation for plan milestone 5, "Sparse optimization and tuning" (the multiphase NLP in [plans/1127_flight_trajectory_implementation_plan.md](plans/1127_flight_trajectory_implementation_plan.md)). This sets up the toolchain only; no NLP formulation exists yet.
+Toolchain for plan milestone 5, "Sparse optimization and tuning" (the multiphase NLP in [plans/1127_flight_trajectory_implementation_plan.md](plans/1127_flight_trajectory_implementation_plan.md)). The NLP itself is in `src/nlp/` ([feature maps](src/README.md)): `strangetide_nlp_support` (CasADi-free, every toolchain) and `strangetide_nlp` (CasADi/Ipopt, optional).
 
 ## What is installed (this machine)
 
@@ -39,6 +39,27 @@ ctest --test-dir build/windows-mingw-nlp -R nlp_casadi      # passed
 D:/opt/strangetide-nlp/Scripts/python tools/nlp/smoke_ipopt.py   # T = 2.000000 ok
 ```
 
+With the NLP backend (also builds `strangetide_nlp`, `strangetide_nlp_tests`, `strangetide_nlp_experiments`):
+
+```
+cmake --preset windows-mingw-nlp -DSTRANGETIDE_AIRAC_DIR=D:/project-strangetide/airac/airac
+cmake --build build/windows-mingw-nlp
+# run time: the casadi directory FIRST on PATH (its own MSVCRT libstdc++), then MinGW
+$env:PATH = 'D:\opt\strangetide-nlp\Lib\site-packages\casadi;C:\Strawberry\c\bin;' + $env:PATH
+ctest --test-dir build/windows-mingw-nlp -R nlp_           # smoke + nlp_casadi_tests
+```
+
+## Runtime mismatch found while building the NLP (resolved)
+
+- The wheel's DLLs, including its own `libstdc++-6.dll`, are linked against **MSVCRT**. Strawberry g++ 13.2 targets the **UCRT**.
+  - The two libstdc++ builds export different symbols, because `mbstate_t` differs: `std::filesystem`'s codecvt facets and the GCC 13 `basic_string::_M_replace_cold` are missing from the wheel's copy, and the wheel's `fpos<int>` iostream symbols are missing from Strawberry's. Either order on `PATH` fails to load something (0xC0000139); the smoke test passed only because it imports 17 symbols, all present in the wheel's copy.
+  - The two C runtimes also keep separate heaps: a cross-CRT `free` gives 0xC0000374.
+- Fix, in `cmake/OptionalCasadi.cmake` and [src/nlp/msvcrt_heap.cpp](src/nlp/msvcrt_heap.md):
+  - consumers of `strangetide_nlp` link libstdc++/libgcc statically;
+  - they route `operator new`/`delete` to `msvcrt.dll`, the heap the wheel's libstdc++ uses, so C++ objects can cross the CasADi API;
+  - the casadi directory comes first on `PATH` at run time.
+- CasADi's JIT (shell importer) works with the same gcc, using gcc-style flags (`-c`, `-o `, `-shared`).
+
 ## Windows ABI constraint (decision needed)
 
 - The only CasADi C++ binaries for Windows are MinGW-w64 builds: the PyPI wheel, built with GCC 11.2. They link and run from the local MinGW g++ 13.2.
@@ -59,8 +80,17 @@ Options for the clang-cl/MSVC builds:
 - Other wheel plugins (Fatrop, HSL interfaces, …) have their own terms; check before shipping.
 - The backend is optional and off by default, so the shipped core binary is unchanged.
 
-## Next steps for milestone 5 (not started)
+## Milestone 5 status
 
-1. Python prototype of one fixed-sequence descent phase (TOD → gate). Use the smooth stage dynamics, multiple shooting with the existing RK4 map, and the rollout as the primal initial guess. Replay every NLP result through `strangetide::replay`, so an unverified iterate never replaces a verified trajectory.
-2. Expose the stage RHS and constraint definitions to CasADi as smooth functions: spline the aircraft tables, and replace clamps with bounds and inequalities.
-3. Compare against a Hermite–Simpson or Radau collocation of the same arrival (plan §5 row 87), at equal replay accuracy.
+Implemented in `src/nlp/` (see [src/README.md](src/README.md)):
+- the fixed-sequence multiphase NLP on a reduced along-path model, with smooth surrogates;
+- multiple shooting with an RK4 map, and Hermite–Simpson collocation;
+- local mesh refinement;
+- replay acceptance;
+- warm starts (same structure, and spliced across structure changes).
+
+Experiments: [output/2026-11-28_0609_nlp_casadi](../output/2026-11-28_0609_nlp_casadi/README.md). Open items:
+- SGN-HAN: the NLP converges to −77 kg against the native schedule, but replay rejects it. The open-loop controls drift about 5 s by the gate over a 66-minute cruise; the transcription error is 0.09 s, and the table surrogates are not the cause. Candidates: weather knots at the column's layer heights, or closed-loop speed tracking in the control interpolation;
+- solve time: the MX virtual machine spends most of each Ipopt iteration (about 0.2 s on the first build) in the Hessian of the Lagrangian. JIT of the stage kernels helps, but compiling takes minutes; caching compiled kernels with the surrogate coefficients as parameters is the next step;
+- Fatrop and alternative linear solvers (not tried);
+- the 12-state cross-check of an NLP schedule.
