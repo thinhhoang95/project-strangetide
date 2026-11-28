@@ -160,6 +160,18 @@ struct NlpResult {
 casadi::Function make_stage_function(const Surrogates& surrogates, const ModelConstants& constants,
                                      const casadi::Dict& options = casadi::Dict());
 
+// One constraint or variable-bound violation at a candidate point (in the NLP's
+// scaled residual units for constraints, physical units for variable bounds).
+struct ConstraintViolation {
+    std::string phase;  // phase id
+    std::string kind;   // "bound", "defect", "defect_mid", "link", "path", "path_mid", "event"
+    std::string name;   // variable or constraint name
+    int index = -1;     // node or interval index (-1 for phase scalars and events)
+    double value = 0;
+    double lb = -kInf, ub = kInf;
+    double violation = 0;  // excess beyond [lb, ub] (> 0, or +inf if non-finite)
+};
+
 // One NLP instance (structure, data and solver).
 class ArrivalNlp {
 public:
@@ -172,6 +184,11 @@ public:
     // use the Ipopt warm-start options. The iterate is unpacked into
     // `solution` (with multipliers).
     NlpSolveStats solve(const WarmStart& init, bool warm, WarmStart& solution);
+
+    // Evaluate every variable bound (before clamping) and every NLP constraint
+    // (at the clamped point Ipopt receives) at `point`; returns all entries
+    // whose violation exceeds `tol`. Does not construct the Ipopt solver.
+    [[nodiscard]] std::vector<ConstraintViolation> evaluate(const WarmStart& point, double tol = 1e-6) const;
 
     // Change the bounds of one event window without rebuilding the solver (same
     // structure): `id` as in WindowSpec::id; `mach` selects the basis of a

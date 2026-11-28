@@ -753,7 +753,8 @@ struct ArrivalNlp::Impl {
     }
 
     // ---- packing ----
-    void pack(const WarmStart& ws, std::vector<double>& x0, std::vector<double>& lx, std::vector<double>& lg) const {
+    void pack(const WarmStart& ws, std::vector<double>& x0, std::vector<double>& lx, std::vector<double>& lg,
+              bool clamp_bounds = true) const {
         x0.assign(static_cast<std::size_t>(nw), 0.0);
         lx.assign(static_cast<std::size_t>(nw), 0.0);
         lg.assign(static_cast<std::size_t>(ng), 0.0);
@@ -821,7 +822,9 @@ struct ArrivalNlp::Impl {
         // The initial point inside the variable bounds (a spliced or remapped
         // record can carry a control another phase kind allows, e.g. gamma > 0
         // mapped into a descent, or a speedbrake into a cruise).
-        for (std::size_t i = 0; i < x0.size(); ++i) x0[i] = std::clamp(x0[i], lbx[i], ubx[i]);
+        if (clamp_bounds) {
+            for (std::size_t i = 0; i < x0.size(); ++i) x0[i] = std::clamp(x0[i], lbx[i], ubx[i]);
+        }
     }
 
     static NlpX lerp_state(const NlpX& a, const NlpX& b) {
@@ -1032,6 +1035,90 @@ NlpSolveStats ArrivalNlp::solve(const WarmStart& init, bool warm, WarmStart& sol
     solution.objective = st.objective;
     solution.duals_optimal = st.status == "Solve_Succeeded";
     return st;
+}
+
+std::vector<ConstraintViolation> ArrivalNlp::evaluate(const WarmStart& point, double tol) const {
+    const Impl& I = *impl_;
+    std::vector<ConstraintViolation> out;
+    std::string why;
+    if (!compatible(point, I.spec, &why)) {
+        throw std::invalid_argument("ArrivalNlp::evaluate: incompatible point: " + why);
+    }
+    std::vector<double> x0, lx, lg;
+    I.pack(point, x0, lx, lg, /*clamp_bounds=*/false);
+    auto check_row = [&](const std::string& phase, const std::string& kind, const std::string& name, int index,
+                         double v, double lo, double hi, double scale) {
+        const double viol = !std::isfinite(v) ? kInf : std::max({0.0, lo - v, v - hi});
+        if (viol > tol) {
+            out.push_back({phase, kind, name, index, v * scale, lo > -1e100 ? lo * scale : -kInf,
+                           hi < 1e100 ? hi * scale : kInf, viol * scale});
+        }
+    };
+    const char* xnames[kNx] = {"s", "h", "V", "m"};
+    const char* unames[kNu] = {"gamma", "eta", "sb"};
+    const bool hs = I.S.transcription == Transcription::HermiteSimpson;
+    for (std::size_t k = 0; k < I.spec.phases.size(); ++k) {
+        const std::string& pid = I.spec.phases[k].id;
+        const Impl::PhaseIdx& P = I.idx[k];
+        const auto D = static_cast<std::size_t>(P.dur);
+        check_row(pid, "bound", "dur", -1, x0[D], I.lbx[D], I.ubx[D], kTs);
+        for (int i = 0; i <= P.n; ++i) {
+            for (std::size_t j = 0; j < kNx; ++j) {
+                const auto p = static_cast<std::size_t>(P.x) + kNx * static_cast<std::size_t>(i) + j;
+                check_row(pid, "bound", std::string("x.") + xnames[j], i, x0[p], I.lbx[p], I.ubx[p], kXs[j]);
+            }
+        }
+        for (int i = 0; i < P.n; ++i) {
+            for (std::size_t j = 0; j < kNu; ++j) {
+                const auto p = static_cast<std::size_t>(P.u) + kNu * static_cast<std::size_t>(i) + j;
+                check_row(pid, "bound", std::string("u.") + unames[j], i, x0[p], I.lbx[p], I.ubx[p], kUs[j]);
+            }
+            if (hs) {
+                for (std::size_t j = 0; j < kNx; ++j) {
+                    const auto p = static_cast<std::size_t>(P.xm) + kNx * static_cast<std::size_t>(i) + j;
+                    check_row(pid, "bound", std::string("xm.") + xnames[j], i, x0[p], I.lbx[p], I.ubx[p], kXs[j]);
+                }
+            }
+        }
+    }
+    for (std::size_t i = 0; i < x0.size(); ++i) x0[i] = std::clamp(x0[i], I.lbx[i], I.ubx[i]);
+    const Function fg("eval_g", {I.w}, {I.g});
+    const std::vector<double> gv = static_cast<std::vector<double>>(fg(std::vector<DM>{DM(x0)}).at(0));
+    for (std::size_t k = 0; k < I.spec.phases.size(); ++k) {
+        const std::string& pid = I.spec.phases[k].id;
+        const Impl::PhaseIdx& P = I.idx[k];
+        for (int i = 0; i < P.n; ++i) {
+            for (std::size_t j = 0; j < kNx; ++j) {
+                const auto r = static_cast<std::size_t>(P.g_def) + kNx * static_cast<std::size_t>(i) + j;
+                check_row(pid, "defect", xnames[j], i, gv[r], I.lbg[r], I.ubg[r], 1.0);
+                if (hs && P.g_mid >= 0) {
+                    const auto rm = static_cast<std::size_t>(P.g_mid) + kNx * static_cast<std::size_t>(i) + j;
+                    check_row(pid, "defect_mid", xnames[j], i, gv[rm], I.lbg[rm], I.ubg[rm], 1.0);
+                }
+            }
+        }
+        if (P.g_link >= 0) {
+            for (std::size_t j = 0; j < kNx; ++j) {
+                const auto r = static_cast<std::size_t>(P.g_link) + j;
+                check_row(pid, "link", xnames[j], 0, gv[r], I.lbg[r], I.ubg[r], 1.0);
+            }
+        }
+        auto scan = [&](const char* kind, const std::map<std::string, Impl::PathIdx>& rows) {
+            for (const auto& [name, pos] : rows) {
+                for (int i = pos.first; i <= pos.last; ++i) {
+                    const auto r = static_cast<std::size_t>(pos.start + (i - pos.first));
+                    check_row(pid, kind, name, i, gv[r], I.lbg[r], I.ubg[r], 1.0);
+                }
+            }
+        };
+        scan("path", P.g_path);
+        scan("path_mid", P.g_path_mid);
+        for (const auto& [name, at] : P.g_event) {
+            const auto r = static_cast<std::size_t>(at);
+            check_row(pid, "event", name, -1, gv[r], I.lbg[r], I.ubg[r], 1.0);
+        }
+    }
+    return out;
 }
 
 // ---------------------------------------------------------------------------
