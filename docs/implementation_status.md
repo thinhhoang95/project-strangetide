@@ -122,7 +122,7 @@ A run can start anywhere along the route in any phase and end at any fix or posi
 
 ## Sparse NLP (milestone 5, optional)
 
-- `strangetide_nlp_support` is CasADi-free and builds with every toolchain. `strangetide_nlp` needs `-DSTRANGETIDE_WITH_CASADI=ON` and the MinGW build.
+- **Status: experimental, unsupported, off by default** (after the scenario matrix below). `-DSTRANGETIDE_EXPERIMENTAL_NLP=ON` builds `strangetide_nlp_support` (CasADi-free, every toolchain) and its tests; `strangetide_nlp` also needs `-DSTRANGETIDE_WITH_CASADI=ON` and the MinGW build. No supported target depends on either.
 - Model: a reduced along-path model on the compiled route, with C² surrogates of the aircraft tables and `WeatherModel` weather.
 - Phases: one fixed legal sequence, derived from the route and the native result.
 - Transcriptions: multiple shooting (RK4 map) and Hermite–Simpson collocation, with local mesh refinement.

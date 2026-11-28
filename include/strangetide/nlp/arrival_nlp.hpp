@@ -1,7 +1,9 @@
 #pragma once
 
 // Sparse multiphase NLP on CasADi/Ipopt (plan section 3 and milestone 5).
-// Optional: built only with -DSTRANGETIDE_WITH_CASADI=ON (library
+// EXPERIMENTAL, unsupported: accepted on 4 of 13 scenarios, native fallback on
+// the rest (output/2026-11-28_1200_nlp_scenario_matrix). Built only with
+// -DSTRANGETIDE_EXPERIMENTAL_NLP=ON -DSTRANGETIDE_WITH_CASADI=ON (library
 // strangetide_nlp; on Windows MinGW g++ only). strangetide_core never depends
 // on it.
 //

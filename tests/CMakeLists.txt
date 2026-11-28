@@ -43,10 +43,14 @@ add_executable(strangetide_tests
     test_platform.cpp
     test_leg_types.cpp
     test_legs_review3.cpp
-    test_nlp_support.cpp
 )
 target_link_libraries(strangetide_tests PRIVATE
-    strangetide_core strangetide_nlp_support strangetide_warnings strangetide_test_aec_encoder Catch2::Catch2WithMain)
+    strangetide_core strangetide_warnings strangetide_test_aec_encoder Catch2::Catch2WithMain)
+if(STRANGETIDE_EXPERIMENTAL_NLP)
+    # The experimental NLP's CasADi-free support (off by default).
+    target_sources(strangetide_tests PRIVATE test_nlp_support.cpp)
+    target_link_libraries(strangetide_tests PRIVATE strangetide_nlp_support)
+endif()
 target_compile_definitions(strangetide_tests PRIVATE
     STRANGETIDE_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
     STRANGETIDE_SOURCE_DIR="${PROJECT_SOURCE_DIR}"

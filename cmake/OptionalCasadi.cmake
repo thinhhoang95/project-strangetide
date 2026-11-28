@@ -13,10 +13,16 @@
 # link only from a MinGW GCC build (see docs/milestone5_setup.md); clang-cl and
 # MSVC use the Microsoft C++ ABI and cannot use them.
 
-option(STRANGETIDE_WITH_CASADI "Build the optional CasADi/Ipopt sparse-NLP backend" OFF)
+option(STRANGETIDE_WITH_CASADI "Build the CasADi/Ipopt backend of the experimental sparse NLP (needs STRANGETIDE_EXPERIMENTAL_NLP)" OFF)
 
 if(NOT STRANGETIDE_WITH_CASADI)
     return()
+endif()
+
+if(NOT STRANGETIDE_EXPERIMENTAL_NLP)
+    message(FATAL_ERROR
+        "STRANGETIDE_WITH_CASADI builds the experimental, unsupported sparse NLP: configure with "
+        "-DSTRANGETIDE_EXPERIMENTAL_NLP=ON as well (preset windows-mingw-nlp or macos-nlp).")
 endif()
 
 if(WIN32 AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")

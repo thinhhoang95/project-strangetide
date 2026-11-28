@@ -1,6 +1,8 @@
 # Milestone 5 setup: CasADi + Ipopt
 
-Toolchain for plan milestone 5, "Sparse optimization and tuning" (the multiphase NLP in [plans/1127_flight_trajectory_implementation_plan.md](plans/1127_flight_trajectory_implementation_plan.md)). The NLP itself is in `src/nlp/` ([feature maps](src/README.md)): `strangetide_nlp_support` (CasADi-free, every toolchain) and `strangetide_nlp` (CasADi/Ipopt, optional).
+Toolchain for plan milestone 5, "Sparse optimization and tuning" (the multiphase NLP in [plans/1127_flight_trajectory_implementation_plan.md](plans/1127_flight_trajectory_implementation_plan.md)). The NLP itself is in `src/nlp/` ([feature maps](src/README.md)): `strangetide_nlp_support` (CasADi-free, every toolchain) and `strangetide_nlp` (CasADi/Ipopt).
+
+> **Status: experimental, unsupported, off by default.** On all 13 scenarios the NLP is accepted on 4 and falls back to the native optimizer on 9 ([output/2026-11-28_1200_nlp_scenario_matrix](../output/2026-11-28_1200_nlp_scenario_matrix/README.md)); where it converges it takes 34–159 s against 3–7 s native. The code is kept for later work, but no supported target builds or calls it. Enable it with `-DSTRANGETIDE_EXPERIMENTAL_NLP=ON` (the CasADi-free support library and its tests, any toolchain) plus `-DSTRANGETIDE_WITH_CASADI=ON` for the solver; the `windows-mingw-nlp` and `macos-nlp` presets set both.
 
 ## What is installed (this machine)
 
@@ -21,7 +23,8 @@ python -m venv <dir>
 
 ## Build integration
 
-- `-DSTRANGETIDE_WITH_CASADI=ON` (default **OFF**) loads [cmake/OptionalCasadi.cmake](../cmake/OptionalCasadi.cmake).
+- `-DSTRANGETIDE_EXPERIMENTAL_NLP=ON` (default **OFF**) builds `strangetide_nlp_support` and adds `test_nlp_support.cpp` to `strangetide_tests`.
+- `-DSTRANGETIDE_WITH_CASADI=ON` (default **OFF**; requires `STRANGETIDE_EXPERIMENTAL_NLP`) loads [cmake/OptionalCasadi.cmake](../cmake/OptionalCasadi.cmake).
   - It finds the CasADi CMake package from `-Dcasadi_DIR`, or asks `STRANGETIDE_PYTHON` where the wheel is.
   - It defines `strangetide::casadi`.
   - It builds the smoke test `strangetide_nlp_smoke` ([tools/nlp/casadi_smoke.cpp](../tools/nlp/casadi_smoke.cpp)), registered as ctest `nlp_casadi_ipopt_smoke`; the test puts the plugin directory on `PATH`.

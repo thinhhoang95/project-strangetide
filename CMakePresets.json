@@ -59,13 +59,14 @@
     {
       "name": "windows-mingw-nlp",
       "inherits": "base",
-      "displayName": "Windows MinGW g++ Release + CasADi/Ipopt",
-      "description": "MinGW-w64 g++ (the ABI of the CasADi wheel on Windows) with the optional sparse-NLP backend. Put MinGW first on PATH. See docs/milestone5_setup.md.",
+      "displayName": "Windows MinGW g++ Release + experimental NLP (CasADi/Ipopt)",
+      "description": "MinGW-w64 g++ (the ABI of the CasADi wheel on Windows) with the experimental, unsupported sparse NLP and its CasADi/Ipopt backend. Put MinGW first on PATH. See docs/milestone5_setup.md.",
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
       "cacheVariables": {
         "CMAKE_C_COMPILER": "gcc",
         "CMAKE_CXX_COMPILER": "g++",
         "CMAKE_BUILD_TYPE": "Release",
+        "STRANGETIDE_EXPERIMENTAL_NLP": "ON",
         "STRANGETIDE_WITH_CASADI": "ON",
         "STRANGETIDE_PYTHON": "D:/opt/strangetide-nlp/Scripts/python.exe"
       }
@@ -73,8 +74,8 @@
     {
       "name": "macos-nlp",
       "inherits": "macos-clang",
-      "displayName": "macOS Clang Release + CasADi/Ipopt",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "STRANGETIDE_WITH_CASADI": "ON" }
+      "displayName": "macOS Clang Release + experimental NLP (CasADi/Ipopt)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "STRANGETIDE_EXPERIMENTAL_NLP": "ON", "STRANGETIDE_WITH_CASADI": "ON" }
     }
   ],
   "buildPresets": [

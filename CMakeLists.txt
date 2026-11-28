@@ -74,18 +74,26 @@ target_compile_definitions(strangetide_core PUBLIC _USE_MATH_DEFINES)
 add_executable(strangetide src/main.cpp src/leg_sweep.cpp)
 target_link_libraries(strangetide PRIVATE strangetide_core strangetide_warnings)
 
-# CasADi-free support of the optional sparse NLP (milestone 5): smooth table
-# surrogates, the reduced along-path model, the phase sequence, warm-start
-# splicing and replay acceptance. Built in every toolchain.
-add_library(strangetide_nlp_support
-    src/nlp/smooth_table.cpp
-    src/nlp/arrival_model.cpp
-    src/nlp/phases.cpp
-    src/nlp/initial_guess.cpp
-    src/nlp/warm_start.cpp
-    src/nlp/replay.cpp
-)
-target_link_libraries(strangetide_nlp_support PUBLIC strangetide_core PRIVATE strangetide_warnings)
+# EXPERIMENTAL, unsupported: the sparse multiphase NLP (milestone 5). It is
+# accepted on 4 of 13 scenarios and falls back to the native optimizer on the
+# rest (output/2026-11-28_1200_nlp_scenario_matrix), so it is off by default
+# and no supported target depends on it. ON builds the CasADi-free support
+# library (smooth table surrogates, the reduced along-path model, the phase
+# sequence, warm-start splicing, replay acceptance) and its tests, in every
+# toolchain; the solver itself also needs STRANGETIDE_WITH_CASADI.
+option(STRANGETIDE_EXPERIMENTAL_NLP "Build the experimental, unsupported sparse NLP (see docs/milestone5_setup.md)" OFF)
+if(STRANGETIDE_EXPERIMENTAL_NLP)
+    message(STATUS "STRANGETIDE_EXPERIMENTAL_NLP: building the experimental sparse NLP (unsupported)")
+    add_library(strangetide_nlp_support
+        src/nlp/smooth_table.cpp
+        src/nlp/arrival_model.cpp
+        src/nlp/phases.cpp
+        src/nlp/initial_guess.cpp
+        src/nlp/warm_start.cpp
+        src/nlp/replay.cpp
+    )
+    target_link_libraries(strangetide_nlp_support PUBLIC strangetide_core PRIVATE strangetide_warnings)
+endif()
 
 # Tests
 option(STRANGETIDE_BUILD_TESTS "Build tests" ON)
@@ -94,5 +102,6 @@ if(STRANGETIDE_BUILD_TESTS)
     add_subdirectory(tests)
 endif()
 
-# Optional CasADi/Ipopt sparse-NLP backend (milestone 5); off by default
+# Optional CasADi/Ipopt backend of the experimental NLP; off by default and
+# requires STRANGETIDE_EXPERIMENTAL_NLP
 include(cmake/OptionalCasadi.cmake)
