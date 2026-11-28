@@ -100,3 +100,7 @@ Changed results (`output/2026-11-28_0815_legs_review3`):
 - Sampled sweep (500 airports): 97.0 % → 97.2 % compile; no case newly fails.
 - The sweep's new warnings are real. `airac.magnetic_variation` fires 352 times; for example NZWD was taking its variation from a VOR 1,895 NM away.
 - Open (pre-existing, outside these findings): a hold at a plan's first fix has no transition onto the first leg (`plan.heading_jump` fires 38 times in the sweep).
+
+## 5. CasADi/Ipopt NLP
+
+Reviewed separately: [review](2026-11-28_gemini_review_3_nlp.md), [disposition](2026-11-28_review_3_nlp_disposition.md) (commit d74f8e7), and the [Codex consult](2026-11-28_codex_nlp_consult.md) on what the NLP still needs.

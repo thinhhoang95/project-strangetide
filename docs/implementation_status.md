@@ -128,13 +128,20 @@ A run can start anywhere along the route in any phase and end at any fix or posi
 - Transcriptions: multiple shooting (RK4 map) and Hermite–Simpson collocation, with local mesh refinement.
 - Acceptance: replay through the native stage functions. An unverified or worse iterate never replaces the verified fallback.
 - Warm starts reuse per-phase primal and dual solutions, spliced across structure changes (hold, direct-to, TOD moved).
-- First-build arrival: 1192.6 kg vs the native 1268.9 kg (−6.0 %), replay error 0.22 s / 0.08 kg. Warm starts take 3–80× fewer Ipopt iterations (`output/2026-11-28_0609_nlp_casadi`).
-- Open: SGN-HAN replay drift (4.7 s, rejected, so the native trajectory is kept); solve time (MX Hessian); Fatrop; a 12-state cross-check.
+- After the review-3 fixes and the Codex consult (`output/2026-11-28_1007_nlp_review3`):
+  - First-build arrival: 1193.35 kg vs the native 1249.66 kg (−4.5 %), arriving 176 s later.
+  - SGN-HAN is now replay-verified (crossing error 0.22 s, was 4.7 s): −58.9 kg (−1.35 % of the whole flight), 27.7 s later. The fix: height knots around the tropopause and wind kinks, exact Earth-frame terms, and exact arc curvature.
+  - Warm starts: 3–5× fewer Ipopt iterations; the cold wind-change solves now converge.
+- Open:
+  - Acceptance still re-flies the reduced model, so the 12-state flyability bridge is not built.
+  - Solve time: about 0.2 s per Ipopt iteration in the MX Hessian.
+  - Not tried: Fatrop, other phase-sequence templates, a feasibility-first native seed.
+  - The roadmap: [Codex consult](reviews/2026-11-28_codex_nlp_consult.md).
 
 ## Review 3
 
 - Gemini 4 Neon XHigh (Antigravity CLI) reviewed the merged weather, VNAV, leg-type and warm-start code. Every critical, high and medium finding was verified and fixed with a regression test, or recorded as a false positive or a stated limitation: [disposition](reviews/2026-11-28_review_3_disposition.md).
-- The NLP module was reviewed in a separate pass.
+- The NLP module was reviewed separately ([review](reviews/2026-11-28_gemini_review_3_nlp.md), [disposition](reviews/2026-11-28_review_3_nlp_disposition.md)), and a Codex consult analysed what it still needs.
 
 ## Module map
 
