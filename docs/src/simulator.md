@@ -63,7 +63,8 @@
 - Run status: `reached_gate`, `fuel_exhausted`, `time_limit`, `no_progress`, `invalid_initial_state`, `integration_failure`.
   - Adaptive steps below 1e-4 s, or with a non-finite error estimate, stop the run with `integration.step`; a rejected state is never committed.
   - `SimSettings::max_wall_time` stops a run at a wall-clock deadline (`time_limit`).
-- Initial state: `InitialState::vertical_speed` defines the flight-path angle; trim uses `required_load_factor(ctx, 0)`. `InitialState::elapsed` (default 0) starts the clock mid-flight on the plan's epoch: RTAs, hold exit times and the weather keep their times, `max_duration` counts from the start and the objective's time term is tf - t0 (restarts, `restart_problem`).
+- Initial state: `InitialState::vertical_speed` defines the flight-path angle; trim uses `required_load_factor(ctx, 0)`. `InitialState::elapsed` (default 0) starts the clock mid-flight on the plan's epoch: RTAs, hold exit times and the weather keep their times, `max_duration` counts from the start and the objective's time term is tf - t0 (restarts, `restart_problem`). The initial state, its altitude conversion and the trim sample the weather at epoch + elapsed; `Trajectory::t_start` records it.
+- Restart state: `InitialState::descending` starts in descent whatever the TOD (no climb back); `InitialState::station_hint` picks the occurrence near that station when the position is ambiguous (holding laps); a speedbrake out at the start becomes managed drag when descending with automatic speedbrake, and is retracted otherwise.
 - Signed margins, each in its own unit and basis:
   - envelope: VMO/MMO/VFE/VLE/VLO, minimum speed, lift, buffet (with spoiler lift loss), buffet reserve, bank, load, ceiling, speed limit;
   - corridor, passage, and speedbrake/flap overlap;

@@ -29,7 +29,18 @@
     - path mode: the descent CAS and `descent_cas_half_width` 12 kt either side, then golden section.
   - A local result verified with every constraint met is returned (`warm_start` = "local"). Otherwise, with `cold_fallback`, the cold search runs on the remaining budget and the better verified result is returned (`warm_start` = "cold fallback"; `warm_rollouts` counts the local part).
   - `restart_problem(to, previous, t)` starts the rest of a flight from the last sample of `previous` at or before `t`: position, ellipsoidal height, TAS, heading, flight-path angle, bank, mass, configuration and thrust, with `InitialState::elapsed` = the sample time. Only the remaining flight is simulated and optimized; a flap or gear in transit is rounded (warning).
-  - `splice_trajectory(prefix, suffix, t_split)` joins the flown prefix with the re-planned suffix (samples, crossings, events, paths; whole-flight mass, fuel and objective; each margin the smaller).
+  - `splice_trajectory(prefix, suffix, t_split, time_cost, soft)` joins the flown prefix with the re-planned suffix:
+    - samples, with the fuel counted from the prefix's start; crossings and events; the paths built before the split;
+    - mass, fuel, soft penalty, UNABLE list and objective over the whole flight;
+    - each margin the smaller of the two. A prefix minimum after the split is dropped when met and kept, with a warning, when violated.
+  - `restart_problem` also sets `descending` (the previous flight had passed its TOD) and `station_hint` (the sample's station), and refuses a time after the previous end.
+  - Warm details:
+    - no cold fallback after `invalid_input` or `demonstrably_unreachable`, and the local pass gets half the budget when a fallback may follow;
+    - the warm schedule, not the caller's baseline, is the search template;
+    - without RTAs: the full Mach half-width either side, stepping out while the objective improves;
+    - with RTAs in path mode: the descent-CAS lever before the Mach secant;
+    - a baseline outside the decision bounds is a reference only.
+  - `remap_schedule` adds or clears the TOD and deceleration when the new problem adds or removes a descent or a configuration.
   - SGN-HAN (`output/2026-11-28_0541_warm_start`): about 80 % fewer rollouts than a cold re-plan for a direct-to, a hold or a moved RTA, with the same verified answer within the tie tolerance.
 - Outcomes: `verified_feasible`, `verified_with_slack`, `invalid_input`, `demonstrably_unreachable`, `search_exhausted`.
 - Hard vs soft (when `Problem::soft` declares any kind):
