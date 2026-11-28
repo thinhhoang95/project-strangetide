@@ -67,3 +67,36 @@ Every regression test was checked by reverting its fix: 18 of 19 reversions fail
 - The GFS 5.3 cross-check is now held to 5e-5 K (it was 0.02 K).
 - Performance rank 3 item 2: the per-layer constants gave no measurable gain and cost about 40 % more memory on a global grid. Only the free layer-index hint was kept (bit-identical).
 - Experiments: byte-identical apart from wall times (none of the flights has an RTA).
+
+## 3. ARINC 424 path terminators (commit a63ad93, branch fix/legs-review3)
+
+11 of the 12 new test cases fail on the base commit 3cbbba1. The Dubins closure case passes there too, because that error was only centimetres.
+
+| Finding | Severity | Verdict | Fix | Test (`[review3]`) |
+|---|---|---|---|---|
+| 3.1 FC after a turn ends at a point computed from the fix (the leg kinks) | high | CONFIRMED | the remaining along-course distance is flown on the course after the turn | FC after 90° and 180° fly-over turns |
+| 3.2 PI course reversal: wrong side, sideways displacement counted as outbound, intercept past the fix, stale heading | high | CONFIRMED (all four) | turns toward the protected side, with a 45° return when displaced; outbound measured along the course; inbound intercept required before the fix; geodesic end azimuth | PI from 0/90/180/270° arrivals |
+| 3.3.1 terminations resolved at the provisional 50 % fuel | high | CONFIRMED | resolved at a provisional planned fuel, re-checked after the final `plan_fuel` (up to 3 more rollouts) | planned-fuel departure |
+| 3.3.2 `leg.termination` one-sided | high | CONFIRMED | `tolerance - |offset|`; the alert says before or after | a start 1000 ft higher ends early and now fails |
+| 3.3.3 non-convergence only warned | high | PARTLY (warning plus a hard margin in flight already existed) | also re-checked at the final fuel | same |
+| 3.4.1 published turn direction ignored on TF / aligned CF | high | CONFIRMED | flown the long way as a fly-over when it opposes the shorter turn by more than 10° (`plan.published_turn`) | TF/CF with a published right turn |
+| 3.4.2 CI/VI intercept past the CF fix | high | CONFIRMED | the intercept ends early with room for the turn, and the CF joins its course (`plan.intercept_past_fix`) | VI past the CF fix |
+| 3.4.3 near-station radials and grazing DME roots missed | high | CONFIRMED (edge cases) | analytic seed refined on the ellipsoid; the 0.1 NM march only as a fallback | stations between march samples |
+| 3.5.1 fix role dropped on DF/RF/AF/FA | high | PARTLY (only RF records carry a role, field 14: 208 FINAL RF legs, 3 MAPts) | RF role read | RF MAPt; every layout parses |
+| 3.5.2 co-located DME shadows the VOR; far VOR | high | CONFIRMED | a VOR within 1 NM wins; warning when the nearest VOR is over 100 NM away, or there is none | same |
+| 3.5.3 inline fix without a position at (0, 0) | high | CONFIRMED | looked up earlier on the route, else `schema.position` | inline/magnetic case |
+| 3.5.4 magnetic vs true in scenario JSON | high | CONFIRMED | hold inbound course and initial heading follow the declared variation; "T"/"M" suffixes honoured | same |
+| 3.5.5 AF, PI and course-with-manual not inferred | high | CONFIRMED | inferred from their keys | same |
+| 3.6.1 merged short CF/DF breaks the following hold | medium | CONFIRMED | the hold is placed where the route arrives (`plan.hold_fix_moved`) | merged CF/DF and hold |
+| 3.6.2 AF sweep check; misleading join error | medium | CONFIRMED | degenerate-sweep check; `plan.af_join` / `plan.turn_tangent` | AF after a hold, a left arc, CI onto an arc |
+| 3.6.3 Dubins final arc; no heading check at joints | medium | PARTLY (closure error of centimetres) | heading-continuity warning `plan.heading_jump` | Dubins closure |
+| 3.7 short heading legs skipped; banking bias | medium | CONFIRMED | drift sampled only with bank under 2° and before the next turn begins; otherwise `leg.heading_unmeasured` | short heading leg |
+| 5.3 test gaps | medium | CONFIRMED | 12 new cases; `airac_mini` extended with SID VA/VM, FD, CD, CR, VR, AF, PI, FM, VM, and an RF MAPt | — |
+| performance rank 7 | — | done | resolution rollouts after the first stop 120 s after the last conditional leg; analytic roots | no measurable speed-up |
+
+Changed results (`output/2026-11-28_0815_legs_review3`):
+- sid_vvts_xoba1p: 664.2 → 664.0 s and 814.3 → 814.2 kg.
+- legs_inline_friendly: 1068.3 → 1068.2 s and 952.9 → 952.8 kg.
+- Sampled sweep (500 airports): 97.0 % → 97.2 % compile; no case newly fails.
+- The sweep's new warnings are real. `airac.magnetic_variation` fires 352 times; for example NZWD was taking its variation from a VOR 1,895 NM away.
+- Open (pre-existing, outside these findings): a hold at a plan's first fix has no transition onto the first leg (`plan.heading_jump` fires 38 times in the sweep).
