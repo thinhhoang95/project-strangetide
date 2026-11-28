@@ -51,3 +51,27 @@ def test_refine_keeps_native_fallback_when_not_better():
     assert res.replay_accepted, res.reason
     assert res.fallback and not res.improved
     assert res.trajectory.fuel_used == native.trajectory.fuel_used
+
+
+@needs_nlp
+def test_refine_from_mid_climb_start():
+    # partial_climb climbs from 5,000 ft to FL350 (cruise capture near t = 1,144 s):
+    # a start at t = 300 s is mid-climb, solved with the climb phase.
+    sc = st.load_scenario(SCENARIOS_DIR / "partial_climb.json")
+    native = st.optimize(sc)
+    res = nlp.refine(sc, native, start_time=300.0, refine_rounds=1)
+    assert res.outcome == nlp.NlpOutcome.Verified, res.reason
+    assert res.replay_accepted and res.max_crossing_time_error <= 1.0
+
+
+@needs_nlp
+def test_unsupported_start_fails_fast_with_native_fallback():
+    # A start past the gate cannot be represented: rejected before any Ipopt
+    # solve, with the reason and the native trajectory as the fallback.
+    sc = st.load_scenario(SCENARIOS_DIR / "constraints_forms.json")
+    native = st.optimize(sc)
+    res = nlp.refine(sc, native, start_time=native.trajectory.t_end + 60.0)
+    assert res.outcome == nlp.NlpOutcome.Unsupported
+    assert res.wall_time < 1.0 and res.stats.iterations == 0
+    assert "gate" in res.reason
+    assert res.fallback and res.trajectory.fuel_used == native.trajectory.fuel_used

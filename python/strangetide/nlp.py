@@ -89,7 +89,7 @@ def refine(
     arguments override fields of ``options``. ``start_time`` (s along the native
     trajectory, default: its top of climb) is where the NLP takes over.
 
-    Returns an ``NlpResult``: ``outcome`` (Verified / Unverified / Failed),
+    Returns an ``NlpResult``: ``outcome`` (Verified / Unverified / Unsupported / Failed),
     ``trajectory`` (the NLP's if verified and better, else the native fallback),
     ``fallback``, ``improved``, objectives, solve statistics and replay errors.
     The GIL is released during the solve.

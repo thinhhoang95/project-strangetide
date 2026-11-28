@@ -24,6 +24,7 @@ std::string_view to_string(NlpOutcome o) {
     switch (o) {
         case NlpOutcome::Verified: return "verified";
         case NlpOutcome::Unverified: return "unverified";
+        case NlpOutcome::Unsupported: return "unsupported";
         case NlpOutcome::Failed: return "failed";
     }
     return "?";
@@ -764,6 +765,7 @@ struct ArrivalNlp::Impl {
                     level_here = end_level;
                 }
             }
+            if (ph.end == PhaseSpec::End::PressureAltitude) level_here = ph.end_altitude;
             end_level = level_here;
         }
 
@@ -778,6 +780,8 @@ struct ArrivalNlp::Impl {
             } else if (ph.end == PhaseSpec::End::BaroAltitude) {
                 const MX hq = baro_altitude_std<MxMath>(AUX(A_P, ce), ph.end_setting);
                 I.g_event["capture"] = add_g((hq - ph.end_altitude) / 100.0, 0.0, 0.0);
+            } else if (ph.end == PhaseSpec::End::PressureAltitude) {
+                I.g_event["level_off"] = add_g((AUX(A_HP, ce) - ph.end_altitude) / 100.0, 0.0, 0.0);
             }
             for (std::size_t j = 0; j < ph.end_windows.size(); ++j) {
                 const WindowSpec& ws = ph.end_windows[j];
@@ -826,6 +830,29 @@ struct ArrivalNlp::Impl {
                     }
                 }
             }
+        }
+        // Soft windows on a route crossing coincident with (t0, x0): replay
+        // evaluates that crossing at t0, so record its exact un-insetted
+        // shortfall in soft_eval_fn for replay agreement.
+        for (const WindowSpec& ws : spec.start_windows) {
+            if (!ws.soft) continue;
+            MX e;
+            const casadi_int c0 = col0[0];
+            switch (ws.kind) {
+                case WindowSpec::Kind::Time: e = tstart[0]; break;
+                case WindowSpec::Kind::Altitude:
+                    switch (ws.datum) {
+                        case AltitudeDatum::PressureAltitude: e = AUX(A_HP, c0); break;
+                        case AltitudeDatum::Qnh: e = baro_altitude_std<MxMath>(AUX(A_P, c0), ws.setting); break;
+                        case AltitudeDatum::Msl: e = AUX(A_HMSL, c0); break;
+                        case AltitudeDatum::Ellipsoidal: e = X[0](cH, 0); break;
+                    }
+                    break;
+                case WindowSpec::Kind::Speed: e = ws.mach ? AUX(A_MACH, c0) : AUX(A_CAS, c0); break;
+            }
+            const double met_lo = ws.met_lower > -1e100 ? ws.met_lower : ws.lower;
+            const double met_hi = ws.met_upper < 1e100 ? ws.met_upper : ws.upper;
+            add_soft_eval(ws.id, ws.kind, ws.mach, met_lo, met_hi, e);
         }
 
         // ---- objective ----
@@ -1399,6 +1426,29 @@ Trajectory no_trajectory(const ArrivalSpec& spec, const std::string& reason) {
 
 }  // namespace
 
+NlpResult unsupported_result(const Diagnostics& diagnostics, const std::string& reason, const Trajectory* fallback) {
+    NlpResult res;
+    res.outcome = NlpOutcome::Unsupported;
+    res.diagnostics = diagnostics;
+    if (!reason.empty()) {
+        res.reason = reason;
+    } else if (const Diagnostic* err = diagnostics.first_error()) {
+        res.reason = err->code + ": " + err->message;
+    } else {
+        res.reason = diagnostics.to_string();
+    }
+    const Trajectory* fb = fallback && fallback->feasible() ? fallback : nullptr;
+    if (fallback && !fb) {
+        res.diagnostics.warning("nlp.fallback.infeasible",
+                                "the fallback trajectory is not feasible: it is neither returned nor compared against",
+                                "unsupported_result");
+    }
+    res.fallback = fb != nullptr;
+    res.trajectory = fb ? *fb : no_trajectory(res.spec, res.reason);
+    res.wall_time = 0.0;
+    return res;
+}
+
 NlpResult solve_arrival(const Problem& problem, const ProfileParams& profile, ArrivalSpec spec, const WarmStart& init,
                         bool warm, const NlpSettings& settings, const ArrivalOptions& options,
                         const Trajectory* fallback) {
@@ -1410,6 +1460,15 @@ NlpResult solve_arrival(const Problem& problem, const ProfileParams& profile, Ar
         res.diagnostics.warning("nlp.fallback.infeasible",
                                 "the fallback trajectory is not feasible: it is neither returned nor compared against",
                                 "solve_arrival");
+    }
+    if (spec.phases.empty()) {
+        res.spec = std::move(spec);
+        res.outcome = NlpOutcome::Failed;
+        res.reason = "empty arrival spec (no phases)";
+        res.fallback = fb != nullptr;
+        res.trajectory = fb ? *fb : no_trajectory(res.spec, res.reason);
+        res.wall_time = now() - t0;
+        return res;
     }
     WarmStart start = init;
     bool use_warm = warm;
@@ -1428,8 +1487,20 @@ NlpResult solve_arrival(const Problem& problem, const ProfileParams& profile, Ar
         }
         res.diagnostics.append(nlp->diagnostics());
         WarmStart sol;
-        const NlpSolveStats st = nlp->solve(start, use_warm, sol);
+        NlpSolveStats st = nlp->solve(start, use_warm, sol);
         res.rounds.push_back(st);
+        if (!st.success && use_warm && !sol.phases.empty() && st.status != "Maximum_WallTime_Exceeded") {
+            // Tight monotone dual warm starts on a refined mesh can declare
+            // infeasibility or stall in restoration even though the same primal
+            // iterate solves cleanly cold.
+            WarmStart sol_cold;
+            const NlpSolveStats st_cold = nlp->solve(start, false, sol_cold);
+            res.rounds.push_back(st_cold);
+            if (st_cold.success && !sol_cold.phases.empty()) {
+                sol = std::move(sol_cold);
+                st = st_cold;
+            }
+        }
         if (sol.phases.empty()) {
             stop = "solver produced no iterate (round " + std::to_string(round) + "): " + st.status;
             break;
@@ -1446,9 +1517,76 @@ NlpResult solve_arrival(const Problem& problem, const ProfileParams& profile, Ar
         const int max_rounds = options.refine_rounds +
                                (options.refine_rounds > 0 && !any_accepted ? options.extra_refine_if_unverified : 0);
         if (round < max_rounds) {
-            const auto err = interval_errors(problem, nlp->surrogates(), spec, sol, options.refine_tolerance);
+            auto err = interval_errors(problem, nlp->surrogates(), spec, sol, options.refine_tolerance);
+            if (!reports.back().accepted) {
+                // Target intervals containing replay-caught path violations (between-node
+                // excursions).
+                for (const MarginRecord* m : reports.back().trajectory.violations()) {
+                    if (!std::isfinite(m->t)) continue;
+                    for (std::size_t k = 0; k < sol.phases.size() && k < err.size(); ++k) {
+                        const PhaseRecord& pr = sol.phases[k];
+                        if (m->t < pr.t0 - 1e-6 || m->t > pr.t0 + pr.duration + 1e-6) continue;
+                        for (std::size_t i = 0; i + 1 < pr.tau.size() && i < err[k].size(); ++i) {
+                            const double ta = pr.t0 + pr.tau[i] * pr.duration;
+                            const double tb = pr.t0 + pr.tau[i + 1] * pr.duration;
+                            if (m->t >= ta - 1e-6 && m->t <= tb + 1e-6) err[k][i] = std::max(err[k][i], 10.0);
+                        }
+                    }
+                }
+            }
             ArrivalSpec refined = spec;
-            if (refine_mesh(refined, err, options.max_intervals_per_phase, &sol) > 0) {
+            int split = refine_mesh(refined, err, options.max_intervals_per_phase, &sol);
+            if (!reports.back().accepted && !(reports.back().max_crossing_time_error <= settings.replay.crossing_time)) {
+                // When a free-station phase boundary (e.g. TOC) shifts relative to the
+                // native trajectory, route arcs inside the phase can drift off the
+                // initial arc-clustered tau nodes and sit inside a long interval, leaving
+                // O(h) error across the 50 m curvature ramp. Re-align arc-entry/exit
+                // tau nodes to the actual solution's station profile.
+                for (std::size_t k = 0; k < refined.phases.size() && k < sol.phases.size(); ++k) {
+                    PhaseSpec& ph = refined.phases[k];
+                    if (ph.kind == PhaseKind::Transit) continue;
+                    const PhaseRecord& pr = sol.phases[k];
+                    if (pr.x.size() < 2) continue;
+                    const double slo = pr.x.front()[kS], shi = pr.x.back()[kS];
+                    std::vector<double> extra;
+                    auto tau_at_s = [&](double s_target) -> double {
+                        for (std::size_t i = 0; i + 1 < pr.x.size(); ++i) {
+                            const double sa = pr.x[i][kS], sb = pr.x[i + 1][kS];
+                            if (sb >= s_target && sa <= s_target && sb > sa + 1e-6) {
+                                const double f = (s_target - sa) / (sb - sa);
+                                return pr.tau[i] + f * (pr.tau[i + 1] - pr.tau[i]);
+                            }
+                        }
+                        return kNaN;
+                    };
+                    for (const RouteSegment& seg : problem.route.segments()) {
+                        if (seg.kind != SegmentKind::Arc || seg.s_end <= slo + 1.0 || seg.s_start >= shi - 1.0) continue;
+                        for (double s_mark : {std::max(seg.s_start, slo), 0.5 * (std::max(seg.s_start, slo) + std::min(seg.s_end, shi)),
+                                              std::min(seg.s_end, shi)}) {
+                            const double tm = tau_at_s(s_mark);
+                            if (std::isfinite(tm) && tm > 1e-4 && tm < 1.0 - 1e-4) extra.push_back(tm);
+                        }
+                    }
+                    if (!extra.empty()) {
+                        for (double v : extra) {
+                            if (ph.intervals() >= options.max_intervals_per_phase) break;
+                            bool close = false;
+                            for (double existing : ph.tau) {
+                                if (std::abs(existing - v) * pr.duration < 2.0) {
+                                    close = true;
+                                    break;
+                                }
+                            }
+                            if (!close) {
+                                ph.tau.push_back(v);
+                                ++split;
+                            }
+                        }
+                        std::sort(ph.tau.begin(), ph.tau.end());
+                    }
+                }
+            }
+            if (split > 0) {
                 start = splice_warm_start(sol, refined, sol, {}, nullptr);
                 spec = std::move(refined);
                 use_warm = true;

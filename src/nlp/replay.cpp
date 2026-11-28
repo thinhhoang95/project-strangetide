@@ -290,9 +290,10 @@ private:
         s.load_factor = ns.n;
         s.station = y[kS];
         s.cross_track = 0;
-        s.mode = g.ph->kind == PhaseKind::Cruise ? VerticalMode::Cruise
-                 : g.ph->kind == PhaseKind::Hold ? VerticalMode::AltitudeHold
-                                                 : VerticalMode::Descent;
+        s.mode = g.ph->kind == PhaseKind::Climb  ? VerticalMode::Climb
+                 : g.ph->kind == PhaseKind::Cruise ? VerticalMode::Cruise
+                 : g.ph->kind == PhaseKind::Hold   ? VerticalMode::AltitudeHold
+                                                   : VerticalMode::Descent;
         tr_.samples.push_back(s);
     }
 
