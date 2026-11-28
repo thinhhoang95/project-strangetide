@@ -9,6 +9,7 @@
 // Each writes a JSON summary (and the trajectories as CSV) into DIR.
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -227,6 +228,8 @@ int cmd_solve(const Args& a) {
               << fmt(c.native.wall_time, 2) << " s\n";
     Diagnostics d;
     SpecOptions so;
+    so.cruise_mach_lo = c.sc.optimizer.bounds.mach_min;  // the native search bounds
+    so.cruise_mach_hi = c.sc.optimizer.bounds.mach_max;
     auto spec = derive_arrival_spec(c.sc.problem, c.native.best, c.dense, so, d);
     if (!spec) {
         std::cerr << d.to_string() << "\n";
@@ -234,18 +237,19 @@ int cmd_solve(const Args& a) {
     }
     const nlp::WarmStart guess = guess_from_trajectory(c.sc.problem, *spec, c.dense);
     std::cout << spec->note << "\n";
-    {
-        Diagnostics dd;
-        const Surrogates sg = build_surrogates(c.sc.problem, 0, spec->gate_station, -900, 6000, NlpSettings{}.surrogate, dd);
-        std::cout << sg.note << "\n";
-    }
-    print_phases(*spec, nullptr);
     NlpSettings s = default_settings();
     if (a.opt.count("hs")) s.transcription = Transcription::HermiteSimpson;
     if (a.opt.count("print")) s.print_level = std::stoi(a.get("print"));
     if (a.opt.count("jit")) s.jit = true;
     if (a.opt.count("sub")) s.surrogate.table_subdivisions = std::stoi(a.get("sub"));
     if (a.opt.count("lbfgs")) s.exact_hessian = false;
+    {
+        // The surrogates the NLP instance builds (same span and options).
+        Diagnostics dd;
+        const Surrogates sg = surrogates_for(c.sc.problem, *spec, s.surrogate, dd);
+        std::cout << sg.note << "\n";
+    }
+    print_phases(*spec, nullptr);
     // Reduced-model cost of the native schedule: replay the guess itself.
     const NlpReplayReport guess_replay = replay_nlp(c.sc.problem, c.native.best, *spec, guess, s.replay);
     std::cout << "native schedule in the reduced model (replayed guess): fuel " << fmt(guess_replay.fuel_replay, 2)
@@ -278,7 +282,7 @@ int cmd_solve(const Args& a) {
                       << fmt(ya[kV] - yb[kV], 3) << " m/s, m " << fmt(ya[kM] - yb[kM], 3) << " kg\n";
         }
         if (a.opt.count("rates")) {
-            const ModelConstants K = make_model_constants(c.sc.problem.aircraft);
+            const ModelConstants K = make_model_constants(c.sc.problem.aircraft, c.sc.problem.model);
             for (std::size_t k = 0; k < r.solution.phases.size(); ++k) {
                 const PhaseRecord& rec = r.solution.phases[k];
                 const PhaseSpec& ph = r.spec.phases[k];
@@ -405,11 +409,11 @@ int cmd_probe(const Args& a) {
 struct SmoothCheck2 {
     double crossing = kNaN, s = kNaN, fuel = kNaN;
 };
-SmoothCheck2 smooth_check(const Problem& p, const ProfileParams& prof, const NlpResult& r) {
+SmoothCheck2 smooth_check(const Problem& p, const ProfileParams& prof, const NlpResult& r, const SurrogateOptions& so) {
     SmoothCheck2 c;
     if (r.solution.phases.empty()) return c;
     Diagnostics d;
-    const Surrogates sg = surrogates_for(p, r.spec, NlpSettings{}.surrogate, d);
+    const Surrogates sg = surrogates_for(p, r.spec, so, d);  // the run's own surrogate options
     NlpReplayTolerances tol;
     tol.smooth_model = &sg;
     const NlpReplayReport rep = replay_nlp(p, prof, r.spec, r.solution, tol);
@@ -435,7 +439,8 @@ json phases_json(const NlpResult& r) {
     return j;
 }
 
-json result_json(const NlpResult& r, const Problem* problem = nullptr, const ProfileParams* prof = nullptr) {
+json result_json(const NlpResult& r, const Problem* problem = nullptr, const ProfileParams* prof = nullptr,
+                 const NlpSettings& settings = NlpSettings{}) {
     json rounds = json::array();
     int it = 0;
     double sw = 0, bw = 0;
@@ -459,10 +464,14 @@ json result_json(const NlpResult& r, const Problem* problem = nullptr, const Pro
               {"variables_last", r.stats.variables},
               {"improved_on_fallback", r.improved},
               {"fallback_returned", r.fallback},
+              {"candidate_objective_kg", r.candidate_objective},
+              {"fallback_objective_kg", r.fallback_objective},
+              {"tie_tolerance_kg", r.tie_tolerance},
+              {"reported_round", r.round},
               {"phase_summary", phases_json(r)}};
     if (r.replay) j["replay"] = replay_json(*r.replay);
     if (problem && prof) {
-        const SmoothCheck2 c = smooth_check(*problem, *prof, r);
+        const SmoothCheck2 c = smooth_check(*problem, *prof, r, settings.surrogate);
         j["smooth_model_replay"] = {{"max_crossing_time_error_s", c.crossing}, {"max_s_defect_m", c.s}, {"fuel_error_kg", c.fuel}};
     }
     return j;
@@ -538,8 +547,17 @@ struct Variant {
     nlp::WarmStart guess;
 };
 
+// The first-build native search bounds on the cruise Mach (SpecOptions leaves it
+// unbounded by default).
+SpecOptions first_build_spec_options() {
+    SpecOptions so;
+    so.cruise_mach_lo = DecisionBounds{}.mach_min;
+    so.cruise_mach_hi = DecisionBounds{}.mach_max;
+    return so;
+}
+
 Variant make_variant(const std::string& name, Problem p, ProfileParams prof, const SimSettings& rollout,
-                     const SpecOptions& so = {}) {
+                     const SpecOptions& so = first_build_spec_options()) {
     Variant v{name, std::move(p), prof, {}, {}, {}};
     v.dense = dense_rollout(v.problem, v.profile, rollout);
     if (!v.dense.reached_gate()) throw std::runtime_error(name + ": rollout did not reach the gate");
@@ -575,14 +593,31 @@ Base solve_base(int refine) {
     return b;
 }
 
+NlpResult warm_from(const Variant& v, const nlp::WarmStart& prev, SpliceOptions sopt, int refine, const Trajectory* fallback,
+                    SpliceReport* rep, const NlpSettings& s) {
+    ArrivalOptions ao;
+    ao.refine_rounds = refine;
+    const nlp::WarmStart init = splice_warm_start(prev, v.spec, v.guess, sopt, rep);
+    return solve_arrival(v.problem, v.profile, v.spec, init, true, s, ao, fallback);
+}
+
 std::pair<NlpResult, NlpResult> cold_vs_warm(const Variant& v, const nlp::WarmStart& prev, SpliceOptions sopt, int refine,
                                              const Trajectory* fallback, SpliceReport* rep, const NlpSettings& s) {
     ArrivalOptions ao;
     ao.refine_rounds = refine;
     NlpResult cold = solve_arrival(v.problem, v.profile, v.spec, v.guess, false, s, ao, fallback);
-    const nlp::WarmStart init = splice_warm_start(prev, v.spec, v.guess, sopt, rep);
-    NlpResult warm = solve_arrival(v.problem, v.profile, v.spec, init, true, s, ao, fallback);
+    NlpResult warm = warm_from(v, prev, sopt, refine, fallback, rep, s);
     return {std::move(cold), std::move(warm)};
+}
+
+// A file name from a run label (no spaces or punctuation).
+std::string file_label(const std::string& label) {
+    std::string out;
+    for (const char ch : label) {
+        const bool ok = std::isalnum(static_cast<unsigned char>(ch)) != 0 || ch == '-' || ch == '.';
+        out += ok ? static_cast<char>(std::tolower(static_cast<unsigned char>(ch))) : '_';
+    }
+    return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -611,7 +646,7 @@ int cmd_compare(const Args& a) {
     summary_header();
     std::vector<std::string> extra;
     for (const Config& cf : configs) {
-        SpecOptions so;
+        SpecOptions so = first_build_spec_options();
         so.cruise_dt /= cf.mesh;
         so.descent_dt /= cf.mesh;
         so.config_dt /= cf.mesh;
@@ -624,7 +659,7 @@ int cmd_compare(const Args& a) {
         ao.refine_rounds = cf.refine;
         const NlpResult r = solve_arrival(v.problem, v.profile, v.spec, v.guess, false, s, ao, &c.native.trajectory);
         summary_line(cf.label, r);
-        json j = result_json(r, &v.problem, &v.profile);
+        json j = result_json(r, &v.problem, &v.profile, s);
         {
             const auto& sm = j["smooth_model_replay"];
             std::ostringstream os;
@@ -727,7 +762,7 @@ int cmd_warm_structure(const Args& a) {
     auto record = [&](const Variant& v, const std::string& mode, const NlpResult& cold, const NlpResult& warm,
                       const SpliceReport& rep) {
         summary_line(v.name + ", cold (rollout seed)", cold);
-        summary_line(v.name + ", warm " + mode, warm);
+        summary_line(v.name + ", warm " + mode + (warm.stats.partial_warm ? " [partial-splice options]" : ""), warm);
         std::cout << "    splice: " << rep.summary() << "\n";
         std::cout << "    phases:";
         for (const PhaseSpec& p : v.spec.phases) std::cout << " " << p.id;
@@ -737,8 +772,9 @@ int cmd_warm_structure(const Args& a) {
                         {"splice", rep.summary()},
                         {"cold", result_json(cold, &v.problem, &v.profile)},
                         {"warm", result_json(warm, &v.problem, &v.profile)}});
-        if (cold.replay) write_traj(out, v.name + " cold.csv", cold.replay->trajectory);
-        if (warm.replay) write_traj(out, v.name + " warm.csv", warm.replay->trajectory);
+        if (cold.replay) write_traj(out, file_label(v.name) + "_cold.csv", cold.replay->trajectory);
+        if (warm.replay) write_traj(out, file_label(v.name + " warm " + std::to_string(runs.size())) + ".csv",
+                                    warm.replay->trajectory);
     };
 
     const std::string only = a.get("only");
@@ -793,11 +829,14 @@ int cmd_warm_structure(const Args& a) {
         prof.tod_station = gate - (gate0 - best.tod_station);
         prof.decel_station = gate - (gate0 - best.decel_station);
         const Variant v = make_variant("direct-to SYNG", p, prof, b.c.sc.optimizer.rollout);
+        ArrivalOptions ao;
+        ao.refine_rounds = 1;
+        const NlpResult cold = solve_arrival(v.problem, v.profile, v.spec, v.guess, false, s, ao, nullptr);  // once
         for (const auto mode : {SpliceOptions::Unmatched::DistanceToGate, SpliceOptions::Unmatched::FromGuess}) {
             SpliceOptions so;
             so.unmatched = mode;
             SpliceReport rep;
-            auto [cold, warm] = cold_vs_warm(v, b.r.solution, so, 1, nullptr, &rep, s);
+            const NlpResult warm = warm_from(v, b.r.solution, so, 1, nullptr, &rep, s);
             record(v, mode == SpliceOptions::Unmatched::DistanceToGate ? "(new cruise by distance to the gate)"
                                                                        : "(new cruise from the rollout)",
                    cold, warm, rep);
@@ -820,11 +859,14 @@ int cmd_warm_structure(const Args& a) {
         ProfileParams prof = best;
         prof.tod_station = estimate_tod_station(p, best) - 3 * units::nm;
         const Variant v = make_variant("TOD before SYNB (FL250B)", p, prof, b.c.sc.optimizer.rollout);
+        ArrivalOptions ao;
+        ao.refine_rounds = 1;
+        const NlpResult cold = solve_arrival(v.problem, v.profile, v.spec, v.guess, false, s, ao, nullptr);  // once
         for (const auto mode : {SpliceOptions::Unmatched::FromGuess, SpliceOptions::Unmatched::DistanceToGate}) {
             SpliceOptions so;
             so.unmatched = mode;
             SpliceReport rep;
-            auto [cold, warm] = cold_vs_warm(v, b.r.solution, so, 1, nullptr, &rep, s);
+            const NlpResult warm = warm_from(v, b.r.solution, so, 1, nullptr, &rep, s);
             record(v, mode == SpliceOptions::Unmatched::FromGuess ? "(new phases from the rollout)"
                                                                   : "(new phases by distance to the gate)",
                    cold, warm, rep);
@@ -862,7 +904,7 @@ int cmd_sgn_han(const Args& a) {
         Diagnostics dd;
         const Surrogates sg = surrogates_for(v.problem, v.spec, NlpSettings{}.surrogate, dd);
         std::cout << sg.note << "\n";
-        const ModelConstants K = make_model_constants(v.problem.aircraft);
+        const ModelConstants K = make_model_constants(v.problem.aircraft, v.problem.model);
         int bad = 0;
         for (std::size_t k = 0; k < v.guess.phases.size() && bad < 5; ++k) {
             const PhaseRecord& r = v.guess.phases[k];
@@ -892,6 +934,73 @@ int cmd_sgn_han(const Args& a) {
     const Trajectory* fb = nat.outcome == OptimizationOutcome::VerifiedFeasible ? &nat.trajectory : nullptr;
     const NlpResult r = solve_arrival(v.problem, v.profile, v.spec, v.guess, false, s, ao, fb);
     print_result("SGN-HAN NLP", r);
+    json attribution = json::array();
+    if (!r.solution.phases.empty() && r.replay) {
+        // Drift attribution with frozen controls (Codex consult, item 1): the NLP's
+        // controls, durations and mesh replayed on smooth models differing in one
+        // ingredient each, against the NLP's own times and the native-stage replay.
+        struct Model {
+            std::string label;
+            SurrogateOptions so;
+            bool frame_terms;
+        };
+        SurrogateOptions uniform = s.surrogate;
+        uniform.cluster_kinks = false;
+        const std::vector<Model> models = {{"smooth (NLP surrogates)", s.surrogate, true},
+                                           {"smooth, uniform h grid (no kink clusters)", uniform, true},
+                                           {"smooth, no frame terms", s.surrogate, false}};
+        auto at_station = [](const Trajectory& t, double station) {
+            for (const CrossingRecord& c : t.crossings) {
+                if (std::abs(c.station - station) < 5.0) return c.t;
+            }
+            return kNaN;
+        };
+        {
+            // Local transcription error per phase (smooth model, m / m / m/s / kg per interval).
+            Diagnostics dd;
+            const Surrogates sg = surrogates_for(v.problem, r.spec, s.surrogate, dd);
+            const auto err = interval_errors(v.problem, sg, r.spec, r.solution, NlpX{1.0, 1.0, 0.01, 0.01});
+            for (std::size_t k = 0; k < err.size(); ++k) {
+                double worst = 0, sum = 0;
+                for (double e : err[k]) {
+                    worst = std::max(worst, e);
+                    sum += e;
+                }
+                std::cout << "  local error " << std::setw(34) << std::left << r.spec.phases[k].id << std::right << " max "
+                          << fmt(worst, 2) << " sum " << fmt(sum, 2) << " (" << err[k].size() << " intervals)\n";
+            }
+        }
+        std::vector<NlpReplayReport> reps;
+        for (const Model& m : models) {
+            Problem P2 = v.problem;
+            P2.model.earth_frame_terms = m.frame_terms;
+            Diagnostics dd;
+            const Surrogates sg = surrogates_for(P2, r.spec, m.so, dd);
+            NlpReplayTolerances tol = s.replay;
+            tol.smooth_model = &sg;
+            reps.push_back(replay_nlp(P2, v.profile, r.spec, r.solution, tol));
+            std::cout << "  " << m.label << ": " << sg.note << "\n";
+        }
+        std::cout << "\ndrift attribution (crossing time minus the NLP's, s; frozen NLP controls):\n| fix | NLP t s | native "
+                     "replay | ";
+        for (const Model& m : models) std::cout << m.label << " | ";
+        std::cout << "\n|---|---|---|---|---|---|\n";
+        for (std::size_t k = 0; k < r.spec.phases.size(); ++k) {
+            const PhaseSpec& ph = r.spec.phases[k];
+            if (ph.end != PhaseSpec::End::Station) continue;
+            const double tn = r.solution.phases[k].t0 + r.solution.phases[k].duration;
+            const double tr = at_station(r.replay->trajectory, ph.end_station);
+            json row = {{"fix", ph.to}, {"t_nlp_s", tn}, {"native_replay_late_s", tr - tn}};
+            std::cout << "| " << ph.to << " | " << fmt(tn, 2) << " | " << fmt(tr - tn, 3) << " | ";
+            for (std::size_t q = 0; q < models.size(); ++q) {
+                const double ts = at_station(reps[q].trajectory, ph.end_station);
+                std::cout << fmt(ts - tn, 3) << " | ";
+                row[models[q].label] = ts - tn;
+            }
+            std::cout << "\n";
+            attribution.push_back(row);
+        }
+    }
     print_phases(r.spec, &r.solution);
     summary_header();
     summary_line("SGN-HAN, cold from the native optimum", r);
@@ -904,7 +1013,8 @@ int cmd_sgn_han(const Args& a) {
                           {"fuel_from_nlp_start_kg", native_fuel_from_start},
                           {"time_from_nlp_start_s", native_time_from_start}}},
               {"nlp_start_s", v.spec.t0},
-              {"nlp", result_json(r, &v.problem, &v.profile)}};
+              {"nlp", result_json(r, &v.problem, &v.profile, s)},
+              {"drift_attribution", attribution}};
     if (r.replay) {
         j["nlp"]["margins"] = margins_json(r.replay->trajectory);
         write_traj(out, "nlp_replay.csv", r.replay->trajectory);
@@ -923,7 +1033,7 @@ int cmd_rewarm(const Args& a) {
     rs.sample_interval = 1.0;
     const Trajectory native = simulate(sc.problem, sc.baseline, rs);
     Diagnostics d;
-    const ArrivalSpec spec = *derive_arrival_spec(sc.problem, sc.baseline, native, SpecOptions{}, d);
+    const ArrivalSpec spec = *derive_arrival_spec(sc.problem, sc.baseline, native, first_build_spec_options(), d);
     const nlp::WarmStart guess = guess_from_trajectory(sc.problem, spec, native);
     NlpSettings s = experiment_settings();
     ArrivalOptions ao;

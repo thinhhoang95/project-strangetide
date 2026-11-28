@@ -9,6 +9,7 @@
 
 #include "strangetide/atmosphere.hpp"
 #include "strangetide/guidance.hpp"
+#include "strangetide/nlp/initial_guess.hpp"
 
 namespace strangetide::nlp {
 
@@ -31,6 +32,15 @@ double tolerance_for(const std::string& unit) {
 double placard_value(const SpeedPlacard& p, const airdata::AirDataState& air) {
     const double m = p.margin(air);
     return p.basis == airdata::SpeedBasis::Mach ? m : m / kKt;
+}
+
+// The soft-constraint penalty of one missed margin, as the simulator computes it.
+double soft_penalty(const MarginRecord& m, const SoftConstraintPolicy& sp) {
+    double s = m.slack();
+    if (m.id.rfind("rta.", 0) == 0) return sp.w_time * (s * s + sp.a_time * s);
+    if (m.kind == "altitude") return sp.w_altitude * (s * s + sp.a_altitude * s);
+    if (m.unit == "Mach") s *= 600.0;
+    return sp.w_speed * (s * s + sp.a_speed * s);
 }
 
 // One control interval of the NLP solution.
@@ -86,11 +96,22 @@ class Replayer {
 public:
     Replayer(const Problem& P, const ProfileParams& prof, const ArrivalSpec& spec, const WarmStart& sol,
              const NlpReplayTolerances& tol)
-        : P_(P), prof_(prof), spec_(spec), sol_(sol), tol_(tol), ac_(P.aircraft), K_(make_model_constants(P.aircraft)) {}
+        : P_(P), prof_(prof), spec_(spec), sol_(sol), tol_(tol), ac_(P.aircraft),
+          K_(make_model_constants(P.aircraft, P.model)) {}
 
     NlpReplayReport run();
 
 private:
+    // A route crossing (or an NLP station event) along the replay.
+    struct Ev {
+        double s = 0;
+        int rc = -1;  // index into route.crossings(); -1: an NLP phase end with no route crossing (time check only)
+        int leg = -1;
+        bool gate = false;
+        double t_nlp = kNaN;  // the NLP's phase-end time at this event (NaN: no phase ends here)
+        std::string label;
+    };
+
     const Problem& P_;
     const ProfileParams& prof_;
     const ArrivalSpec& spec_;
@@ -102,6 +123,10 @@ private:
     std::unordered_map<std::string, std::size_t> index_;
     bool ood_ = false;
     double last_sample_t_ = -kInf;
+    // Persisting speed caps in force (the simulator's state, from the route's
+    // crossings as the replay passes them; never from the NLP's phases).
+    std::vector<GuidanceState::SpeedCap> persist_;
+    std::map<std::string, std::string> unable_;
 
     void config(const Seg& g, double t, double& flap, double& gear) const {
         const double frac = g.ph->config.transit && g.duration > 0
@@ -124,7 +149,11 @@ private:
         }
         NativeStage ns;
         native_stage(P_, t, y, g.u, flap, gear, ns);
-        if (keep) *keep = ns;
+        // A table exit counts where margins are taken (samples and crossings).
+        if (keep) {
+            if (ns.out_of_domain) ood_ = true;
+            *keep = ns;
+        }
         return ns.xdot;
     }
 
@@ -151,6 +180,8 @@ private:
             tr_.margins.push_back(std::move(r));
         }
         MarginRecord& r = tr_.margins[it->second];
+        // A non-finite value is a violation, never a silent pass.
+        if (!std::isfinite(v)) v = -kInf;
         if (!r.evaluated || v < r.margin) {
             r.margin = v;
             r.t = t;
@@ -164,7 +195,6 @@ private:
     void margins(const Seg& g, double t, const NlpX& y) {
         NativeStage ns;
         rhs(g, t, y, &ns);
-        if (ns.out_of_domain) ood_ = true;
         const StageContext& c = ns.ctx;
         const airdata::AirDataState& air = c.air;
         const int seg_i = P_.route.segment_at(y[kS]);
@@ -185,33 +215,46 @@ private:
             add("envelope.vlo_extend", "placard", unit_of(ac_.vlo_extend), placard_value(ac_.vlo_extend, air));
         }
         add("envelope.min_speed", "envelope", "kt", (air.cas - min_operating_cas(c, ac_)) / kKt);
+        // ns.n is the coordinated-turn load on an arc (native_stage banks for the path).
         add("envelope.lift", "envelope", "g", c.n_stall - std::clamp(ns.n, ac_.n_cmd_min, ac_.n_cmd_max));
         if (c.flap < 1e-6) {
             add("envelope.buffet", "envelope", "g", c.n_buffet - ns.n);
             if (g.ph->kind == PhaseKind::Cruise) add("envelope.buffet_reserve", "envelope", "g", c.n_buffet - ac_.maneuver_reserve_g);
         }
         add("envelope.load", "envelope", "g", c.aero.n_struct_max - ns.n);
+        add("envelope.bank", "envelope", "deg", (ac_.bank_max_phys - std::abs(c.bank)) / units::deg);
+        {
+            const double n_avail = std::min({ac_.n_cmd_max, c.n_stall, c.n_buffet});
+            const double cg = std::cos(c.gamma);
+            const double lim = n_avail > cg ? std::acos(cg / n_avail) : -1.0 * units::deg;
+            add("envelope.bank_available", "envelope", "deg", (lim - std::abs(c.bank)) / units::deg);
+        }
         add("envelope.ceiling", "envelope", "ft", (ac_.max_operating_pressure_altitude - air.pressure_altitude) / units::ft);
         if (prof_.speed_limit_ias > 0 && atmosphere::baro_altitude(air.p, P_.qnh) < prof_.speed_limit_altitude) {
             add("envelope.speed_limit", "procedure", "kt", (effective_speed_limit_cas(c, ac_, prof_) - air.cas) / kKt);
         }
         if (seg.speed_limit_ias < 1e100) add("procedure.hold_speed", "speed", "kt", (seg.speed_limit_ias - air.ias) / kKt);
-        for (const SpeedCapSpec& cap : g.ph->caps) {
-            if (cap.id.rfind("procedure.speed_persistence.", 0) != 0) continue;
-            const double limit = cap.value + cap.backoff;
-            if (cap.mach) add(cap.id, "speed", "Mach", limit - air.mach);
-            else add(cap.id, "speed", "kt", (limit - air.cas) / kKt);
+        // Persisting limits in their own basis (CAS/IAS below each pair's
+        // crossover, Mach above), as the simulator checks them.
+        const auto& legs = P_.route.plan().legs;
+        for (const GuidanceState::SpeedCap& cap : persist_) {
+            const SpeedBound b = cap.at(air.p);
+            const bool mach = b.basis == airdata::SpeedBasis::Mach;
+            const double v = airdata::speed_in_basis(air, b.basis);
+            const std::string id =
+                "procedure.speed_persistence." +
+                (cap.leg_index >= 0 ? legs[static_cast<std::size_t>(cap.leg_index)].id : std::string());
+            add(id, "speed", mach ? "Mach" : "kt", (b.value - v) / (mach ? 1.0 : kKt));
         }
         if (c.spoiler > 1e-6) {
             add("config.speedbrake_flap", "configuration", "detent",
                 static_cast<double>(ac_.speedbrake_max_flap_detent) - c.flap);
         }
-        if (seg.kind == SegmentKind::Arc && seg.radius > 0) {
+        if (std::abs(c.bank) > 1e-9) {
             // A fixed-path reduction must still show the turn is flyable: the bank
-            // that holds the arc at this ground speed against the commanded limit.
-            const double gs = air.ground_speed;
-            const double bank = std::atan(gs * gs / (c.g * seg.radius));
-            add("turn.bank", "route", "deg", (ac_.bank_max_cmd - bank) / units::deg);
+            // of the coordinated turn that holds the arc at this ground speed
+            // against the commanded limit.
+            add("turn.bank", "route", "deg", (ac_.bank_max_cmd - std::abs(c.bank)) / units::deg);
         }
         sample(g, t, y, ns);
     }
@@ -236,6 +279,7 @@ private:
         s.track_deg = geo::wrap360(c.track / units::deg);
         s.heading_deg = geo::wrap360(c.psi / units::deg);
         s.gamma_deg = g.u[kGammaU] / units::deg;
+        s.bank_deg = c.bank / units::deg;
         s.mass = y[kM];
         s.fuel_used = spec_.x0[kM] - y[kM];
         s.thrust = ns.thrust;
@@ -253,12 +297,18 @@ private:
     }
 
     // Restriction margins at a crossing, as the simulator records them.
-    void crossing(const Seg& g, double t, const NlpX& y, int leg_index, bool gate) {
+    void crossing(const Seg& g, double t, const NlpX& y, const Ev& ev) {
         NativeStage ns;
         rhs(g, t, y, &ns);
         const StageContext& c = ns.ctx;
         const auto& legs = P_.route.plan().legs;
+        const int leg_index = ev.leg;
         const PlanLeg& leg = legs[static_cast<std::size_t>(leg_index)];
+        const RouteCrossing* rc = ev.rc >= 0 ? &P_.route.crossings()[static_cast<std::size_t>(ev.rc)] : nullptr;
+        if (!rc && !ev.gate) {
+            tr_.events.push_back({t, y[kS], "phase end", ev.label});
+            return;
+        }
         CrossingRecord r;
         r.leg_index = leg_index;
         r.fix = leg.fix_ident;
@@ -275,20 +325,32 @@ private:
         r.mass = y[kM];
         r.flap = c.flap;
         r.gear = c.gear;
-        r.kind = gate ? CrossingKind::RouteEnd : CrossingKind::FixPassage;
-        for (const RouteCrossing& rc : P_.route.crossings()) {
-            if (rc.leg_index == leg_index && std::abs(rc.station - y[kS]) < 50.0) r.kind = rc.kind;
-        }
+        r.kind = rc ? rc->kind : CrossingKind::RouteEnd;
         r.lat_deg = c.lat / units::deg;
         r.lon_deg = geo::wrap180(c.lon / units::deg);
         tr_.crossings.push_back(r);
         tr_.events.push_back({t, y[kS], "crossing", leg.fix_ident + " (" + leg.id + ")"});
+        sample(g, t, y, ns, true);
+
+        const bool hold = rc && rc->kind == CrossingKind::HoldPassage;
+        // An intermediate passage of a hold: no restriction is evaluated there.
+        if (hold && rc->hold_lap < rc->hold_laps) return;
+        if (hold && leg.hold && leg.hold->exit == HoldSpec::Exit::Time) {
+            record("hold.exit_time." + leg.id, "time", "s", t - leg.hold->exit_time, tolerance_for("s"), leg_index, t);
+        }
 
         auto altitude_margin = [&](const AltitudeWindow& w, const std::string& id) {
             const double h = altitude_in_datum(c, w.datum, w.altimeter_setting);
             const double low = w.has_lower() ? h - w.lower : kInf, high = w.has_upper() ? w.upper - h : kInf;
             const double m = std::min(low, high) / units::ft;
-            record(id, "altitude", "ft", m, std::max(tolerance_for("ft"), w.tolerance / units::ft), leg_index, t);
+            const double tol = std::max(tolerance_for("ft"), w.tolerance / units::ft);
+            record(id, "altitude", "ft", m, tol, leg_index, t);
+            if (m < -tol) {
+                std::ostringstream os;
+                os << "UNABLE ALT " << leg.fix_ident << ": " << std::lround(-m - tol) << " ft " << (high < low ? "high" : "low")
+                   << " (" << w.published << ")";
+                unable_[id] = os.str();
+            }
         };
         auto speed_margin = [&](const SpeedWindow& w, const std::string& id) {
             double best = kInf, best_tol = 0;
@@ -311,22 +373,38 @@ private:
             };
             eval(w.lower_at(c.air.p), false);
             eval(w.upper_at(c.air.p), true);
-            if (best < kInf) record(id, "speed", best_unit, best, best_tol, leg_index, t);
+            if (best < kInf) {
+                record(id, "speed", best_unit, best, best_tol, leg_index, t);
+                if (best < -best_tol) unable_[id] = "UNABLE SPD " + leg.fix_ident + " (" + w.published + ")";
+            }
         };
         int n = 0;
+        // A CA/FA/VA window is the leg's termination, not a crossing check (as the simulator).
         for (const AltitudeWindow* w : altitude_windows(leg)) {
+            if (has_altitude_termination(leg.type)) break;
             altitude_margin(*w, "alt." + leg.id + (n++ ? "#" + std::to_string(n) : std::string()));
         }
         n = 0;
         for (const SpeedWindow* w : speed_windows(leg)) {
             speed_margin(*w, "speed." + leg.id + (n++ ? "#" + std::to_string(n) : std::string()));
         }
+        // Cumulative persistence: in force after this crossing until a fix clears it.
+        if (!hold) persist_speed_limits(persist_, leg, leg_index, prof_);
         if (leg.rta) {
             const TimeWindow& w = *leg.rta;
             const double m = std::min(w.has_earliest() ? t - w.earliest : kInf, w.has_latest() ? w.latest - t : kInf);
-            record("rta." + leg.id, "time", "s", m, std::max(tolerance_for("s"), w.tolerance), leg_index, t);
+            const double tol = std::max(tolerance_for("s"), w.tolerance);
+            record("rta." + leg.id, "time", "s", m, tol, leg_index, t);
+            if (m < -tol) {
+                std::ostringstream os;
+                os.setf(std::ios::fixed);
+                os.precision(1);
+                os << "UNABLE RTA " << leg.fix_ident << ": " << (-m - tol) << " s "
+                   << (w.has_latest() && t > w.latest ? "late" : "early");
+                unable_["rta." + leg.id] = os.str();
+            }
         }
-        if (gate) {
+        if (ev.gate) {
             const GateSpec& gs = P_.gate;
             if (gs.altitude) altitude_margin(*gs.altitude, "gate.altitude");
             if (gs.speed) speed_margin(*gs.speed, "gate.speed");
@@ -338,7 +416,6 @@ private:
                 record("gate.speedbrake", "configuration", "fraction", -c.spoiler, 1e-9, leg_index, t);
             }
         }
-        sample(g, t, y, ns, true);
     }
 };
 
@@ -349,17 +426,10 @@ NlpReplayReport Replayer::run() {
     tr_.integrator = "Dormand-Prince 5(4) adaptive (NLP replay, reduced along-path model, native stage functions)";
     tr_.model_version = ac_.id + "@" + ac_.version;
     tr_.weather_version = P_.weather->version();
+    tr_.t_start = spec_.t0;
     tr_.mass_start = spec_.x0[kM];
 
-    // Station events in phase order: (station, leg, gate, NLP time).
-    struct Ev {
-        double s;
-        int leg;
-        bool gate;
-        double t_nlp;
-        std::string label;
-    };
-    std::vector<Ev> events;
+    // The NLP's control intervals.
     std::vector<Seg> segs;
     for (std::size_t k = 0; k < spec_.phases.size() && k < sol_.phases.size(); ++k) {
         const PhaseSpec& ph = spec_.phases[k];
@@ -378,11 +448,67 @@ NlpReplayReport Replayer::run() {
             g.u[kSb] = ph.speedbrake ? std::clamp(g.u[kSb], 0.0, 1.0) : 0.0;
             segs.push_back(g);
         }
-        if (ph.end == PhaseSpec::End::Station) {
-            // The crossing's own leg (a fly-by bisector lies on the arc of the next leg).
-            int leg = ph.end_leg >= 0 ? ph.end_leg : ph.leg_index;
-            if (ph.gate) leg = spec_.gate_leg;
-            events.push_back({ph.end_station, leg, ph.gate, r.t0 + r.duration, ph.to});
+    }
+
+    // Events: every route crossing between the start and the gate (independent
+    // of the phase sequence), plus the NLP's phase-end times where they lie.
+    std::vector<Ev> events;
+    const double s_start = spec_.x0[kS];
+    const auto& cr = P_.route.crossings();
+    const auto& legs = P_.route.plan().legs;
+    std::vector<std::size_t> at_start;  // crossings at the start itself (evaluated there)
+    for (std::size_t j = 0; j < cr.size(); ++j) {
+        const RouteCrossing& c = cr[j];
+        if (c.station < s_start - 1.0) {
+            // Behind the start: not evaluated, but a persisting limit (or a fix that
+            // clears them) is in force from the start, as in the simulator.
+            if (c.kind != CrossingKind::HoldPassage) {
+                persist_speed_limits(persist_, legs[static_cast<std::size_t>(c.leg_index)], c.leg_index, prof_);
+            }
+            continue;
+        }
+        if (c.station > spec_.gate_station + 1.0) break;
+        Ev ev;
+        ev.s = c.station;
+        ev.rc = static_cast<int>(j);
+        ev.leg = c.leg_index;
+        ev.gate = c.leg_index == spec_.gate_leg && c.kind != CrossingKind::HoldPassage;
+        ev.label = c.fix_ident + " (" + c.leg_id + ")";
+        if (c.station <= s_start) {
+            at_start.push_back(events.size());
+        }
+        events.push_back(ev);
+        if (ev.gate) break;
+    }
+    if (events.empty() || !events.back().gate) {
+        Ev ev;
+        ev.s = spec_.gate_station;
+        ev.leg = spec_.gate_leg;
+        ev.gate = true;
+        ev.label = "gate";
+        events.push_back(ev);
+    }
+    for (std::size_t k = 0; k < spec_.phases.size() && k < sol_.phases.size(); ++k) {
+        const PhaseSpec& ph = spec_.phases[k];
+        if (ph.end != PhaseSpec::End::Station) continue;
+        const PhaseRecord& r = sol_.phases[k];
+        const int leg = ph.gate ? spec_.gate_leg : ph.end_leg >= 0 ? ph.end_leg : ph.leg_index;
+        Ev* hit = nullptr;
+        for (Ev& ev : events) {
+            if (std::abs(ev.s - ph.end_station) < 1.0 && (ph.gate ? ev.gate : ev.leg == leg)) hit = &ev;
+        }
+        if (hit) {
+            hit->t_nlp = r.t0 + r.duration;
+            hit->label = ph.to;
+        } else {
+            Ev ev;
+            ev.s = ph.end_station;
+            ev.leg = leg;
+            ev.t_nlp = r.t0 + r.duration;
+            ev.label = ph.to;
+            events.insert(std::upper_bound(events.begin(), events.end() - 1, ev,
+                                           [](const Ev& a, const Ev& b) { return a.s < b.s; }),
+                          ev);
         }
     }
     const PhaseRecord& last = sol_.phases.back();
@@ -400,19 +526,39 @@ NlpReplayReport Replayer::run() {
     if (!rep.node_states.empty()) rep.node_states[0][0] = y;
     auto node_defect = [&](const Seg& g, const NlpX& yy) {
         rep.node_states[g.phase][g.interval + 1] = yy;
-        if (g.interval == 0) rep.node_states[g.phase][0] = rep.node_states[g.phase][0];
         if (g.phase + 1 < rep.node_states.size() && g.interval + 2 == sol_.phases[g.phase].x.size()) {
             rep.node_states[g.phase + 1][0] = yy;
         }
         const NlpX& xn = sol_.phases[g.phase].x[g.interval + 1];
         for (std::size_t j = 0; j < kNx; ++j) rep.max_defect[j] = std::max(rep.max_defect[j], std::abs(yy[j] - xn[j]));
     };
+    auto on_event = [&](const Seg& g, double tc, const NlpX& yc) {
+        const Ev& ev = events[next_event];
+        crossing(g, tc, yc, ev);
+        if (!std::isnan(ev.t_nlp)) {
+            const double err = std::abs(tc - ev.t_nlp);
+            if (!(err <= rep.max_crossing_time_error)) {
+                rep.max_crossing_time_error = std::isfinite(err) ? err : kInf;
+                rep.worst_crossing = ev.label;
+            }
+        }
+        ++next_event;
+        margins(g, tc, yc);  // with the persistence now in force
+        return ev.gate;
+    };
 
     auto advance = [&](const Seg& g, double t_end) {
+        auto f = [&](double tt, const NlpX& yy) { return rhs(g, tt, yy); };
+        // Margins at the quarter points of [a, b] inside the step from (t, y).
+        auto sample_between = [&](double a, double b) {
+            for (double th : {0.25, 0.5, 0.75}) {
+                const double tt = a + th * (b - a);
+                margins(g, tt, tt - t > 1e-12 ? dopri(f, t, y, tt - t, tol_.rel_tol, nullptr) : y);
+            }
+        };
         while (t < t_end - 1e-12 && !reached) {
             double h = std::min({h_try, tol_.max_step, t_end - t});
             NlpX yn;
-            auto f = [&](double tt, const NlpX& yy) { return rhs(g, tt, yy); };
             for (;;) {
                 double err = 0;
                 yn = dopri(f, t, y, h, tol_.rel_tol, &err);
@@ -427,7 +573,10 @@ NlpReplayReport Replayer::run() {
                     return false;
                 }
             }
-            // Station events inside the step (localized by bisection on re-integration).
+            // Events inside the step (localized by bisection on re-integration);
+            // the step's margins are sampled per sub-interval between them, so a
+            // persisting cap applies from its actual crossing on.
+            double ta = t;
             while (next_event < events.size() && yn[kS] >= events[next_event].s && y[kS] < events[next_event].s + 1e-9) {
                 double lo = 0, hi = h;
                 for (int it = 0; it < 60 && hi - lo > 1e-7; ++it) {
@@ -437,26 +586,18 @@ NlpReplayReport Replayer::run() {
                 }
                 const double tc = t + hi;
                 const NlpX yc = dopri(f, t, y, hi, tol_.rel_tol, nullptr);
-                const Ev& ev = events[next_event];
-                crossing(g, tc, yc, ev.leg, ev.gate);
-                const double err = std::abs(tc - ev.t_nlp);
-                if (err > rep.max_crossing_time_error) {
-                    rep.max_crossing_time_error = err;
-                    rep.worst_crossing = ev.label;
-                }
-                ++next_event;
-                if (ev.gate) {
+                sample_between(ta, tc);
+                ta = tc;
+                if (on_event(g, tc, yc)) {
                     reached = true;
                     rep.t_gate_replay = tc;
                     t = tc;
                     y = yc;
                     if (!rep.node_states.empty()) rep.node_states.back().back() = yc;  // the gate
-                    margins(g, t, y);
                     return true;
                 }
             }
-            // Margins at interior points and the step end.
-            for (double th : {0.25, 0.5, 0.75}) margins(g, t + th * h, dopri(f, t, y, th * h, tol_.rel_tol, nullptr));
+            sample_between(ta, t + h);
             t += h;
             y = yn;
             ++tr_.steps;
@@ -465,11 +606,19 @@ NlpReplayReport Replayer::run() {
         return true;
     };
 
+    bool started = false;
     for (const Seg& g : segs) {
         if (reached) break;
         if (g.phase != phase_logged) {
             tr_.events.push_back({t, y[kS], "phase", g.ph->id});
             phase_logged = g.phase;
+            if (!started) {
+                // Crossings at the start position itself.
+                for (std::size_t i : at_start) {
+                    if (i == next_event) on_event(g, t, y);
+                }
+                started = true;
+            }
             margins(g, t, y);
         }
         if (!advance(g, g.t0 + g.h)) break;
@@ -484,7 +633,6 @@ NlpReplayReport Replayer::run() {
     tr_.t_end = t;
     tr_.mass_end = y[kM];
     tr_.fuel_used = tr_.mass_start - tr_.mass_end;
-    tr_.objective = tr_.fuel_used + P_.time_cost * tr_.t_end;
     tr_.status = reached ? RunStatus::ReachedGate : RunStatus::TimeLimit;
     if (!reached) tr_.status_detail = "replay did not reach the gate within the NLP's duration plus the overrun";
     const double fuel_left = tr_.mass_end - P_.initial.zero_fuel_mass;
@@ -495,6 +643,17 @@ NlpReplayReport Replayer::run() {
                spec_.gate_leg, t);
     }
     if (!reached) record("gate.reached", "termination", "state", -1.0, 0.0, spec_.gate_leg, t);
+    // Soft constraints: penalty and UNABLE list as the simulator reports them
+    // (acceptance below still requires every one met: the NLP enforces them hard).
+    tr_.penalty = 0;
+    for (const MarginRecord& m : tr_.margins) {
+        if (!m.soft || m.met()) continue;
+        tr_.penalty += soft_penalty(m, P_.soft);
+        const auto it = unable_.find(m.id);
+        tr_.unable.push_back(it != unable_.end() ? it->second : "UNABLE " + m.leg_id + ": " + m.id);
+    }
+    // Objective over the replayed span, from the NLP's start (t0, not 0).
+    tr_.objective = tr_.fuel_used + P_.time_cost * (tr_.t_end - tr_.t_start) + tr_.penalty;
     tr_.wall_time = std::chrono::duration<double>(std::chrono::steady_clock::now() - wall0).count();
 
     rep.fuel_replay = tr_.fuel_used;
@@ -502,11 +661,12 @@ NlpReplayReport Replayer::run() {
     rep.out_of_domain = ood_;
     rep.resolution = tol_.max_step / 4.0;
     std::ostringstream note;
-    note << "independent Dormand-Prince 5(4) (rel tol " << tol_.rel_tol << ") through the native stage functions; margins "
-         << "sampled at accepted steps and quarter steps (resolution " << rep.resolution
-         << " s): a sampled check, not an interval bound";
+    note << "independent Dormand-Prince 5(4) (rel tol " << tol_.rel_tol << ") through the native stage functions; events "
+         << "at every route crossing between the start and the gate; margins sampled at accepted steps and quarter steps "
+         << "(resolution " << rep.resolution << " s): a sampled check, not an interval bound";
     rep.verification_note = note.str();
     const double fuel_tol = std::max(tol_.fuel_absolute, tol_.fuel_fraction * rep.fuel_nlp);
+    // Every comparison is written so that a NaN fails it.
     if (!rep.reason.empty()) {
         // integration failure, already set
     } else if (tol_.smooth_model) {
@@ -519,9 +679,22 @@ NlpReplayReport Replayer::run() {
         const auto v = tr_.violations();
         rep.reason = "replay found " + std::to_string(v.size()) + " violated constraint(s), first " +
                      (v.empty() ? std::string() : v.front()->id);
-    } else if (rep.max_crossing_time_error > tol_.crossing_time) {
+    } else if (!tr_.all_met()) {
+        // A soft constraint missed: the NLP enforces every window as a hard
+        // constraint, so a slack in replay is a disagreement, never a solution
+        // that could displace a zero-slack fallback.
+        std::string first;
+        for (const MarginRecord& m : tr_.margins) {
+            if (!m.met()) {
+                first = m.id;
+                break;
+            }
+        }
+        rep.reason = "replay missed soft constraint " + first + " (penalty " + std::to_string(tr_.penalty) +
+                     " kg); the NLP enforces it as hard";
+    } else if (!(rep.max_crossing_time_error <= tol_.crossing_time)) {
         rep.reason = "crossing-time disagreement exceeds tolerance (" + rep.worst_crossing + ")";
-    } else if (rep.fuel_error > fuel_tol) {
+    } else if (!(rep.fuel_error <= fuel_tol) || !std::isfinite(rep.fuel_replay)) {
         rep.reason = "fuel disagreement exceeds tolerance";
     } else {
         rep.accepted = true;
@@ -539,15 +712,69 @@ NlpReplayReport replay_nlp(const Problem& problem, const ProfileParams& profile,
     std::string why;
     if (!compatible(solution, spec, &why)) {
         rep.reason = "solution does not match the phase structure: " + why;
+        rep.trajectory.status = RunStatus::InvalidInitialState;
+        rep.trajectory.status_detail = rep.reason;
         return rep;
     }
     Replayer r(problem, profile, spec, solution, tolerances);
     return r.run();
 }
 
+FallbackComparison compare_with_fallback(const Problem& problem, const ArrivalSpec& spec, const Trajectory& replayed,
+                                         const Trajectory& fallback, const NlpReplayTolerances& tol) {
+    FallbackComparison c;
+    c.tie_tolerance = std::max(tol.fuel_absolute, tol.fuel_fraction * replayed.fuel_used) +
+                      problem.time_cost * tol.crossing_time;
+    c.fallback_objective = fallback.objective;
+    std::ostringstream os;
+    const double t0 = spec.t0;
+    if (std::abs(fallback.t_start - t0) <= 1e-6) {
+        // The same span: same start mass required.
+        if (std::abs(fallback.mass_start - spec.x0[kM]) > 2.0) {
+            os << "the fallback starts at the NLP's time with another mass (" << fallback.mass_start << " vs "
+               << spec.x0[kM] << " kg): not comparable, the fallback is kept";
+            c.reason = os.str();
+            return c;
+        }
+        c.comparable = true;
+        c.trajectory = replayed;
+    } else if (fallback.t_start < t0 && fallback.t_end > t0 && !fallback.samples.empty()) {
+        // The fallback was flown from earlier: the NLP trajectory continues it
+        // from t0 only if the fallback passes through the NLP's initial state.
+        const TrajectorySample s = sample_at(fallback, t0);
+        // Tolerances for samples interpolated linearly (a 30 s output spacing
+        // across a level-off): another schedule differs by far more.
+        const bool same = std::abs(s.station - spec.x0[kS]) <= 200.0 && std::abs(s.h_ell - spec.x0[kHe]) <= 50.0 &&
+                          std::abs(s.tas - spec.x0[kV]) <= 3.0 && std::abs(s.mass - spec.x0[kM]) <= 2.0;
+        if (!same) {
+            os << "the fallback does not pass through the NLP's initial state at t = " << t0
+               << " s: not comparable, the fallback is kept";
+            c.reason = os.str();
+            return c;
+        }
+        c.comparable = true;
+        c.spliced = true;
+        c.trajectory = splice_trajectory(fallback, replayed, t0, problem.time_cost, problem.soft);
+    } else {
+        os << "the fallback (t " << fallback.t_start << " .. " << fallback.t_end << " s) does not cover the NLP start t = "
+           << t0 << " s: not comparable, the fallback is kept";
+        c.reason = os.str();
+        return c;
+    }
+    c.candidate_objective = c.trajectory.objective;
+    c.improved = c.candidate_objective < fallback.objective - c.tie_tolerance;
+    if (!c.improved) {
+        os << "the replayed objective " << c.candidate_objective << " kg" << (c.spliced ? " (spliced behind the fallback's prefix)" : "")
+           << " does not beat the verified fallback's " << fallback.objective << " kg by the tie tolerance "
+           << c.tie_tolerance << " kg";
+        c.reason = os.str();
+    }
+    return c;
+}
+
 std::vector<std::vector<double>> interval_errors(const Problem& problem, const Surrogates& sg, const ArrivalSpec& spec,
                                                  const WarmStart& sol, const NlpX& tolerance) {
-    const ModelConstants K = make_model_constants(problem.aircraft);
+    const ModelConstants K = make_model_constants(problem.aircraft, problem.model);
     std::vector<std::vector<double>> out(spec.phases.size());
     for (std::size_t k = 0; k < spec.phases.size() && k < sol.phases.size(); ++k) {
         const PhaseSpec& ph = spec.phases[k];
@@ -579,22 +806,29 @@ std::vector<std::vector<double>> interval_errors(const Problem& problem, const S
                 for (std::size_t q = 0; q < kNx; ++q) x[q] += dh / 6.0 * (k1[q] + 2 * k2[q] + 2 * k3[q] + k4[q]);
             }
             double e = 0;
-            for (std::size_t q = 0; q < kNx; ++q) e = std::max(e, std::abs(x[q] - r.x[i + 1][q]) / tolerance[q]);
+            for (std::size_t q = 0; q < kNx; ++q) {
+                const double v = std::abs(x[q] - r.x[i + 1][q]) / tolerance[q];
+                e = std::isfinite(v) ? std::max(e, v) : kInf;
+            }
             out[k].push_back(e);
         }
     }
     return out;
 }
 
-int refine_mesh(ArrivalSpec& spec, const std::vector<std::vector<double>>& errors, int max_intervals) {
+int refine_mesh(ArrivalSpec& spec, const std::vector<std::vector<double>>& errors, int max_intervals,
+                const WarmStart* solution) {
     int split = 0;
     for (std::size_t k = 0; k < spec.phases.size() && k < errors.size(); ++k) {
         PhaseSpec& ph = spec.phases[k];
         if (ph.kind == PhaseKind::Transit) continue;
+        const double duration = solution && k < solution->phases.size() ? solution->phases[k].duration : kNaN;
         std::vector<double> tau{ph.tau.front()};
         int added = 0;
         for (std::size_t i = 0; i + 1 < ph.tau.size(); ++i) {
-            if (i < errors[k].size() && errors[k][i] > 1.0 && ph.intervals() + added < max_intervals) {
+            const double len = (ph.tau[i + 1] - ph.tau[i]) * duration;
+            const bool too_long = std::isfinite(len) && len > ph.max_interval;
+            if (((i < errors[k].size() && !(errors[k][i] <= 1.0)) || too_long) && ph.intervals() + added < max_intervals) {
                 tau.push_back(0.5 * (ph.tau[i] + ph.tau[i + 1]));
                 ++added;
             }

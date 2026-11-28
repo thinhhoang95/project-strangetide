@@ -77,7 +77,8 @@ struct NlpSettings {
     std::string jit_compiler = "gcc";
     std::string jit_flags = "-O1";
 
-    // Ipopt warm-start options (used when solve(..., warm = true)).
+    // Ipopt warm-start options (used when solve(..., warm = true) with optimal
+    // multipliers of the same structure and transcription).
     double warm_mu_init = 1e-6;
     double warm_bound_push = 1e-9;
     double warm_bound_frac = 1e-9;
@@ -85,6 +86,12 @@ struct NlpSettings {
     double warm_slack_bound_frac = 1e-9;
     double warm_mult_bound_push = 1e-9;
     std::string warm_mu_strategy = "monotone";
+    // A record spliced across a structure change (WarmStart::partial: phases
+    // filled or remapped with zero multipliers, spans rescaled): a barrier start
+    // that lets Ipopt move the active set.
+    double partial_warm_mu_init = 1e-3;
+    double partial_warm_bound_push = 1e-5;
+    std::string partial_warm_mu_strategy = "adaptive";
 
     // Surrogates and replay.
     SurrogateOptions surrogate;
@@ -94,7 +101,10 @@ struct NlpSettings {
 struct NlpSolveStats {
     std::string status;
     bool success = false;
-    bool warm = false;  // dual warm start used (false: cold options, also when the record's duals were not optimal)
+    // Dual warm start used (false: cold options, also when the record's duals
+    // were not optimal or come from another transcription).
+    bool warm = false;
+    bool partial_warm = false;  // with the moderate options of a partial splice
     int iterations = 0;
     double solve_wall = 0;  // s: Ipopt incl. function evaluations
     double build_wall = 0;  // s: surrogates, CasADi graph and solver construction
@@ -117,14 +127,24 @@ struct NlpResult {
     ArrivalSpec spec;                      // the structure solved (after mesh refinement)
     WarmStart solution;                    // last iterate with multipliers: the warm-start record for re-solves
     std::optional<NlpReplayReport> replay;
-    Trajectory trajectory;                 // the verified NLP trajectory (replay), or the fallback
+    // The verified NLP trajectory (its replay; spliced behind the fallback's
+    // flown prefix when the fallback starts before the NLP), or the fallback.
+    // Without a verified trajectory and without a fallback: an explicit
+    // non-trajectory (RunStatus::IntegrationFailure, margin nlp.verified = -1),
+    // never a default (vacuously feasible) one.
+    Trajectory trajectory;
     // `trajectory` is the fallback: the NLP iterate was not verified, or it was
-    // verified but its replayed objective does not beat the fallback's (a local
-    // NLP can converge to a worse local optimum).
+    // verified but its replayed objective does not beat the fallback's over the
+    // same flight (a local NLP can converge to a worse local optimum). Only a
+    // feasible fallback is used.
     bool fallback = false;
     bool improved = false;                 // verified and better than the fallback beyond the tie tolerance
-    double tie_tolerance = 0;              // kg: max(replay fuel_absolute, fuel_fraction x fuel)
-    NlpSolveStats stats;                   // last solve
+    // kg: max(replay fuel_absolute, fuel_fraction x fuel) + time_cost x crossing_time.
+    double tie_tolerance = 0;
+    double candidate_objective = kNaN;     // the NLP trajectory's objective over the fallback's flight
+    double fallback_objective = kNaN;
+    NlpSolveStats stats;                   // the solve of the reported round
+    int round = -1;                        // the reported mesh-refinement round
     std::vector<NlpSolveStats> rounds;     // every solve (mesh refinement rounds)
     double nlp_fuel = kNaN, nlp_time = kNaN;  // of the NLP iterate
     double wall_time = 0;                  // s: everything (build, solves, replays)
@@ -151,12 +171,19 @@ public:
     // `solution` (with multipliers).
     NlpSolveStats solve(const WarmStart& init, bool warm, WarmStart& solution);
 
-    // Change the RTA / window bounds of an event without rebuilding the solver
-    // (same structure): `id` as in WindowSpec::id. Returns false if absent.
-    bool set_window(const std::string& id, double lower, double upper);
+    // Change the bounds of one event window without rebuilding the solver (same
+    // structure): `id` as in WindowSpec::id; `mach` selects the basis of a
+    // speed window (a restriction with a CAS and a Mach bound has one window
+    // per basis, and the call needs it). The bounds are taken as enforced: the
+    // caller applies any inset (SpecOptions::window_*_inset), in the window's
+    // unit (s, m in its datum, m/s CAS or Mach). Returns false when no window,
+    // or more than one, matches (nothing is changed then).
+    bool set_window(const std::string& id, double lower, double upper, std::optional<bool> mach = std::nullopt);
 
     [[nodiscard]] const ArrivalSpec& spec() const;
     [[nodiscard]] const Surrogates& surrogates() const;
+    // Surrogate shape-check findings (warnings; an error aborts construction).
+    [[nodiscard]] const Diagnostics& diagnostics() const;
     [[nodiscard]] double build_wall() const;
     // The CasADi stage function (x[4], u[3], t, frac, cfg[12]) -> (xdot[4], aux).
     [[nodiscard]] const casadi::Function& stage_function() const;
@@ -168,12 +195,17 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-// Solve, replay, refine the mesh where the smooth-model interval error exceeds
-// the tolerance (warm-started on the refined mesh), and decide the outcome. A
-// non-verified iterate never replaces `fallback` (a verified trajectory).
+// Solve, refine the mesh where the smooth-model interval error exceeds the
+// tolerance or an interval is longer than twice its kind's target (warm-started
+// on the refined mesh), replay every converged round and decide the outcome:
+// the verified round with the lowest replayed objective is the candidate, and
+// it replaces `fallback` (a verified trajectory) only when it beats it over the
+// same flight. A non-verified iterate never replaces `fallback`.
 struct ArrivalOptions {
     int refine_rounds = 0;
-    NlpX refine_tolerance = {5.0, 1.0, 0.02, 0.05};  // m, m, m/s, kg per interval
+    // m, m, m/s, kg per interval. A speed error persists: 0.002 m/s over a
+    // 4000 s cruise is 8 m, so the speed tolerance is the tight one.
+    NlpX refine_tolerance = {2.0, 0.5, 0.002, 0.02};
     int max_intervals_per_phase = 64;
 };
 NlpResult solve_arrival(const Problem& problem, const ProfileParams& profile, ArrivalSpec spec, const WarmStart& init,

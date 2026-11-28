@@ -102,8 +102,8 @@ std::vector<double> make_knots(const std::vector<double>& x, int p) {
 }  // namespace
 
 SmoothTable SmoothTable::fit(std::string name, const std::vector<std::vector<double>>& grid,
-                             const std::vector<double>& values, int outputs, int pad) {
-    SmoothTable base = fit_raw(name, grid, values, outputs, 0);
+                             const std::vector<double>& values, int outputs, int pad, int max_degree) {
+    SmoothTable base = fit_raw(name, grid, values, outputs, 0, max_degree);
     if (pad <= 0) return base;
     // Padded grid, valued by the unpadded spline's end polynomials.
     const std::size_t d = grid.size();
@@ -134,7 +134,7 @@ SmoothTable SmoothTable::fit(std::string name, const std::vector<std::vector<dou
         base.eval_extrapolated(xp, out);
         for (std::size_t o = 0; o < m; ++o) v[flat * m + o] = out[o];
     }
-    SmoothTable t = fit_raw(std::move(name), xg, v, outputs, 0);
+    SmoothTable t = fit_raw(std::move(name), xg, v, outputs, 0, max_degree);
     for (std::size_t k = 0; k < d; ++k) {
         t.axes_[k].data_lo = grid[k].front();
         t.axes_[k].data_hi = grid[k].back();
@@ -143,7 +143,7 @@ SmoothTable SmoothTable::fit(std::string name, const std::vector<std::vector<dou
 }
 
 SmoothTable SmoothTable::fit_raw(std::string name, const std::vector<std::vector<double>>& grid,
-                                 const std::vector<double>& values, int outputs, int pad) {
+                                 const std::vector<double>& values, int outputs, int pad, int max_degree) {
     const std::size_t d = grid.size();
     if (d == 0 || d > 4) throw std::invalid_argument("smooth table '" + name + "': 1 to 4 dimensions");
     const auto m = static_cast<std::size_t>(outputs);
@@ -252,7 +252,7 @@ SmoothTable SmoothTable::fit_raw(std::string name, const std::vector<std::vector
     for (std::size_t k = 0; k < d; ++k) {
         Axis& ax = t.axes_[k];
         const std::vector<double>& x = xg[k];
-        ax.degree = static_cast<int>(std::min<std::size_t>(3, n[k] - 1));
+        ax.degree = static_cast<int>(std::min<std::size_t>(static_cast<std::size_t>(std::clamp(max_degree, 1, 3)), n[k] - 1));
         ax.knots = make_knots(x, ax.degree);
         ax.eval_lo = x.front();
         ax.eval_hi = x.back();

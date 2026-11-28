@@ -44,9 +44,12 @@ With the NLP backend (also builds `strangetide_nlp`, `strangetide_nlp_tests`, `s
 ```
 cmake --preset windows-mingw-nlp -DSTRANGETIDE_AIRAC_DIR=D:/project-strangetide/airac/airac
 cmake --build build/windows-mingw-nlp
-# run time: the casadi directory FIRST on PATH (its own MSVCRT libstdc++), then MinGW
-$env:PATH = 'D:\opt\strangetide-nlp\Lib\site-packages\casadi;C:\Strawberry\c\bin;' + $env:PATH
+# ctest: MinGW first (the main suite's test discovery runs strangetide_tests.exe);
+# the nlp_ entries prepend the casadi directory themselves
+$env:PATH = 'C:\Strawberry\c\bin;' + $env:PATH
 ctest --test-dir build/windows-mingw-nlp -R nlp_           # smoke + nlp_casadi_tests
+# an NLP executable run directly: the casadi directory FIRST on PATH (its own MSVCRT libstdc++)
+$env:PATH = 'D:\opt\strangetide-nlp\Lib\site-packages\casadi;C:\Strawberry\c\bin;' + $env:PATH
 ```
 
 ## Runtime mismatch found while building the NLP (resolved)
@@ -56,8 +59,9 @@ ctest --test-dir build/windows-mingw-nlp -R nlp_           # smoke + nlp_casadi_
   - The two C runtimes also keep separate heaps: a cross-CRT `free` gives 0xC0000374.
 - Fix, in `cmake/OptionalCasadi.cmake` and [src/nlp/msvcrt_heap.cpp](src/nlp/msvcrt_heap.md):
   - consumers of `strangetide_nlp` link libstdc++/libgcc statically;
-  - they route `operator new`/`delete` to `msvcrt.dll`, the heap the wheel's libstdc++ uses, so C++ objects can cross the CasADi API;
+  - they route `operator new`/`delete` to `msvcrt.dll`, the heap the wheel's libstdc++ uses, so C++ objects can cross the CasADi API. This is done only for a UCRT toolchain (detected from `_UCRT`, cache option `STRANGETIDE_NLP_MSVCRT_BRIDGE`) and never in a shared library (`BUILD_SHARED_LIBS=ON` is a configuration error);
   - the casadi directory comes first on `PATH` at run time.
+- What the bridge does not make compatible (review 3, finding 5.2): stream and locale objects (`std::ostream`, `std::istream`, `std::locale`, `FILE*`) must never cross the CasADi API (no `std::cout << mx`, no `Function::disp(std::cout)`); containers and strings cross only because both libstdc++ builds share their layout (no `_GLIBCXX_DEBUG`, the same `_GLIBCXX_USE_CXX11_ABI`). Option 3 below removes the C++ boundary altogether.
 - CasADi's JIT (shell importer) works with the same gcc, using gcc-style flags (`-c`, `-o `, `-shared`).
 
 ## Windows ABI constraint (decision needed)
@@ -89,8 +93,8 @@ Implemented in `src/nlp/` (see [src/README.md](src/README.md)):
 - replay acceptance;
 - warm starts (same structure, and spliced across structure changes).
 
-Experiments: [output/2026-11-28_0609_nlp_casadi](../output/2026-11-28_0609_nlp_casadi/README.md). Open items:
-- SGN-HAN: the NLP converges to −77 kg against the native schedule, but replay rejects it. The open-loop controls drift about 5 s by the gate over a 66-minute cruise; the transcription error is 0.09 s, and the table surrogates are not the cause. Candidates: weather knots at the column's layer heights, or closed-loop speed tracking in the control interpolation;
+Experiments: [output/2026-11-28_0609_nlp_casadi](../output/2026-11-28_0609_nlp_casadi/README.md), rerun after the review-3 fixes in [output/2026-11-28_1007_nlp_review3](../output/2026-11-28_1007_nlp_review3/README.md) (disposition: [reviews/2026-11-28_review_3_nlp_disposition.md](reviews/2026-11-28_review_3_nlp_disposition.md)). Open items:
+- SGN-HAN is now replay-verified (0.22 s at the gate): the 4.7 s drift was the cruise temperature surrogate next to the tropopause and the missing frame terms (Codex consult). The schedule is still an open-loop reduced-model one: a native re-flight (consult roadmap items 2–3) is the next acceptance step;
 - solve time: the MX virtual machine spends most of each Ipopt iteration (about 0.2 s on the first build) in the Hessian of the Lagrangian. JIT of the stage kernels helps, but compiling takes minutes; caching compiled kernels with the surrogate coefficients as parameters is the next step;
 - Fatrop and alternative linear solvers (not tried);
 - the 12-state cross-check of an NLP schedule.

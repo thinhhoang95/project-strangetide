@@ -38,6 +38,6 @@ Sparse-NLP backend (milestone 5), in [`src/nlp/`](../../src/nlp). The CasADi-fre
 | [nlp/phases](nlp/phases.md) | fixed legal phase sequence, events, windows, caps, mesh | optimizer |
 | [nlp/initial_guess](nlp/initial_guess.md) | primal guess from a native trajectory | phases |
 | [nlp/warm_start](nlp/warm_start.md) | per-phase primal/dual record, remesh, structure splicing | phases |
-| [nlp/replay](nlp/replay.md) | independent replay acceptance, interval errors, mesh refinement | arrival_model |
+| [nlp/replay](nlp/replay.md) | independent replay acceptance (route crossings, simulator margins), same-flight fallback comparison, interval errors, mesh refinement | arrival_model |
 | [nlp/arrival_nlp](nlp/arrival_nlp.md) | CasADi/Ipopt transcription (multiple shooting, Hermite–Simpson), solve, outcome | CasADi |
-| [nlp/msvcrt_heap](nlp/msvcrt_heap.md) | MinGW runtime bridge to the CasADi wheel | - |
+| [nlp/msvcrt_heap](nlp/msvcrt_heap.md) | MinGW (UCRT) runtime bridge to the CasADi wheel: MSVCRT heap for every C++ allocation | - |

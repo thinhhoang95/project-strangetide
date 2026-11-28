@@ -2,8 +2,12 @@
 // the reduced model against the native stage functions, the phase sequence and
 // the warm-start splicing logic. These run in every toolchain.
 
+#include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
+#include "strangetide/atmosphere.hpp"
+#include "strangetide/geodesy.hpp"
 #include "strangetide/nlp/initial_guess.hpp"
 #include "strangetide/nlp/replay.hpp"
 #include "strangetide/nlp/smooth_table.hpp"
@@ -186,7 +190,10 @@ TEST_CASE("Phase sequence of the first-build arrival", "[nlp][phases]") {
     const FirstBuild& fb = first_build();
     REQUIRE(fb.native.reached_gate());
     Diagnostics d;
-    const auto spec = derive_arrival_spec(fb.sc.problem, fb.sc.baseline, fb.native, SpecOptions{}, d);
+    SpecOptions so;
+    so.cruise_mach_lo = fb.sc.optimizer.bounds.mach_min;
+    so.cruise_mach_hi = fb.sc.optimizer.bounds.mach_max;
+    const auto spec = derive_arrival_spec(fb.sc.problem, fb.sc.baseline, fb.native, so, d);
     INFO(d.to_string());
     REQUIRE(spec);
     std::string ids;
@@ -295,15 +302,88 @@ TEST_CASE("Warm-start splicing: remesh, matched, filled and dropped phases", "[n
 
     SECTION("mesh refinement keeps values and re-weights path multipliers") {
         const std::vector<double> fine = uniform_mesh(12);
-        const PhaseRecord r = remesh(prev.phases[2], fine);
+        PhaseRecord src = prev.phases[2];
+        // An O(1) impulse at the last node (a level-off) and interior state-bound
+        // multipliers (densities).
+        src.lam_path["vmo"].back() = 5.0;
+        for (std::size_t i = 1; i + 1 < src.lam_x.size(); ++i) src.lam_x[i][kV] = 0.6;
+        const PhaseRecord r = remesh(src, fine);
         REQUIRE(r.x.size() == 13);
         CHECK_THAT(r.x[6][kS], WithinAbs(prev.phases[2].x[3][kS], 1e-9));
         CHECK_THAT(r.lam_defect[11][kV], WithinAbs(9.0, 1e-12));  // costate-like: not scaled
-        double sum_old = 0, sum_new = 0;
-        for (double v : prev.phases[2].lam_path.at("vmo")) sum_old += v;
-        for (double v : r.lam_path.at("vmo")) sum_new += v;
-        CHECK_THAT(sum_new, WithinRel(sum_old, 0.05));  // the density is preserved
+        // Interior: density x weight (the node weight halves); the end impulse is kept.
+        const auto& lam = r.lam_path.at("vmo");
+        CHECK_THAT(lam[6], WithinAbs(0.5 * 0.5, 1e-12));
+        CHECK_THAT(lam.back(), WithinAbs(5.0, 1e-12));
+        CHECK_THAT(lam.front(), WithinAbs(0.5, 1e-12));
+        CHECK_THAT(r.lam_x[6][kV], WithinAbs(0.3, 1e-12));  // interior state-bound multiplier re-weighted
         CHECK_THAT(r.lam_u[0][kEta], WithinAbs(3.0 * 0.5, 1e-12));  // interval halved
+    }
+
+    SECTION("a matched phase whose span changes scales its multipliers; a new predecessor drops the link") {
+        ArrivalSpec spec;
+        spec.gate_station = 300000.0;
+        spec.x0 = prev.phases[0].x[0];
+        PhaseSpec a;
+        a.id = "cruise[START>B]";  // new: replaces cruise[START>A] and cruise[A>TOD]
+        a.kind = PhaseKind::Cruise;
+        a.tau = uniform_mesh(4);
+        a.anchor_label = "GATE";
+        a.anchor_station = 300000.0;
+        a.duration_lb = 0.5;
+        a.duration_ub = 1e5;
+        a.gamma_min = -0.05;
+        a.gamma_max = 0.05;
+        PhaseSpec d = a;
+        d.id = "descent[TOD>GATE]";
+        d.kind = PhaseKind::Descent;
+        d.tau = uniform_mesh(6);
+        d.end = PhaseSpec::End::Station;
+        d.end_station = 300000.0;
+        d.gamma_max = 0.0;
+        spec.phases = {a, d};
+        nlp::WarmStart guess;
+        guess.gate_station = spec.gate_station;
+        for (const PhaseSpec& p : spec.phases) {
+            PhaseRecord r;
+            r.id = p.id;
+            r.tau = p.tau;
+            const double s0 = p.id == a.id ? 0.0 : 200000.0, s1 = p.id == a.id ? 200000.0 : 300000.0;
+            for (int i = 0; i <= p.intervals(); ++i) {
+                r.x.push_back({s0 + (s1 - s0) * i / p.intervals(), 10668.0, 230.0, 60000.0});
+            }
+            r.u.assign(static_cast<std::size_t>(p.intervals()), NlpU{0.04, 0.5, 0.3});
+            r.duration = (s1 - s0) / 230.0;
+            r.s_begin = s0;
+            r.s_end = s1;
+            guess.phases.push_back(r);
+        }
+        for (const auto mode : {SpliceOptions::Unmatched::FromGuess, SpliceOptions::Unmatched::DistanceToGate}) {
+            SpliceOptions so;
+            so.unmatched = mode;
+            SpliceReport rep;
+            nlp::WarmStart prev2 = prev;
+            prev2.phases[2].lam_link = {1.0, 2.0, 3.0, 4.0};
+            for (NlpU& u : prev2.phases[2].u) u[kSb] = 0.5;  // a descent with the speedbrake out
+            const nlp::WarmStart w = splice_warm_start(prev2, spec, guess, so, &rep);
+            INFO(rep.summary());
+            REQUIRE(compatible(w, spec));
+            CHECK(w.partial);  // a phase filled/remapped: moderate warm options
+            const PhaseRecord& des = w.phases[1];
+            // Its predecessor is new (zero duals): the linkage multiplier is dropped.
+            CHECK(des.lam_link == NlpX{});
+            // Span 150 km -> 100 km: duration and the length-proportional multipliers scale by 2/3.
+            const double ratio = 100000.0 / 150000.0;
+            CHECK_THAT(des.duration, WithinRel(prev.phases[2].duration * ratio, 1e-9));
+            CHECK_THAT(des.lam_u[0][kEta], WithinRel(3.0 * ratio, 1e-9));
+            CHECK_THAT(des.lam_path.at("vmo")[3], WithinRel(3.0 / 6 * ratio, 1e-9));
+            CHECK_THAT(des.lam_defect[2][kV], WithinAbs(9.0, 1e-12));  // costates: not scaled
+            CHECK_THAT(des.x.front()[kS], WithinAbs(200000.0, 1e-6));
+            if (mode == SpliceOptions::Unmatched::DistanceToGate) {
+                // Remapped controls inside the cruise's bounds (none of the descent's speedbrake).
+                for (const NlpU& u : w.phases[0].u) CHECK(u[kSb] == 0.0);
+            }
+        }
     }
 
     SECTION("a hold inserted and a waypoint removed") {
@@ -384,4 +464,334 @@ TEST_CASE("Warm-start splicing: remesh, matched, filled and dropped phases", "[n
             CHECK_THAT(id.phases[k].duration, WithinAbs(prev.phases[k].duration, 1e-9));
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Review-3 regressions (docs/reviews/2026-11-28_gemini_review_3_nlp.md)
+
+namespace {
+
+CompiledRoute recompile_first_build(const FlightPlan& plan) {
+    CompileOptions co;  // as make_first_build_scenario
+    co.design_ground_speed = 500 * units::kt;
+    co.design_bank = 25 * units::deg;
+    Diagnostics d;
+    auto r = compile_plan(plan, co, d);
+    if (!r) throw std::runtime_error("route compile failed: " + d.to_string());
+    return std::move(*r);
+}
+
+Trajectory dense_rollout(const Problem& p, const ProfileParams& prof, SimSettings s) {
+    s.record_samples = true;
+    s.sample_interval = 2.0;
+    return simulate(p, prof, s);
+}
+
+double crossing_time(const Trajectory& t, const std::string& fix) {
+    const CrossingRecord* c = t.crossing(fix);
+    return c ? c->t : kNaN;
+}
+
+}  // namespace
+
+TEST_CASE("Replay objective counts from the NLP start; a fallback flown from earlier is compared spliced",
+          "[nlp][acceptance]") {
+    const FirstBuild& fb = first_build();
+    Problem P = fb.sc.problem;
+    P.time_cost = 0.5;
+    SpecOptions so;
+    so.start_time = 600.0;  // mid-cruise, before SYNB
+    Diagnostics d;
+    const auto spec = derive_arrival_spec(P, fb.sc.baseline, fb.native, so, d);
+    INFO(d.to_string());
+    REQUIRE(spec);
+    const nlp::WarmStart g = guess_from_trajectory(P, *spec, fb.native);
+    const NlpReplayReport rp = replay_nlp(P, fb.sc.baseline, *spec, g);
+    CHECK(rp.trajectory.t_start == 600.0);
+    CHECK_THAT(rp.trajectory.objective,
+               WithinAbs(rp.trajectory.fuel_used + 0.5 * (rp.trajectory.t_end - 600.0) + rp.trajectory.penalty, 1e-9));
+
+    // The fallback: the native flight from t = 0. A candidate that is that same
+    // flight from t0 on is no improvement once both are compared over one flight.
+    Trajectory fallback = fb.native;
+    fallback.objective = fallback.fuel_used + 0.5 * (fallback.t_end - fallback.t_start) + fallback.penalty;
+    Trajectory suffix = fb.native;
+    const TrajectorySample s0 = sample_at(fb.native, 600.0);
+    suffix.t_start = 600.0;
+    suffix.mass_start = s0.mass;
+    suffix.fuel_used = suffix.mass_start - suffix.mass_end;
+    suffix.objective = suffix.fuel_used + 0.5 * (suffix.t_end - 600.0) + suffix.penalty;
+    suffix.samples.erase(std::remove_if(suffix.samples.begin(), suffix.samples.end(),
+                                        [](const TrajectorySample& s) { return s.t < 600.0; }),
+                         suffix.samples.end());
+    for (TrajectorySample& s : suffix.samples) s.fuel_used = s0.mass - s.mass;
+    // The trap: the partial objective is far below the whole flight's.
+    REQUIRE(suffix.objective < fallback.objective - 100.0);
+    const FallbackComparison c = compare_with_fallback(P, *spec, suffix, fallback);
+    INFO(c.reason);
+    CHECK(c.comparable);
+    CHECK(c.spliced);
+    CHECK_FALSE(c.improved);
+    CHECK_THAT(c.candidate_objective, WithinAbs(fallback.objective, 1e-6));
+    CHECK(c.trajectory.t_start == 0.0);
+    CHECK_THAT(c.tie_tolerance, WithinAbs(std::max(5.0, 0.001 * suffix.fuel_used) + 0.5 * 1.0, 1e-9));
+    // A fallback that does not pass through the NLP's initial state is not comparable.
+    Trajectory other = fallback;
+    for (TrajectorySample& s : other.samples) s.mass -= 50.0;
+    const FallbackComparison c2 = compare_with_fallback(P, *spec, suffix, other);
+    CHECK_FALSE(c2.comparable);
+    CHECK_FALSE(c2.improved);
+}
+
+TEST_CASE("An empty spec is rejected, never replayed into a vacuous trajectory", "[nlp][acceptance]") {
+    const FirstBuild& fb = first_build();
+    const ArrivalSpec empty;
+    const nlp::WarmStart none;
+    std::string why;
+    CHECK_FALSE(compatible(none, empty, &why));
+    const NlpReplayReport rp = replay_nlp(fb.sc.problem, fb.sc.baseline, empty, none);
+    CHECK_FALSE(rp.accepted);
+    CHECK_FALSE(rp.trajectory.feasible());
+}
+
+TEST_CASE("An AT speed window is one feasible window (insets collapse)", "[nlp][phases]") {
+    const FirstBuild& fb = first_build();
+    Problem P = fb.sc.problem;
+    P.gate.speed->lower = P.gate.speed->upper = 140 * units::kt;  // AT 140 kt IAS, no tolerance
+    Diagnostics d;
+    const auto spec = derive_arrival_spec(P, fb.sc.baseline, fb.native, SpecOptions{}, d);
+    REQUIRE(spec);
+    int n = 0;
+    for (const WindowSpec& w : spec->phases.back().end_windows) {
+        if (w.id != "gate.speed") continue;
+        ++n;
+        CHECK(w.lower <= w.upper);
+        CHECK_FALSE(w.mach);
+        CHECK_THAT(w.lower, WithinAbs(P.aircraft.cas_from_ias(140 * units::kt, spec->phases.back().config.flap_b), 1e-9));
+    }
+    CHECK(n == 1);
+}
+
+TEST_CASE("Persisting speed limits behind a mid-route start reach the NLP and the replay", "[nlp][phases]") {
+    const FirstBuild& fb = first_build();
+    Problem P = fb.sc.problem;
+    FlightPlan plan = P.route.plan();
+    for (PlanLeg& l : plan.legs) {
+        if (l.fix_ident != "SYNB") continue;
+        SpeedWindow w;
+        w.upper = 300 * units::kt;
+        w.basis = airdata::SpeedBasis::IAS;
+        w.published = "at or below 300 kt";
+        l.speed = w;
+        l.speed_persists = true;
+    }
+    P.route = recompile_first_build(plan);
+    const Trajectory native = dense_rollout(P, fb.sc.baseline, fb.sc.optimizer.rollout);
+    REQUIRE(native.reached_gate());
+    const double t_synb = crossing_time(native, "SYNB");
+    REQUIRE(std::isfinite(t_synb));
+    SpecOptions so;
+    so.start_time = t_synb + 60.0;  // SYNB is behind the start
+    Diagnostics d;
+    const auto spec = derive_arrival_spec(P, fb.sc.baseline, native, so, d);
+    INFO(d.to_string());
+    REQUIRE(spec);
+    const std::string id = "procedure.speed_persistence.SYN SYNB";
+    for (const PhaseSpec& ph : spec->phases) {
+        INFO(ph.id);
+        const auto it = std::find_if(ph.caps.begin(), ph.caps.end(), [&](const SpeedCapSpec& c) { return c.id == id; });
+        REQUIRE(it != ph.caps.end());
+        // The IAS cap converted with this phase's flap calibration (the tighter end).
+        const double cas = std::min(P.aircraft.cas_from_ias(300 * units::kt, ph.config.flap_a),
+                                    P.aircraft.cas_from_ias(300 * units::kt, ph.config.flap_b));
+        CHECK_THAT(it->value + it->backoff, WithinAbs(cas, 1e-9));
+    }
+    // Replay keeps its own persistence state from the route (not from the phases).
+    const nlp::WarmStart g = guess_from_trajectory(P, *spec, native);
+    const NlpReplayReport rp = replay_nlp(P, fb.sc.baseline, *spec, g);
+    CHECK(rp.trajectory.margin(id) != nullptr);
+}
+
+TEST_CASE("Timed (EFC) holds are rejected by the phase derivation", "[nlp][phases]") {
+    const FirstBuild& fb = first_build();
+    Problem P = fb.sc.problem;
+    FlightPlan plan = P.route.plan();
+    std::size_t ib = 0;
+    while (plan.legs[ib].fix_ident != "SYNB") ++ib;
+    PlanLeg hold;
+    hold.id = "HOLD SYNB";
+    hold.type = LegType::HM;
+    hold.fix_ident = "SYNB";
+    hold.fix = plan.legs[ib].fix;
+    hold.corridor_half_width = plan.legs[ib].corridor_half_width;
+    hold.source = "user hold";
+    AltitudeWindow hw;
+    hw.lower = 34000 * units::ft;
+    hw.datum = AltitudeDatum::PressureAltitude;
+    hw.altimeter_setting = phys::p0;
+    hold.altitude = hw;
+    HoldSpec hs;
+    hs.inbound_course_deg = geo::inverse(plan.legs[ib - 1].fix, plan.legs[ib].fix).azi2_deg;
+    hs.exit = HoldSpec::Exit::Time;
+    hs.exit_time = crossing_time(fb.native, "SYNB") + 120.0;
+    hs.max_laps = 3;
+    hold.hold = hs;
+    plan.legs.insert(plan.legs.begin() + static_cast<std::ptrdiff_t>(ib) + 1, hold);
+    const int gate_leg0 = static_cast<int>(P.route.plan().legs.size()) - 1;
+    const double gate0 = P.route.crossing_for_leg(gate_leg0)->station;
+    P.route = recompile_first_build(plan);
+    const double gate1 = P.route.crossing_for_leg(static_cast<int>(plan.legs.size()) - 1)->station;
+    ProfileParams prof = fb.sc.baseline;
+    prof.tod_station += gate1 - gate0;
+    prof.decel_station += gate1 - gate0;
+    const Trajectory native = dense_rollout(P, prof, fb.sc.optimizer.rollout);
+    REQUIRE(native.reached_gate());
+    Diagnostics d;
+    const auto spec = derive_arrival_spec(P, prof, native, SpecOptions{}, d);
+    CHECK_FALSE(spec);
+    bool coded = false;
+    for (const Diagnostic& x : d.items()) coded = coded || x.code == "nlp.spec.hold_exit";
+    CHECK(coded);
+}
+
+TEST_CASE("Smooth reduced model: model options, strong crosswind and turns", "[nlp][model]") {
+    const FirstBuild& fb = first_build();
+    for (const bool flat : {false, true}) {
+        Problem P = fb.sc.problem;
+        if (flat) {
+            P.model.earth_frame_terms = false;
+            P.model.gravity_varies_with_height = false;
+        }
+        Diagnostics d;
+        const Surrogates sg = build_surrogates(P, 0.0, P.route.length(), -600.0, 5000.0, SurrogateOptions{}, d);
+        const ModelConstants K = make_model_constants(P.aircraft, P.model);
+        const PhaseConfig clean = make_phase_config(P.aircraft, 0, 0, 0, 0);
+        struct Case {
+            double t, s, h, V, m, gamma;
+        };
+        for (const Case& c : {Case{300.0, 40 * units::nm, 10668.0, 231.0, 63800, 0.0},
+                              Case{2200.0, 250 * units::nm, 6000.0, 190.0, 63000, -2.5 * units::deg}}) {
+            const NlpX x = {c.s, c.h, c.V, c.m};
+            const NlpU u = {c.gamma, 0.3, 0.0};
+            const StageEval<double> e = smooth_stage(sg, K, x, u, c.t, 0.0, clean);
+            NativeStage ns;
+            native_stage(P, c.t, x, u, 0, 0, ns);
+            INFO("flat " << flat << " t " << c.t);
+            // ModelOptions: the same gravity and frame terms as prepare_stage.
+            CHECK_THAT(e.g, WithinAbs(ns.ctx.g, flat ? 1e-12 : 1e-6));
+            CHECK_THAT(e.n, WithinAbs(ns.n, 2e-4));
+            CHECK_THAT(e.vdot, WithinAbs(ns.xdot[kV], 3e-3));
+        }
+        if (flat) continue;
+        // A crosswind stronger than the horizontal airspeed of a trial iterate:
+        // finite, as the native model (crab limited the same way).
+        {
+            const NlpX x = {40 * units::nm, 10668.0, 8.0, 63800};
+            const NlpU u = {0.0, 0.3, 0.0};
+            const StageEval<double> e = smooth_stage(sg, K, x, u, 300.0, 0.0, clean);
+            NativeStage ns;
+            native_stage(P, 300.0, x, u, 0, 0, ns);
+            REQUIRE(std::abs(e.w_cross) > 0.9 * x[kV]);
+            CHECK(std::isfinite(e.sdot));
+            CHECK(std::isfinite(e.vdot));
+            CHECK_THAT(e.sdot, WithinAbs(ns.xdot[kS], 0.05));
+        }
+        // In the SYNB fly-by: both models fly the coordinated turn (banked load).
+        {
+            const RouteSegment* arc = nullptr;
+            for (const RouteSegment& seg : P.route.segments()) {
+                if (seg.kind == SegmentKind::Arc) arc = &seg;
+            }
+            REQUIRE(arc);
+            const NlpX x = {0.5 * (arc->s_start + arc->s_end), 10668.0, 228.0, 63300};
+            const NlpU u = {0.0, 0.5, 0.0};
+            const StageEval<double> e = smooth_stage(sg, K, x, u, 1400.0, 0.0, clean);
+            NativeStage ns;
+            native_stage(P, 1400.0, x, u, 0, 0, ns);
+            INFO("bank " << ns.ctx.bank / units::deg << " deg, smooth turn load " << e.turn_load);
+            CHECK(std::abs(ns.ctx.bank) > 5 * units::deg);
+            CHECK(e.turn_load > 1.01);
+            CHECK_THAT(e.turn_load, WithinRel(1.0 / std::cos(ns.ctx.bank), 0.01));
+            CHECK_THAT(e.n, WithinRel(ns.n, 0.01));
+        }
+    }
+}
+
+TEST_CASE("Barometric altitude is the standard atmosphere's on both sides of 11 km", "[nlp][model]") {
+    const double setting = 1010.0 * units::hpa;
+    for (double h : {3000.0, 10900.0, 11100.0, 12500.0, 15000.0}) {
+        const double p = atmosphere::pressure_at_baro_altitude(h, setting);
+        INFO("h " << h);
+        CHECK_THAT(baro_altitude_std<DoubleMath>(p, setting), WithinAbs(atmosphere::baro_altitude(p, setting), 0.01));
+    }
+}
+
+TEST_CASE("Weather surrogate resolves the tropopause kink (the SGN-HAN cruise temperature bias)", "[nlp][surrogate]") {
+    // FL350 a few tens of metres below the tropopause: the 11 km lapse break sits
+    // inside one 250 m height cell of a uniform grid, where a cubic interpolant
+    // rings (+0.196 K at the SGN-HAN cruise height before the fix).
+    const FirstBuild& fb = first_build();
+    const Problem& P = fb.sc.problem;
+    double worst[2] = {0, 0};
+    for (const bool cluster : {false, true}) {
+        SurrogateOptions o;
+        o.cluster_kinks = cluster;
+        Diagnostics d;
+        const Surrogates sg = build_surrogates(P, 0.0, P.route.length(), -600.0, 5000.0, o, d);
+        const double s = 40 * units::nm;
+        const PathPoint pp = P.route.point_at(s);
+        for (double h = 10700.0; h <= 11300.0; h += 5.0) {
+            WeatherSample ws;
+            P.weather->sample(P.epoch_unix + 300.0, pp.position.lat_deg * units::deg, pp.position.lon_deg * units::deg, h, ws);
+            double f[kWeatherFields];
+            SmoothLookup{&sg}.weather(s, h, 300.0, f);
+            worst[cluster ? 1 : 0] = std::max(worst[cluster ? 1 : 0], std::abs(f[kTemp] - ws.ambient.T));
+        }
+        INFO(sg.note);
+        if (cluster) CHECK(sg.note.find("(0 slope kinks") == std::string::npos);
+    }
+    INFO("uniform " << worst[0] << " K, clustered " << worst[1] << " K");
+    CHECK(worst[0] > 0.05);  // the uniform grid's ringing at the kink
+    CHECK(worst[1] < 0.02);
+    CHECK(worst[1] < 0.25 * worst[0]);
+}
+
+TEST_CASE("Surrogate checks sample between the dense interpolation nodes", "[nlp][surrogate]") {
+    const FirstBuild& fb = first_build();
+    Diagnostics d;
+    const Surrogates sg = build_surrogates(fb.sc.problem, 0.0, fb.sc.problem.route.length(), -600.0, 5000.0,
+                                           SurrogateOptions{}, d);
+    INFO(d.to_string());
+    CHECK_FALSE(d.has_errors());  // positivity of every engine table, fuel flow included
+    REQUIRE(sg.checks.size() == 4);
+    for (const SmoothCheck& c : sg.checks) {
+        INFO(c.name << ": " << c.note);
+        // Samples on the dense nodes would show no deviation at all.
+        CHECK(c.max_abs_deviation > 0.0);
+        CHECK(c.positive);
+    }
+}
+
+TEST_CASE("Mesh refinement splits intervals longer than the phase's limit", "[nlp][mesh]") {
+    ArrivalSpec spec;
+    PhaseSpec p;
+    p.id = "config F1[F1>F2]";
+    p.kind = PhaseKind::Config;
+    p.tau = uniform_mesh(2);
+    p.max_interval = 30.0;
+    spec.phases = {p};
+    nlp::WarmStart sol;
+    PhaseRecord r;
+    r.id = p.id;
+    r.tau = p.tau;
+    r.duration = 450.0;  // 225 s per interval
+    sol.phases = {r};
+    const std::vector<std::vector<double>> err = {{0.0, 0.0}};
+    ArrivalSpec a = spec;
+    CHECK(refine_mesh(a, err, 64) == 0);  // without the durations: errors only
+    CHECK(refine_mesh(a, err, 64, &sol) == 2);
+    CHECK(a.phases[0].intervals() == 4);
+    // A NaN error splits too (never read as accurate).
+    ArrivalSpec b = spec;
+    CHECK(refine_mesh(b, {{kNaN, 0.0}}, 64) == 1);
 }

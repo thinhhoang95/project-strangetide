@@ -8,9 +8,17 @@
 // tolerance, through the native stage functions: prepare_stage (air data,
 // WeatherModel samples with their gradients, transport-rate terms), the
 // multilinear aircraft tables and aero_forces - not the NLP's B-spline
-// surrogates. Checked: node defects, crossing times at every restricted fix and
-// the gate, the endpoint, every envelope and procedure margin at accepted steps
-// and interior points, table-domain exits, and fuel.
+// surrogates. The events are every route crossing between the start and the
+// gate (CompiledRoute::crossings, not the phase sequence), with the
+// simulator's crossing semantics: restriction windows (none on intermediate
+// hold passages, no altitude window on CA/FA/VA legs), RTAs, the hold exit
+// time, and persisting speed limits (from crossings behind the start too)
+// that apply from the replayed crossing on, in their published basis.
+// Checked: node defects, crossing times at every NLP station event and the
+// gate, the endpoint, every envelope, turn and procedure margin at accepted
+// steps and quarter points between events, table-domain exits, and fuel. A
+// soft constraint that is missed rejects the iterate (the NLP enforces it as
+// hard); its penalty is still reported. NaN never passes a comparison.
 //
 // An iterate that fails replay is never reported as the solution
 // (arrival_nlp.hpp keeps the verified fallback).
@@ -55,6 +63,26 @@ struct NlpReplayReport {
 NlpReplayReport replay_nlp(const Problem& problem, const ProfileParams& profile, const ArrivalSpec& spec,
                            const WarmStart& solution, const NlpReplayTolerances& tolerances = {});
 
+// The NLP trajectory (a replay from spec.t0) against a verified fallback, over
+// the same flight. The fallback starting at t0 (same mass): compared directly.
+// Starting earlier and passing through the NLP's initial state at t0: the NLP
+// trajectory is spliced behind the fallback's flown prefix (splice_trajectory)
+// and the whole flights are compared. Otherwise not comparable (the fallback
+// is kept). Improved when the candidate's objective is below the fallback's
+// by the tie tolerance max(fuel_absolute, fuel_fraction x fuel) + time_cost x
+// crossing_time.
+struct FallbackComparison {
+    bool comparable = false;
+    bool spliced = false;
+    bool improved = false;
+    double tie_tolerance = 0;
+    double candidate_objective = kNaN, fallback_objective = kNaN;
+    Trajectory trajectory;  // the candidate over the fallback's span
+    std::string reason;     // when not improved
+};
+FallbackComparison compare_with_fallback(const Problem& problem, const ArrivalSpec& spec, const Trajectory& replayed,
+                                         const Trajectory& fallback, const NlpReplayTolerances& tolerances = {});
+
 // Local transcription error of every interval on the smooth (NLP) model: the
 // node state integrated accurately across the interval with its control,
 // against the next node, in units of `tolerance` (per state). Used for mesh
@@ -63,8 +91,10 @@ std::vector<std::vector<double>> interval_errors(const Problem& problem, const S
                                                  const ArrivalSpec& spec, const WarmStart& solution,
                                                  const NlpX& tolerance);
 
-// The mesh refined where the error exceeds 1: those intervals are split in two.
-// Returns the number of intervals split.
-int refine_mesh(ArrivalSpec& spec, const std::vector<std::vector<double>>& errors, int max_intervals_per_phase = 64);
+// The mesh refined where the error exceeds 1 (or is not finite), and, with the
+// solution's durations, where an interval is longer than its phase's
+// max_interval: those intervals are split in two. Returns the number split.
+int refine_mesh(ArrivalSpec& spec, const std::vector<std::vector<double>>& errors, int max_intervals_per_phase = 64,
+                const WarmStart* solution = nullptr);
 
 }  // namespace strangetide::nlp
