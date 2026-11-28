@@ -50,6 +50,13 @@ struct InitialState {
     // epoch). A restart mid-flight keeps the plan's epoch, so RTA windows, hold
     // exit times and the weather stay on the same clock.
     double elapsed = 0;
+    // The flight is already past its top of descent (a restart mid-descent): the
+    // run starts in descent whatever the schedule's TOD, so it never climbs back.
+    bool descending = false;
+    // Station on the route (m) where the start lies, when the position alone is
+    // ambiguous (holding laps share their geometry). Used when the projection near
+    // it is as close as the nearest point of the whole route; NaN = none.
+    double station_hint = kNaN;
 };
 
 struct GateSpec {
@@ -196,6 +203,7 @@ struct Trajectory {
     Diagnostics diagnostics;
 
     double epoch_unix = 0;
+    double t_start = 0;  // elapsed seconds at the initial state (InitialState::elapsed)
     double t_end = 0;
     double mass_start = 0, mass_end = 0;
     double fuel_used = 0;

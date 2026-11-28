@@ -229,10 +229,11 @@ std::string trajectory_json(const Trajectory& t, const ProfileParams& profile, c
     j["epoch"] = format_utc(t.epoch_unix);
     j["eta"] = format_utc(t.epoch_unix + t.t_end);
     j["elapsed_s"] = t.t_end;
+    j["start_elapsed_s"] = t.t_start;
     j["fuel_used_kg"] = t.fuel_used;
     j["objective"] = {{"total", t.objective},
                       {"fuel_kg", t.fuel_used},
-                      {"time_s", t.t_end},
+                      {"time_s", t.t_end - t.t_start},
                       {"time_cost_kg_per_s", problem.time_cost},
                       {"soft_penalty_kg", t.penalty}};
     j["unable"] = t.unable;

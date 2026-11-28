@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <iterator>
+#include <map>
 #include <cmath>
 #include <set>
 #include <sstream>
@@ -236,8 +237,8 @@ double estimate_tod_station(const Problem& P, const ProfileParams& params) {
         const PathPoint pp = P.route.point_at(std::max(0.0, s - 1.0));
         WeatherSample smp;
         const double z_mid = atmosphere::geometric_from_geopotential(0.5 * (params.cruise_pressure_altitude + h));
-        P.weather->sample(P.epoch_unix, pp.position.lat_deg * units::deg, pp.position.lon_deg * units::deg, z_mid,
-                          smp);
+        P.weather->sample(P.epoch_unix + P.initial.elapsed, pp.position.lat_deg * units::deg,
+                          pp.position.lon_deg * units::deg, z_mid, smp);
         const double az = pp.azimuth_deg * units::deg;
         const double w_along = smp.wind[0] * std::sin(az) + smp.wind[1] * std::cos(az);
         const double v_avg = 140.0;  // m/s, representative descent TAS
@@ -272,9 +273,10 @@ double pressure_altitude_of(const Problem& P, double value, AltitudeDatum datum,
     if (!P.weather) return value;
     const double lat = P.initial.position.lat_deg * units::deg, lon = P.initial.position.lon_deg * units::deg;
     WeatherSample s;
-    P.weather->sample(P.epoch_unix, lat, lon, 0.0, s);
+    const double t0 = P.epoch_unix + P.initial.elapsed;
+    P.weather->sample(t0, lat, lon, 0.0, s);
     const double h_ell = datum == AltitudeDatum::Msl ? value + s.geoid_undulation : value;
-    P.weather->sample(P.epoch_unix, lat, lon, h_ell, s);
+    P.weather->sample(t0, lat, lon, h_ell, s);
     return atmosphere::pressure_altitude(s.ambient.p);
 }
 
@@ -934,11 +936,16 @@ OptimizationResult optimize(const Problem& P, const ProfileParams& baseline, con
         wd.tod = wp.tod_station;
         wd.decel = wp.decel_station;
     }
-    // 1. Local search around the previous solution.
-    OptimizationResult warm = optimize_passes(P, baseline, S, &wd);
+    // 1. Local search around the previous solution (half the budget when a cold
+    //    fallback may follow).
+    OptimizerSettings local = S;
+    if (wd.w.cold_fallback) local.time_budget = 0.5 * S.time_budget;
+    OptimizationResult warm = optimize_passes(P, baseline, local, &wd);
     warm.warm_rollouts = warm.rollouts;
     warm.warm_start = "local";
-    if (complete(warm) || !wd.w.cold_fallback) {
+    const bool final_outcome = warm.outcome == OptimizationOutcome::InvalidInput ||
+                               warm.outcome == OptimizationOutcome::DemonstrablyUnreachable;
+    if (complete(warm) || final_outcome || !wd.w.cold_fallback) {
         warm.diagnostics.info("optimizer.warm_start",
                               "local search around the previous solution: " + std::string(to_string(warm.outcome)) +
                                   " in " + std::to_string(warm.rollouts) + " rollouts",
@@ -1030,11 +1037,17 @@ OptimizationResult optimize_once(const Problem& P, const ProfileParams& baseline
         return finish();
     }
     auto admissible = [&](int q) { return std::find(allowed.begin(), allowed.end(), q) != allowed.end(); };
-    R.baseline_admissible = admissible(baseline.config_sequence);
+    // Admissible: an allowed sequence, and speeds inside the decision bounds (a
+    // remapped schedule from a run with other bounds is a reference only).
+    const bool path_baseline = baseline.descent_mode == DescentMode::Path;
+    const bool in_bounds = baseline.cruise_mach >= S.bounds.mach_min - 1e-9 && baseline.cruise_mach <= S.bounds.mach_max + 1e-9 &&
+                           (!path_baseline || (baseline.descent_cas >= S.bounds.descent_cas_min - 1e-6 &&
+                                               baseline.descent_cas <= S.bounds.descent_cas_max + 1e-6));
+    R.baseline_admissible = admissible(baseline.config_sequence) && in_bounds;
     if (!R.baseline_admissible) {
         R.diagnostics.warning("optimizer.baseline_sequence",
-                              "the baseline's configuration sequence is outside the admissible set; it is kept as a "
-                              "reference only and cannot be returned",
+                              "the baseline's configuration sequence or speeds lie outside the admissible set; it is "
+                              "kept as a reference only and cannot be returned",
                               "optimizer");
     }
 
@@ -1101,7 +1114,7 @@ OptimizationResult optimize_once(const Problem& P, const ProfileParams& baseline
         evals.push_back(std::move(*e));
     };
     // Path mode searches the descent speed instead of the TOD / deceleration stations.
-    const bool path_mode = baseline.descent_mode == DescentMode::Path;
+    const bool path_mode = (warm ? warm->w.params : baseline).descent_mode == DescentMode::Path;
     auto solve = [&](const ProfileParams& q) { return path_mode ? search.solve_path(q) : search.solve_descent(q); };
 
     // Phase A: Mach grid with an admissible seed sequence.
@@ -1129,8 +1142,10 @@ OptimizationResult optimize_once(const Problem& P, const ProfileParams& baseline
         p.descent_mach = mach;
         return p;
     };
+    // A warm start's own schedule (speeds, levels, mode) is the template.
+    const ProfileParams& template_params = warm ? warm->w.params : baseline;
     auto params_for = [&](double mach, int seq) {
-        ProfileParams p = with_mach(baseline, mach);
+        ProfileParams p = with_mach(template_params, mach);
         p.config_sequence = seq;
         return p;
     };
@@ -1148,6 +1163,120 @@ OptimizationResult optimize_once(const Problem& P, const ProfileParams& baseline
         }
         return b;
     };
+
+    // RTA root search on Mach: bracket the signed crossing-time residual of one
+    // window (late at the lower Mach, early at the higher) between candidates
+    // that cross the same fixes in the same order, then bisect with the descent
+    // stations of the nearer end held fixed. With soft RTAs a candidate can be
+    // "feasible" and still late or early: search then too.
+    const Eval* bf0 = best_feasible();
+    if ((!bf0 || !rta_ok(bf0->traj)) && !search.out_of_time()) {
+        std::vector<const Eval*> ok;
+        for (const Eval& e : evals) {
+            if (descent_ok(e.traj)) ok.push_back(&e);
+        }
+        std::sort(ok.begin(), ok.end(),
+                  [](const Eval* a, const Eval* b) { return a->params.cruise_mach < b->params.cruise_mach; });
+        const auto& legs = P.route.plan().legs;
+        bool done = false;
+        for (std::size_t li = 0; li < legs.size() && !done && !search.out_of_time(); ++li) {
+            if (!legs[li].rta) continue;
+            const int leg = static_cast<int>(li);
+            const TimeWindow& w = *legs[li].rta;
+            for (std::size_t i = 0; i + 1 < ok.size() && !done && !search.out_of_time(); ++i) {
+                const Eval& a = *ok[i];
+                const Eval& b = *ok[i + 1];
+                const auto ra = rta_residual(a.traj, leg, w), rb = rta_residual(b.traj, leg, w);
+                if (!ra || !rb || !(*ra * *rb < 0) || !same_crossing_sequence(a.traj, b.traj)) continue;
+                ProfileParams fixed = std::abs(*ra) <= std::abs(*rb) ? a.params : b.params;
+                double m_lo = a.params.cruise_mach, m_hi = b.params.cruise_mach;
+                // The bracket must hold for one function: both ends re-flown with the
+                // same fixed (non-Mach) decisions, crossing the same fixes in order.
+                const Trajectory end_lo = search.run(with_mach(fixed, m_lo));
+                const Trajectory end_hi = search.run(with_mach(fixed, m_hi));
+                const auto rl = rta_residual(end_lo, leg, w), rh = rta_residual(end_hi, leg, w);
+                if (!rl || !rh || !(*rl * *rh < 0) || !same_crossing_sequence(end_lo, a.traj) ||
+                    !same_crossing_sequence(end_hi, a.traj)) {
+                    continue;
+                }
+                double r_lo = *rl;
+                std::optional<Eval> hit;
+                for (int it = 0; it < 14 && !search.out_of_time(); ++it) {
+                    const double m = 0.5 * (m_lo + m_hi);
+                    ProfileParams q = with_mach(fixed, m);
+                    Trajectory t = search.run(q);
+                    const auto r = rta_residual(t, leg, w);
+                    if (!r || !same_crossing_sequence(t, a.traj)) break;  // the residual is not continuous here
+                    if (*r == 0.0) {
+                        hit = Eval{q, std::move(t)};
+                        break;
+                    }
+                    if ((*r > 0) == (r_lo > 0)) {
+                        m_lo = m;
+                        r_lo = *r;
+                    } else {
+                        m_hi = m;
+                    }
+                }
+                if (!hit) continue;
+                done = true;
+                const double m_rta = hit->params.cruise_mach;
+                std::ostringstream note;
+                note << "RTA root M" << m_rta << " (" << legs[li].id << ")";
+                if (hit->traj.feasible()) record(std::move(hit), note.str() + ", stations held");
+                record(solve(params_for(m_rta, fixed.config_sequence)), note.str());
+            }
+        }
+    }
+
+    // Path mode: the descent speed is the other RTA lever. From the best schedule
+    // meeting everything but the RTAs, bracket one window's residual between the
+    // descent CAS bounds (same fixes in the same order) and bisect.
+    if (path_mode && !search.out_of_time()) {
+        const Eval* bf = best_feasible();
+        const Eval* base_e = nullptr;
+        for (const Eval& e : evals) {
+            if (descent_ok(e.traj) && (!base_e || e.traj.objective < base_e->traj.objective)) base_e = &e;
+        }
+        const auto& legs = P.route.plan().legs;
+        bool done = !base_e || (bf && rta_ok(bf->traj));
+        for (std::size_t li = 0; li < legs.size() && !done && !search.out_of_time(); ++li) {
+            if (!legs[li].rta) continue;
+            const int leg = static_cast<int>(li);
+            const TimeWindow& w = *legs[li].rta;
+            ProfileParams lo = base_e->params, hi = base_e->params;
+            lo.descent_cas = B.descent_cas_min;
+            hi.descent_cas = B.descent_cas_max;
+            const Trajectory t_lo = search.run(lo), t_hi = search.run(hi);
+            const auto rl = rta_residual(t_lo, leg, w), rh = rta_residual(t_hi, leg, w);
+            if (!rl || !rh || !(*rl * *rh < 0) || !same_crossing_sequence(t_lo, t_hi)) continue;
+            double c_lo = lo.descent_cas, c_hi = hi.descent_cas, r_lo = *rl;
+            std::optional<Eval> hit;
+            for (int it = 0; it < 14 && !search.out_of_time(); ++it) {
+                ProfileParams q = lo;
+                q.descent_cas = 0.5 * (c_lo + c_hi);
+                Trajectory t = search.run(q);
+                const auto r = rta_residual(t, leg, w);
+                if (!r || !same_crossing_sequence(t, t_lo)) break;
+                if (*r == 0.0) {
+                    hit = Eval{q, std::move(t)};
+                    break;
+                }
+                if ((*r > 0) == (r_lo > 0)) {
+                    c_lo = q.descent_cas;
+                    r_lo = *r;
+                } else {
+                    c_hi = q.descent_cas;
+                }
+            }
+            if (!hit) continue;
+            done = true;
+            std::ostringstream note;
+            note << "RTA root descent " << std::lround(hit->params.descent_cas / units::kt) << " kt (" << legs[li].id << ")";
+            if (hit->traj.feasible()) search.keep_feasible(*hit);
+            record(std::move(hit), note.str());
+        }
+    }
 
     // Warm start, RTA moved beyond the Mach window: the window ends' residuals
     // (same sign) give a secant estimate of the Mach that meets the window. Fly it
@@ -1268,124 +1397,10 @@ OptimizationResult optimize_once(const Problem& P, const ProfileParams& baseline
         }
     }
 
-    // RTA root search on Mach: bracket the signed crossing-time residual of one
-    // window (late at the lower Mach, early at the higher) between candidates
-    // that cross the same fixes in the same order, then bisect with the descent
-    // stations of the nearer end held fixed. With soft RTAs a candidate can be
-    // "feasible" and still late or early: search then too.
-    const Eval* bf0 = best_feasible();
-    if ((!bf0 || !rta_ok(bf0->traj)) && !search.out_of_time()) {
-        std::vector<const Eval*> ok;
-        for (const Eval& e : evals) {
-            if (descent_ok(e.traj)) ok.push_back(&e);
-        }
-        std::sort(ok.begin(), ok.end(),
-                  [](const Eval* a, const Eval* b) { return a->params.cruise_mach < b->params.cruise_mach; });
-        const auto& legs = P.route.plan().legs;
-        bool done = false;
-        for (std::size_t li = 0; li < legs.size() && !done && !search.out_of_time(); ++li) {
-            if (!legs[li].rta) continue;
-            const int leg = static_cast<int>(li);
-            const TimeWindow& w = *legs[li].rta;
-            for (std::size_t i = 0; i + 1 < ok.size() && !done && !search.out_of_time(); ++i) {
-                const Eval& a = *ok[i];
-                const Eval& b = *ok[i + 1];
-                const auto ra = rta_residual(a.traj, leg, w), rb = rta_residual(b.traj, leg, w);
-                if (!ra || !rb || !(*ra * *rb < 0) || !same_crossing_sequence(a.traj, b.traj)) continue;
-                ProfileParams fixed = std::abs(*ra) <= std::abs(*rb) ? a.params : b.params;
-                double m_lo = a.params.cruise_mach, m_hi = b.params.cruise_mach;
-                // The bracket must hold for one function: both ends re-flown with the
-                // same fixed (non-Mach) decisions, crossing the same fixes in order.
-                const Trajectory end_lo = search.run(with_mach(fixed, m_lo));
-                const Trajectory end_hi = search.run(with_mach(fixed, m_hi));
-                const auto rl = rta_residual(end_lo, leg, w), rh = rta_residual(end_hi, leg, w);
-                if (!rl || !rh || !(*rl * *rh < 0) || !same_crossing_sequence(end_lo, a.traj) ||
-                    !same_crossing_sequence(end_hi, a.traj)) {
-                    continue;
-                }
-                double r_lo = *rl;
-                std::optional<Eval> hit;
-                for (int it = 0; it < 14 && !search.out_of_time(); ++it) {
-                    const double m = 0.5 * (m_lo + m_hi);
-                    ProfileParams q = with_mach(fixed, m);
-                    Trajectory t = search.run(q);
-                    const auto r = rta_residual(t, leg, w);
-                    if (!r || !same_crossing_sequence(t, a.traj)) break;  // the residual is not continuous here
-                    if (*r == 0.0) {
-                        hit = Eval{q, std::move(t)};
-                        break;
-                    }
-                    if ((*r > 0) == (r_lo > 0)) {
-                        m_lo = m;
-                        r_lo = *r;
-                    } else {
-                        m_hi = m;
-                    }
-                }
-                if (!hit) continue;
-                done = true;
-                const double m_rta = hit->params.cruise_mach;
-                std::ostringstream note;
-                note << "RTA root M" << m_rta << " (" << legs[li].id << ")";
-                if (hit->traj.feasible()) record(std::move(hit), note.str() + ", stations held");
-                record(solve(params_for(m_rta, fixed.config_sequence)), note.str());
-            }
-        }
-    }
-
-    // Path mode: the descent speed is the other RTA lever. From the best schedule
-    // meeting everything but the RTAs, bracket one window's residual between the
-    // descent CAS bounds (same fixes in the same order) and bisect.
-    if (path_mode && !search.out_of_time()) {
-        const Eval* bf = best_feasible();
-        const Eval* base_e = nullptr;
-        for (const Eval& e : evals) {
-            if (descent_ok(e.traj) && (!base_e || e.traj.objective < base_e->traj.objective)) base_e = &e;
-        }
-        const auto& legs = P.route.plan().legs;
-        bool done = !base_e || (bf && rta_ok(bf->traj));
-        for (std::size_t li = 0; li < legs.size() && !done && !search.out_of_time(); ++li) {
-            if (!legs[li].rta) continue;
-            const int leg = static_cast<int>(li);
-            const TimeWindow& w = *legs[li].rta;
-            ProfileParams lo = base_e->params, hi = base_e->params;
-            lo.descent_cas = B.descent_cas_min;
-            hi.descent_cas = B.descent_cas_max;
-            const Trajectory t_lo = search.run(lo), t_hi = search.run(hi);
-            const auto rl = rta_residual(t_lo, leg, w), rh = rta_residual(t_hi, leg, w);
-            if (!rl || !rh || !(*rl * *rh < 0) || !same_crossing_sequence(t_lo, t_hi)) continue;
-            double c_lo = lo.descent_cas, c_hi = hi.descent_cas, r_lo = *rl;
-            std::optional<Eval> hit;
-            for (int it = 0; it < 14 && !search.out_of_time(); ++it) {
-                ProfileParams q = lo;
-                q.descent_cas = 0.5 * (c_lo + c_hi);
-                Trajectory t = search.run(q);
-                const auto r = rta_residual(t, leg, w);
-                if (!r || !same_crossing_sequence(t, t_lo)) break;
-                if (*r == 0.0) {
-                    hit = Eval{q, std::move(t)};
-                    break;
-                }
-                if ((*r > 0) == (r_lo > 0)) {
-                    c_lo = q.descent_cas;
-                    r_lo = *r;
-                } else {
-                    c_hi = q.descent_cas;
-                }
-            }
-            if (!hit) continue;
-            done = true;
-            std::ostringstream note;
-            note << "RTA root descent " << std::lround(hit->params.descent_cas / units::kt) << " kt (" << legs[li].id << ")";
-            if (hit->traj.feasible()) search.keep_feasible(*hit);
-            record(std::move(hit), note.str());
-        }
-    }
-
     // Refinement around the best Mach (unconstrained interior optimum). A warm
     // start with RTAs leaves the Mach to the RTA logic above.
-    if (const Eval* b = best_feasible(); b && (n > 1 || (warm && !has_rta)) && !search.out_of_time()) {
-        const double step = warm ? warm->w.mach_half_width : (B.mach_max - B.mach_min) / (n - 1);
+    if (const Eval* b = best_feasible(); b && n > 1 && !warm && !search.out_of_time()) {
+        const double step = (B.mach_max - B.mach_min) / (n - 1);
         const double m0 = b->params.cruise_mach;
         const int seq = b->params.config_sequence;
         for (double m : {m0 - 0.5 * step, m0 + 0.5 * step}) {
@@ -1393,6 +1408,28 @@ OptimizationResult optimize_once(const Problem& P, const ProfileParams& baseline
             std::ostringstream note;
             note << "refine M" << m;
             record(solve(params_for(m, seq)), note.str());
+        }
+    }
+    // Warm start without RTAs: the full half-width either side, then further steps
+    // of it while the objective keeps improving (the optimum may have moved).
+    if (warm && !has_rta && !search.out_of_time()) {
+        const double h = warm->w.mach_half_width;
+        for (int dir : {-1, 1}) {
+            const Eval* b = best_feasible();
+            if (!b || h <= 0) break;
+            const int seq = b->params.config_sequence;
+            double m = b->params.cruise_mach;
+            double J_prev = b->traj.objective;
+            for (int k = 0; k < 4 && !search.out_of_time(); ++k) {
+                m += dir * h;
+                if (m < B.mach_min - 1e-9 || m > B.mach_max + 1e-9) break;
+                std::ostringstream note;
+                note << "warm step M" << m;
+                const std::size_t before = evals.size();
+                record(solve(params_for(m, seq)), note.str());
+                if (evals.size() == before || !evals.back().traj.feasible() || evals.back().traj.objective >= J_prev) break;
+                J_prev = evals.back().traj.objective;
+            }
         }
     }
 
@@ -1445,7 +1482,7 @@ OptimizationResult optimize_once(const Problem& P, const ProfileParams& baseline
         const bool slack = c_class == 1;
         if (winner && c_class > win_class) break;  // a slack schedule never displaces a full one
         if (!slack && c_class >= base_class && e->traj.objective >= J_base) break;
-        if (!slack && winner && c_class == win_class && e->traj.objective >= J_win) break;
+        if (!slack && winner && c_class == win_class && e->traj.objective - tie_for(e->traj) >= J_win) break;
         // Keep time for one replay plus the final rollout once something is verified.
         if ((winner || baseline_usable) && remaining() < 1.2 * replay_cost + 0.2) {
             R.diagnostics.info("optimizer.deadline", "verification stopped at the wall-time budget", "optimizer");
@@ -1558,6 +1595,9 @@ bool holding_segment(const RouteSegment& seg) { return seg.role == "hold" || seg
 double distance_to_gate(const Problem& P, double station) {
     const double s_gate = gate_station_of(P);
     double d = 0;
+    if (!P.route.segments().empty() && station < P.route.segments().front().s_start) {
+        d += P.route.segments().front().s_start - station;  // before the start (an estimate off the route)
+    }
     for (const RouteSegment& seg : P.route.segments()) {
         if (holding_segment(seg)) continue;
         const double lo = std::max(seg.s_start, station), hi = std::min(seg.s_end, s_gate);
@@ -1610,6 +1650,20 @@ ProfileParams remap_schedule(const ProfileParams& previous, const Problem& from,
             q.decel_station = std::max(s0, station_at_distance_to_gate(to, d));
             os << (previous.tod_station < 1e100 ? "; " : "") << "deceleration " << d / nm << " NM before the gate";
         }
+        // The new problem may add or remove the descent or the configuration.
+        if (!descent_required(to, q)) {
+            if (q.tod_station < 1e100) os << "; no descent needed now";
+            q.tod_station = kInf;
+        } else if (!(q.tod_station < 1e100)) {
+            q.tod_station = std::max(s0, estimate_tod_station(to, q));
+            os << "; descent added: TOD at the estimate";
+        }
+        if (!configuration_required(to)) {
+            q.decel_station = kInf;
+        } else if (!(q.decel_station < 1e100)) {
+            q.decel_station = std::max(s0, station_at_distance_to_gate(to, 30 * units::nm));
+            os << "; configuration added: deceleration 30 NM before the gate";
+        }
     }
     if (note) *note = os.str();
     return q;
@@ -1627,6 +1681,10 @@ std::optional<Problem> restart_problem(const Problem& to, const Trajectory& prev
                                      [](double t, const TrajectorySample& s) { return t < s.t; });
     if (it == previous.samples.begin()) {
         diags.error("restart.time", "the restart time lies before the previous trajectory's first sample", where);
+        return std::nullopt;
+    }
+    if (t_restart > previous.t_end + 1e-6) {
+        diags.error("restart.time", "the restart time lies after the previous trajectory's end", where);
         return std::nullopt;
     }
     const TrajectorySample& s = *std::prev(it);
@@ -1659,6 +1717,13 @@ std::optional<Problem> restart_problem(const Problem& to, const Trajectory& prev
     in.speedbrake = s.speedbrake;
     in.thrust = s.thrust;
     in.elapsed = s.t;
+    // Discrete state the sample alone does not carry: past the top of descent,
+    // and where along the route (the lap of a hold).
+    in.descending = false;
+    for (const EventRecord& e : previous.events) {
+        if (e.t <= s.t + 1e-9 && e.kind == "phase" && e.detail.rfind("top of descent", 0) == 0) in.descending = true;
+    }
+    in.station_hint = s.station;
     const PathProjection pr = P.route.nearest(in.position);
     if (std::abs(pr.cross_track) > units::nm) {
         std::ostringstream os;
@@ -1679,14 +1744,43 @@ std::optional<Problem> restart_problem(const Problem& to, const Trajectory& prev
     return P;
 }
 
-Trajectory splice_trajectory(const Trajectory& prefix, const Trajectory& suffix, double t_split, double time_cost) {
+namespace {
+// The soft-constraint penalty of one missed margin, as Engine::finish computes it.
+double soft_penalty(const MarginRecord& m, const SoftConstraintPolicy& sp) {
+    double s = m.slack();
+    if (m.id.rfind("rta.", 0) == 0) return sp.w_time * (s * s + sp.a_time * s);
+    if (m.kind == "altitude") return sp.w_altitude * (s * s + sp.a_altitude * s);
+    if (m.unit == "Mach") s *= 600.0;
+    return sp.w_speed * (s * s + sp.a_speed * s);
+}
+// UNABLE text per missed soft margin: Engine::finish appends one entry per such
+// margin, in margin order.
+std::map<std::string, std::string> unable_by_id(const Trajectory& t) {
+    std::map<std::string, std::string> out;
+    std::size_t k = 0;
+    for (const MarginRecord& m : t.margins) {
+        if (!m.soft || m.met()) continue;
+        if (k < t.unable.size()) out[m.id] = t.unable[k];
+        ++k;
+    }
+    return out;
+}
+}  // namespace
+
+Trajectory splice_trajectory(const Trajectory& prefix, const Trajectory& suffix, double t_split, double time_cost,
+                             const SoftConstraintPolicy& soft) {
     Trajectory out = suffix;
     const double eps = 1e-9;
+    // Fuel burnt before the split: the suffix's samples count from its own start.
+    const double fuel_before = prefix.mass_start - suffix.mass_start;
     out.samples.clear();
     for (const TrajectorySample& s : prefix.samples) {
         if (s.t < t_split - eps) out.samples.push_back(s);
     }
-    out.samples.insert(out.samples.end(), suffix.samples.begin(), suffix.samples.end());
+    for (TrajectorySample s : suffix.samples) {
+        s.fuel_used += fuel_before;
+        out.samples.push_back(s);
+    }
     out.crossings.clear();
     for (const CrossingRecord& c : prefix.crossings) {
         if (c.t < t_split - eps) out.crossings.push_back(c);
@@ -1699,8 +1793,19 @@ Trajectory splice_trajectory(const Trajectory& prefix, const Trajectory& suffix,
         if (e.t < t_split - eps) out.events.push_back(e);
     }
     out.events.insert(out.events.end(), suffix.events.begin(), suffix.events.end());
+    // Margins: only each run's minimum is known. A prefix minimum before the split
+    // belongs to the flown part. One after it that is met is met before it too and
+    // is left to the suffix; a violated one may have been violated in the flown part
+    // as well, so it is kept, conservatively, with a warning.
     for (const MarginRecord& m : prefix.margins) {
-        if (!m.evaluated || m.t >= t_split - eps) continue;
+        if (!m.evaluated) continue;
+        if (m.t >= t_split - eps) {
+            if (m.met()) continue;
+            out.diagnostics.warning("splice.prefix_margin",
+                                    m.id + ": the previous trajectory's worst value lies after the split; kept, since "
+                                           "it may also have been violated before the split",
+                                    m.leg_id);
+        }
         auto same = std::find_if(out.margins.begin(), out.margins.end(), [&](const MarginRecord& o) { return o.id == m.id; });
         if (same == out.margins.end()) {
             out.margins.push_back(m);
@@ -1708,12 +1813,32 @@ Trajectory splice_trajectory(const Trajectory& prefix, const Trajectory& suffix,
             *same = m;
         }
     }
-    out.vertical_paths = prefix.vertical_paths;
+    // Soft-constraint penalty and UNABLE list over the whole flight.
+    const auto alerts_suffix = unable_by_id(suffix), alerts_prefix = unable_by_id(prefix);
+    out.penalty = 0;
+    out.unable.clear();
+    for (const MarginRecord& m : out.margins) {
+        if (!m.soft || m.met()) continue;
+        out.penalty += soft_penalty(m, soft);
+        if (auto it = alerts_suffix.find(m.id); it != alerts_suffix.end()) {
+            out.unable.push_back(it->second);
+        } else if (auto jt = alerts_prefix.find(m.id); jt != alerts_prefix.end()) {
+            out.unable.push_back(jt->second);
+        } else {
+            out.unable.push_back("UNABLE " + m.leg_id + ": " + m.id);
+        }
+    }
+    // The paths built before the split, then the suffix's.
+    out.vertical_paths.clear();
+    for (const VerticalPath& vp : prefix.vertical_paths) {
+        if (vp.built_t < t_split - eps) out.vertical_paths.push_back(vp);
+    }
     out.vertical_paths.insert(out.vertical_paths.end(), suffix.vertical_paths.begin(), suffix.vertical_paths.end());
+    out.t_start = prefix.t_start;
     out.mass_start = prefix.mass_start;
     out.fuel_used = out.mass_start - out.mass_end;
-    const double t_start = prefix.samples.empty() ? 0.0 : prefix.samples.front().t;
-    out.objective = out.fuel_used + time_cost * (out.t_end - t_start) + suffix.penalty;
+    out.objective = out.fuel_used + time_cost * (out.t_end - out.t_start) + out.penalty;
+    // Work counters: the computation of both runs.
     out.steps += prefix.steps;
     out.rhs_evaluations += prefix.rhs_evaluations;
     out.event_localizations += prefix.event_localizations;

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <map>
 
+#include "strangetide/gridded_weather.hpp"
 #include "strangetide/optimizer.hpp"
 #include "strangetide/route.hpp"
 #include "test_helpers.hpp"
@@ -267,4 +268,166 @@ TEST_CASE("A restart from a previous trajectory flies the rest of the same fligh
     INFO(rr.reason);
     CHECK(rr.outcome == OptimizationOutcome::VerifiedFeasible);
     CHECK(rr.rollouts < prev.rollouts);
+}
+
+// --- Review 3, section 4: restarts and warm starts ---
+
+namespace {
+
+// A regional ISA-like grid around the first-build route at two valid times; the
+// later one is 15 K warmer with every level 300 m higher (a moving air mass).
+std::shared_ptr<GriddedWeather> two_time_weather(double t0) {
+    grib2::LatLonGrid g;
+    g.ni = 9;
+    g.nj = 9;
+    g.lat_south = 9.0;
+    g.lon_west = 103.0;
+    g.di = 1.0;
+    g.dj = 1.0;
+    std::vector<grib2::Field> fs;
+    for (int k = 0; k < 2; ++k) {
+        const auto valid = static_cast<std::int64_t>(t0) + k * 7200;
+        for (double p : {100000.0, 85000.0, 70000.0, 50000.0, 30000.0, 20000.0, 15000.0}) {
+            const double z = atmosphere::pressure_altitude(p) + 300.0 * k;
+            const double T = atmosphere::isa_temperature(atmosphere::pressure_altitude(p)) + 15.0 * k;
+            auto field = [&](const std::string& name, double v) {
+                grib2::Field f;
+                f.name = name;
+                f.level_type = 100;
+                f.level = p;
+                f.reference_time = valid;
+                f.grid = g;
+                f.values.assign(g.size(), static_cast<float>(v));
+                fs.push_back(std::move(f));
+            };
+            field("gh", z);
+            field("t", T);
+            field("u", 0.0);
+            field("v", 0.0);
+        }
+    }
+    Diagnostics d;
+    auto w = GriddedWeather::build(fs, {}, d);
+    INFO(d.to_string());
+    REQUIRE(w);
+    return w;
+}
+
+}  // namespace
+
+TEST_CASE("An initial state with elapsed time samples the weather at its own time", "[warm][review3]") {
+    Scenario sc = first_build(DescentMode::Speed);
+    sc.problem.weather = two_time_weather(sc.problem.epoch_unix);
+    sc.problem.initial.altitude = 35000 * units::ft;
+    sc.problem.initial.altitude_datum = AltitudeDatum::PressureAltitude;
+    for (double elapsed : {0.0, 3600.0, 7200.0}) {
+        sc.problem.initial.elapsed = elapsed;
+        Diagnostics d;
+        const auto x = make_initial_state(sc.problem, d);
+        INFO(d.to_string());
+        REQUIRE(x);
+        WeatherSample s;
+        sc.problem.weather->sample(sc.problem.epoch_unix + elapsed, (*x)[kLat], (*x)[kLon], (*x)[kH], s);
+        INFO("elapsed " << elapsed);
+        CHECK_THAT(atmosphere::pressure_altitude(s.ambient.p), WithinAbs(35000 * units::ft, 1.0));
+    }
+}
+
+TEST_CASE("A speedbrake out at the start is retracted or managed, never stuck", "[warm][review3]") {
+    Scenario sc = first_build(DescentMode::Speed);
+    sc.baseline.automatic_speedbrake = true;
+    sc.problem.initial.speedbrake = 0.25;  // partial: full deflection cannot be trimmed level at FL350
+    SimSettings s = sc.optimizer.rollout;
+    {
+        const Trajectory t = simulate(sc.problem, sc.baseline, s);
+        INFO(t.status_detail << " | " << t.diagnostics.to_string());
+        REQUIRE(t.reached_gate());
+        const bool retracted = std::any_of(t.events.begin(), t.events.end(), [](const EventRecord& e) {
+            return e.kind == "drag" && e.detail.find("out at the start") != std::string::npos;
+        });
+        CHECK(retracted);
+        const MarginRecord* sb = t.margin("gate.speedbrake");
+        REQUIRE(sb);
+        CHECK(sb->met());
+    }
+    {
+        Problem descending = sc.problem;
+        descending.initial.descending = true;
+        const Trajectory t = simulate(descending, sc.baseline, s);
+        REQUIRE(t.reached_gate());
+        const bool managed = std::any_of(t.events.begin(), t.events.end(), [](const EventRecord& e) {
+            return e.kind == "drag" && e.detail.find("managed drag") != std::string::npos;
+        });
+        CHECK(managed);
+        CHECK(t.margin("gate.speedbrake")->met());
+    }
+}
+
+TEST_CASE("A restart mid-descent keeps descending and splices a consistent flight", "[warm][review3]") {
+    const Scenario sc = first_build(DescentMode::Path);
+    const OptimizationResult& prev = solved(DescentMode::Path, false);
+    REQUIRE(prev.outcome == OptimizationOutcome::VerifiedFeasible);
+    double t_tod = -1;
+    for (const EventRecord& e : prev.trajectory.events) {
+        if (e.kind == "phase" && e.detail.rfind("top of descent", 0) == 0) {
+            t_tod = e.t;
+            break;
+        }
+    }
+    REQUIRE(t_tod > 0);
+    const double t_restart = t_tod + 120.0;
+    Diagnostics d;
+    const auto P2 = restart_problem(sc.problem, prev.trajectory, t_restart, d);
+    INFO(d.to_string());
+    REQUIRE(P2);
+    CHECK(P2->initial.descending);
+    CHECK(std::isfinite(P2->initial.station_hint));
+    SimSettings s = sc.optimizer.rollout;
+    s.record_samples = true;
+    const Trajectory rest = simulate(*P2, prev.best, s);
+    INFO(rest.status_detail);
+    REQUIRE(rest.reached_gate());
+    REQUIRE_FALSE(rest.samples.empty());
+    const double h0 = rest.samples.front().pressure_altitude;
+    for (const TrajectorySample& x : rest.samples) REQUIRE(x.pressure_altitude <= h0 + 30.0);  // never climbs back
+    CHECK_THAT(rest.t_end, WithinAbs(prev.trajectory.t_end, 10.0));
+
+    const Trajectory whole = splice_trajectory(prev.trajectory, rest, P2->initial.elapsed, P2->time_cost, P2->soft);
+    CHECK(whole.t_start == prev.trajectory.t_start);
+    for (std::size_t i = 1; i < whole.samples.size(); ++i) {
+        REQUIRE(whole.samples[i].fuel_used >= whole.samples[i - 1].fuel_used - 1e-6);  // continuous over the split
+    }
+    for (std::size_t i = 1; i < whole.vertical_paths.size(); ++i) {
+        CHECK(whole.vertical_paths[i].built_t >= whole.vertical_paths[i - 1].built_t);
+    }
+    CHECK_THAT(whole.samples.back().fuel_used, WithinAbs(whole.fuel_used, 1.0));
+
+    Diagnostics d2;
+    CHECK_FALSE(restart_problem(sc.problem, prev.trajectory, prev.trajectory.t_end + 60.0, d2));
+    CHECK(d2.contains("restart.time"));
+}
+
+TEST_CASE("A warm start meets a moved RTA locally and never falls back after a final outcome", "[warm][review3]") {
+    const Scenario sc = first_build(DescentMode::Speed);
+    const OptimizationResult& cold = solved(DescentMode::Speed, false);
+    REQUIRE(cold.outcome == OptimizationOutcome::VerifiedFeasible);
+    // From the slowest Mach with the default window: the window end and the secant.
+    ProfileParams p = cold.best;
+    p.cruise_mach = 0.74;
+    p.climb_mach = std::min(p.climb_mach, 0.74);
+    p.descent_mach = 0.74;
+    OptimizerSettings ws = quick(sc);
+    ws.warm_start = WarmStart{p};
+    const OptimizationResult r = optimize(sc.problem, p, ws);
+    INFO(r.reason);
+    REQUIRE(r.outcome == OptimizationOutcome::VerifiedFeasible);
+    CHECK(r.trajectory.margin("rta.SYN SYNB")->met());
+    CHECK(r.rollouts < cold.rollouts + r.warm_rollouts);
+
+    // An invalid problem is final: no cold search after the local one.
+    Problem bad = sc.problem;
+    bad.initial.flap_detent = 99;
+    const OptimizationResult inv = optimize(bad, p, ws);
+    CHECK(inv.outcome == OptimizationOutcome::InvalidInput);
+    CHECK(inv.warm_start == "local");
 }

@@ -843,7 +843,7 @@ int auto_flap_detent(const Problem& problem) {
         if (!x) continue;  // lift, VFE or trim not possible in this detent
         if (first_feasible < 0) first_feasible = det;
         StageContext ctx;
-        prepare_stage(0.0, *x, p.epoch_unix, ac, *p.weather, p.model, ctx);
+        prepare_stage(p.initial.elapsed, *x, p.epoch_unix, ac, *p.weather, p.model, ctx);
         if (ctx.air.cas >= min_operating_cas(ctx, ac) + 5.0 * units::kt) return det;
     }
     // No detent leaves the 5 kt preference margin: the cleanest legal one, or none.

@@ -442,7 +442,7 @@ int cmd_replan(const Args& args) {
         const OptimizationResult rr = optimize(*P2, m2, rs);
         line("restart, warm", rr);
         if (verified(rr)) {
-            const Trajectory whole = splice_trajectory(prev.trajectory, rr.trajectory, P2->initial.elapsed, P2->time_cost);
+            const Trajectory whole = splice_trajectory(prev.trajectory, rr.trajectory, P2->initial.elapsed, P2->time_cost, P2->soft);
             char buf[200];
             std::snprintf(buf, sizeof buf, "    whole flight (spliced at %.1f s): fuel %.1f kg, ETA +%.1f s, %s\n",
                           P2->initial.elapsed, whole.fuel_used, whole.t_end, whole.feasible() ? "feasible" : "infeasible");

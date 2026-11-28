@@ -222,10 +222,13 @@ std::optional<Problem> restart_problem(const Problem& to, const Trajectory& prev
                                        Diagnostics& diags);
 
 // The flight of `prefix` before elapsed time `t_split` followed by `suffix`
-// (a run restarted there): samples, crossings, events and vertical paths
-// concatenated; mass, fuel and objective over the whole flight; each margin the
-// smaller of the suffix's and the prefix's (those reached before the split).
+// (a run restarted there): samples (fuel counted from the prefix's start),
+// crossings, events and the vertical paths built before the split, then the
+// suffix's; mass, fuel, soft penalty (with `soft`), UNABLE list and objective
+// over the whole flight. Margins: only each run's minimum is known, so a prefix
+// minimum after the split is dropped when met and kept (warning
+// `splice.prefix_margin`) when violated. Work counters add both runs.
 Trajectory splice_trajectory(const Trajectory& prefix, const Trajectory& suffix, double t_split,
-                             double time_cost = 0.0);
+                             double time_cost = 0.0, const SoftConstraintPolicy& soft = {});
 
 }  // namespace strangetide

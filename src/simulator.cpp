@@ -171,7 +171,8 @@ double h_ell_for_altitude(const Problem& P, geo::LatLon pos, double altitude, Al
     const WeatherModel& wx = *P.weather;
     const double lat = pos.lat_deg * units::deg, lon = pos.lon_deg * units::deg;
     WeatherSample s;
-    wx.sample(P.epoch_unix, lat, lon, 0.0, s);
+    const double t0 = P.epoch_unix + P.initial.elapsed;  // the initial state's own time
+    wx.sample(t0, lat, lon, 0.0, s);
     const double n = s.geoid_undulation;
     if (datum == AltitudeDatum::Ellipsoidal) return altitude;
     if (datum == AltitudeDatum::Msl) return altitude + n;
@@ -181,7 +182,7 @@ double h_ell_for_altitude(const Problem& P, geo::LatLon pos, double altitude, Al
     double lo = -2000.0, hi = 30000.0;  // geometric MSL heights bracketing the target pressure
     for (int i = 0; i < 80; ++i) {
         const double mid = 0.5 * (lo + hi);
-        wx.sample(P.epoch_unix, lat, lon, mid + n, s);
+        wx.sample(t0, lat, lon, mid + n, s);
         if (s.ambient.p > p_target) lo = mid; else hi = mid;
     }
     return 0.5 * (lo + hi) + n;
@@ -222,7 +223,7 @@ std::optional<StateVector> make_initial_state(const Problem& P, Diagnostics& dia
     x[kBank] = in.bank;
 
     WeatherSample s;
-    P.weather->sample(P.epoch_unix, x[kLat], x[kLon], x[kH], s);
+    P.weather->sample(P.epoch_unix + P.initial.elapsed, x[kLat], x[kLon], x[kH], s);
     const auto& amb = s.ambient;
     double tas = 0;
     switch (in.speed_basis) {
@@ -2226,11 +2227,21 @@ bool Engine::start(Point& cur) {
     }
     cur = Point{};
     cur.t = P_.initial.elapsed;
+    tr_.t_start = cur.t;
     cur.x = *x0;
     tr_.mass_start = cur.x[kMass];
     {
-        // Locate the start along the whole route (it may be anywhere on it).
-        const PathProjection p0 = route_.nearest(P_.initial.position);
+        // Locate the start along the whole route (it may be anywhere on it). A
+        // station hint picks among equally near occurrences (holding laps).
+        PathProjection p0 = route_.nearest(P_.initial.position);
+        if (std::isfinite(P_.initial.station_hint)) {
+            const PathProjection ph = route_.project(P_.initial.position, route_.segment_at(P_.initial.station_hint),
+                                                     P_.initial.station_hint);
+            if (std::abs(ph.cross_track) <= std::abs(p0.cross_track) + 50.0 &&
+                std::abs(ph.station - P_.initial.station_hint) < 2.0 * units::nm) {
+                p0 = ph;
+            }
+        }
         d_.segment_hint = p0.segment;
         d_.station_guess = p0.station;
         d_.station_guess_t = cur.t;
@@ -2263,7 +2274,7 @@ bool Engine::start(Point& cur) {
         ++d_.next_speed_constraint;
     }
     guidance_inputs();
-    log(cur, "start", format_utc(P_.epoch_unix));
+    log(cur, "start", format_utc(P_.epoch_unix + cur.t));
     if (path_mode()) {
         // The FMS path from the start state; within the update distance it is final.
         build_path(cur, "start");
@@ -2271,10 +2282,11 @@ bool Engine::start(Point& cur) {
             d_.path_refreshed = true;
         }
     }
-    if (cur.proj.station >= tod_station()) {
+    if (cur.proj.station >= tod_station() || P_.initial.descending) {
         d_.g.descent_started = true;
         d_.g.mode = VerticalMode::Cruise;  // forces a logged transition below
-        log(cur, "phase", "top of descent (at or before the start)");
+        log(cur, "phase", P_.initial.descending ? "top of descent (descending at the start)"
+                                                : "top of descent (at or before the start)");
         enter_descent_or_hold(cur);
     } else {
         // Climb, cruise, or level at a climb constraint that binds first.
@@ -2291,6 +2303,21 @@ bool Engine::start(Point& cur) {
                                      route_.plan().legs[static_cast<std::size_t>(seg0.leg_index)].fix_ident +
                                      "; its lap is taken as the nearest occurrence along the route",
                                  "initial");
+        }
+    }
+    // A speedbrake already out at the start (a restart, or a declared state) is
+    // either managed drag (descending with automatic speedbrake: retracted by the
+    // usual release logic) or retracted now; it is never left without an owner.
+    if (cur.x[kSpoiler] > 1e-9 && !d_.drag_management) {
+        const bool mode_ok = d_.g.mode == VerticalMode::Descent || (path_mode() && d_.g.mode == VerticalMode::Path);
+        if (prof_.automatic_speedbrake && d_.g.descent_started && mode_ok) {
+            d_.drag_management = true;
+            d_.g.drag_out = true;
+            start_linear(d_.spoiler, cur.x[kSpoiler], 1.0, ac_.speedbrake_extend_rate, ac_.speedbrake_retract_rate,
+                         cur.t);
+            log(cur, "drag", "speedbrake out at the start: managed drag");
+        } else {
+            release_drag(cur, "out at the start");
         }
     }
     for (int k = 0; k < kGuardCount; ++k) d_.guard_violated[static_cast<std::size_t>(k)] = guard_value(k, cur) < 0;
