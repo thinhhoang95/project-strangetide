@@ -166,6 +166,10 @@ struct PathBuildContext {
     // windows before it are climb constraints; after it, one below the cruise level
     // is a descent constraint even upstream of the idle TOD (the path never climbs).
     double top_of_climb = 0;
+    // Pressure altitude at build time (NaN: unknown). Below the cruise level, an
+    // "at or below" window at or above it is a climb constraint the climb levels
+    // under, never a reason by itself to plan a descent.
+    double present_altitude = kNaN;
     // Clean descent speed target (CAS) at a predicted state: the guidance's own
     // speed_target_cas with the restrictions ahead of `station` and the speed
     // limits persisting there; `schedule_cas` > 0 replaces the descent CAS/Mach

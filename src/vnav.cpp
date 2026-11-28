@@ -164,8 +164,20 @@ private:
 
     double t_at(double s) const { return c_.t + std::max(0.0, s - c_.station) / std::max(c_.ground_speed, 100.0); }
 
+    // The route point at station s, memoized: a step evaluates many states at one station.
+    mutable double point_station_ = kNaN;
+    mutable PathPoint point_;
+    const PathPoint& point(double s) const {
+        const double c = std::clamp(s, 0.0, route_.length());
+        if (!(c == point_station_)) {
+            point_ = route_.point_at(c);
+            point_station_ = c;
+        }
+        return point_;
+    }
+
     StageContext stage(double s, double z, double tas, double gamma, double flap, double gear) const {
-        const PathPoint pp = route_.point_at(std::clamp(s, 0.0, route_.length()));
+        const PathPoint& pp = point(s);
         StateVector x{};
         x[kLat] = pp.position.lat_deg * units::deg;
         x[kLon] = pp.position.lon_deg * units::deg;
@@ -199,7 +211,7 @@ private:
 
     // Ellipsoidal height of pressure altitude H at station s (Newton on the column).
     double height_of(double s, double H, double z_guess) const {
-        const PathPoint pp = route_.point_at(std::clamp(s, 0.0, route_.length()));
+        const PathPoint& pp = point(s);
         const double lat = pp.position.lat_deg * units::deg, lon = pp.position.lon_deg * units::deg;
         double z = z_guess;
         WeatherSample w;
@@ -213,6 +225,17 @@ private:
         return z;
     }
 
+    // Height of a level step (constant pressure altitude H) at station s: the
+    // previous height unless the isobaric surface tilts there (a horizontal pressure
+    // gradient), then Newton on the column.
+    double level_height(double s, double H, double z) const {
+        const PathPoint& pp = point(s);
+        WeatherSample w;
+        wx_.sample(c_.epoch_unix + t_at(s), pp.position.lat_deg * units::deg, pp.position.lon_deg * units::deg, z, w);
+        if (std::abs(atmosphere::pressure_altitude(w.ambient.p) - H) < 0.01) return z;
+        return height_of(s, H, z);
+    }
+
     // A restriction value in its own datum, as a pressure altitude at the fix.
     double pressure_altitude_of(const AltitudeWindow& w, double value, double s) const {
         switch (w.datum) {
@@ -222,7 +245,7 @@ private:
             case AltitudeDatum::Msl:
             case AltitudeDatum::Ellipsoidal: break;
         }
-        const PathPoint pp = route_.point_at(std::clamp(s, 0.0, route_.length()));
+        const PathPoint& pp = point(s);
         const double lat = pp.position.lat_deg * units::deg, lon = pp.position.lon_deg * units::deg;
         WeatherSample smp;
         wx_.sample(c_.epoch_unix + t_at(s), lat, lon, 0.0, smp);
@@ -257,7 +280,9 @@ private:
             if (placard->active()) {
                 StageContext cc = ctx;
                 cc.flap = flap;
-                const double arrived = to_cas(cc, ac_, placard->value, placard->basis) - slack - c_.decel_rate * travel;
+                // The planned rate is a TAS rate: the CAS lost is that times CAS/TAS.
+                const double arrived = to_cas(cc, ac_, placard->value, placard->basis) - slack -
+                                       c_.decel_rate * travel * ctx.air.cas / std::max(ctx.V, 30.0);
                 if (cas > arrived + 1e-9) break;
             }
             if (st.kind == ConfigStep::Kind::Flap)
@@ -380,7 +405,7 @@ private:
         m.fixed = true;
         m.kind = fin ? VerticalPath::Kind::Final : VerticalPath::Kind::Level;
         m.H = fin ? n.H + std::tan(fin->angle) * (n.s - s2) : n.H;
-        m.z = fin ? height_of(s2, m.H, n.z + (m.H - n.H)) : n.z;
+        m.z = fin ? height_of(s2, m.H, n.z + (m.H - n.H)) : level_height(s2, m.H, n.z);
         speed_at(n, m, stabilization);
         return m;
     }
@@ -482,19 +507,35 @@ void Builder::collect() {
         w.fix = cr.fix_ident;
         w.station = cr.station;
         bool any = false;
+        // Nominal bounds, and the effective ones with each window's own tolerance.
+        double lo_eff = -kInf, hi_eff = kInf;
         for (const AltitudeWindow* aw : altitude_windows(leg)) {
             any = true;
-            if (aw->has_lower()) w.lower = std::max(w.lower, pressure_altitude_of(*aw, aw->lower, cr.station));
-            if (aw->has_upper()) w.upper = std::min(w.upper, pressure_altitude_of(*aw, aw->upper, cr.station));
+            if (aw->has_lower()) {
+                const double v = pressure_altitude_of(*aw, aw->lower, cr.station);
+                w.lower = std::max(w.lower, v);
+                lo_eff = std::max(lo_eff, v - aw->tolerance);
+            }
+            if (aw->has_upper()) {
+                const double v = pressure_altitude_of(*aw, aw->upper, cr.station);
+                w.upper = std::min(w.upper, v);
+                hi_eff = std::min(hi_eff, v + aw->tolerance);
+            }
             w.published += (w.published.empty() ? "" : "; ") + aw->published;
             if (aw->form() == ConstraintForm::At) w.at = true;
         }
         if (!any) continue;
-        w.at = w.at && std::abs(w.upper - w.lower) < 1.0;
         if (w.lower > w.upper + 1.0) {
-            notes_.push_back("contradictory windows at " + w.fix + " (" + w.published + ")");
-            continue;
+            if (!(lo_eff <= hi_eff + 1.0)) {
+                notes_.push_back("contradictory windows at " + w.fix + " (" + w.published + ")");
+                continue;
+            }
+            // Tolerant windows whose nominal bounds cross but whose effective
+            // intervals overlap (a procedure join): flown at the middle of the overlap.
+            w.lower = w.upper = 0.5 * (lo_eff + hi_eff);
+            w.at = true;
         }
+        w.at = w.at && std::abs(w.upper - w.lower) < 1.0;
         windows_.push_back(std::move(w));
     }
     pinned_.assign(windows_.size(), false);
@@ -541,16 +582,36 @@ VerticalPath Builder::build(const std::string& reason) {
         if (w.has_lower()) L = std::max(L, pressure_altitude_of(w, w.lower, s_end));
         if (w.has_upper()) U = std::min(U, pressure_altitude_of(w, w.upper, s_end));
     }
-    const bool descend = U < H_cr - 1.0 * units::ft;
+    collect();
+    // An "at or below" window below the cruise level after the top of climb also
+    // needs the descent, even when the end itself has no upper bound: the path never
+    // climbs, so it then ends level at the lowest such pin. Still climbing, a window
+    // at or above the present altitude is a climb constraint (the climb levels under it).
+    const bool climbing = c_.present_altitude < H_cr - 1.0 * units::ft;
+    double ceiling = kInf;
+    for (const Window& w : windows_) {
+        if (climbing && w.upper > c_.present_altitude - kInset) continue;
+        if (w.station >= c_.top_of_climb && w.upper < H_cr - 1.0 * units::ft) {
+            ceiling = std::min(ceiling, pin_value(w, w.upper));
+        }
+    }
+    const bool end_descends = U < H_cr - 1.0 * units::ft;
+    const bool descend = end_descends || ceiling < H_cr - 1.0 * units::ft;
     if (!descend && !c_.configure) return vp;
     level_only_ = !descend;
     double H_end = H_cr;
-    if (descend) H_end = L > -1e100 ? 0.5 * (L + U) : U - kInset;
-    if (L > -1e100 && L == U) H_end = L;
+    if (end_descends) {
+        H_end = L > -1e100 ? 0.5 * (L + U) : U - kInset;
+        if (L > -1e100 && L == U) H_end = L;
+    } else if (descend) {
+        H_end = ceiling;
+        if (L > H_end) {
+            notes_.push_back("the end's lower bound lies above an earlier ceiling; the path ends at the ceiling");
+        }
+    }
     H_end = std::min(H_end, H_cr);
     vp.end_altitude = H_end;
 
-    collect();
     // Final configuration (for the approach speed) and the stabilization stretch.
     if (c_.sequence) {
         for (const ConfigStep& st : *c_.sequence) {
@@ -701,11 +762,24 @@ VerticalPath Builder::build(const std::string& reason) {
             }
             if (jb < 0) break;
             const Window& wc = windows_[static_cast<std::size_t>(jb)];
-            const double Hc = pin_value(wc, std::min(wc.upper, H_cr));
+            double Hc = pin_value(wc, std::min(wc.upper, H_cr));
+            // Below the end's own altitude the path would have to climb after this fix:
+            // it is flown level at the end altitude from the fix instead (never
+            // extrapolated past the end).
+            const bool below_end = Hc <= nodes_.front().H + 1e-6;
+            if (below_end) {
+                if (Hc < nodes_.front().H - 1.0) {
+                    notes_.push_back("the path would have to climb after " + wc.fix + " (" + wc.published +
+                                     ") to meet the end; flown level at the end altitude instead");
+                }
+                Hc = nodes_.front().H;
+            }
             std::size_t i = 1;
             while (i < nodes_.size() && nodes_[i].H < Hc - 1e-6) ++i;
             if (i >= nodes_.size()) break;
-            {
+            if (below_end) {
+                nodes_.resize(1);
+            } else {
                 const Node a = nodes_[i - 1];
                 Node x = nodes_[i];
                 const double f = (Hc - a.H) / std::max(x.H - a.H, 1e-9);
@@ -725,7 +799,7 @@ VerticalPath Builder::build(const std::string& reason) {
                 Node m;
                 m.s = s2;
                 m.H = Hc;
-                m.z = n.z;
+                m.z = level_height(s2, Hc, n.z);
                 m.fixed = true;
                 m.kind = VerticalPath::Kind::Level;
                 speed_at(n, m, false);
