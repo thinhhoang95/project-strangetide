@@ -31,6 +31,7 @@ from ._core import (
     AltitudeDatum,
     AltitudeWindow,
     CandidateSummary,
+    CompileOptions,
     CompiledRoute,
     ConfigStep,
     ConfigStepKind,
@@ -50,6 +51,7 @@ from ._core import (
     InitialState,
     IntegratorKind,
     LatLon,
+    LegPathSpec,
     LegType,
     MarginRecord,
     ModelOptions,
@@ -85,23 +87,37 @@ from ._core import (
     VerticalMode,
     DescentMode,
     VerticalPlan,
+    WeatherModel,
+    WindLayer,
+    auto_flap_detent,
     baro_altitude,
     cas_from_mach,
     crossing_report,
+    default_config_sequences,
     describe_profile,
+    distance_to_gate,
     estimate_tod_station,
     format_utc,
+    geo,
     isa_pressure,
+    make_column_weather,
     make_first_build_scenario,
+    make_layered_weather,
     margin_report,
     optimization_report,
     parse_utc,
+    plan_fuel,
     plan_vertical_profile,
     pressure_altitude_of,
     pressure_at_baro_altitude,
+    remap_schedule,
+    request_full_cpu_performance,
+    splice_trajectory,
+    station_at_distance_to_gate,
     trajectory_json,
     trajectory_summary,
     units,
+    wind_from,
 )
 
 
@@ -180,6 +196,48 @@ def load_scenario(
             return parse_scenario_json(source, base_dir=base_dir, raise_on_error=raise_on_error)
         return load_scenario_file(source, raise_on_error=raise_on_error)
     raise TypeError(f"Unsupported scenario source type: {type(source).__name__}")
+
+
+def compile_plan(
+    plan: FlightPlan,
+    options: CompileOptions | None = None,
+    *,
+    raise_on_error: bool = True,
+) -> CompiledRoute | tuple[CompiledRoute | None, Diagnostics]:
+    """Compile a ``FlightPlan`` into a continuous ``CompiledRoute`` (GIL released).
+
+    When ``raise_on_error`` is True (default), returns ``CompiledRoute`` or raises
+    ``StrangetideError`` carrying ``.diagnostics``. When False, returns
+    ``(route_or_None, diagnostics)``.
+    """
+    opts = CompileOptions() if options is None else options
+    route, diags = _core._compile_plan(plan, opts)
+    if raise_on_error:
+        if route is None or diags.has_errors:
+            raise StrangetideError(_format_diag_error("Failed to compile flight plan", diags), diags)
+        return route
+    return route, diags
+
+
+def restart_problem(
+    to: Problem | Scenario,
+    previous: Trajectory,
+    t_restart: float,
+    *,
+    raise_on_error: bool = True,
+) -> Problem | tuple[Problem | None, Diagnostics]:
+    """Restart ``to`` from the state of ``previous`` at or before ``t_restart``.
+
+    Returns a ``Problem`` whose ``initial`` state (including ``elapsed``,
+    ``descending``, and ``station_hint``) resumes from ``previous``.
+    """
+    target = to.problem if isinstance(to, Scenario) else to
+    prob, diags = _core._restart_problem(target, previous, float(t_restart))
+    if raise_on_error:
+        if prob is None or diags.has_errors:
+            raise StrangetideError(_format_diag_error("Failed to restart problem", diags), diags)
+        return prob
+    return prob, diags
 
 
 def simulate(
@@ -369,6 +427,7 @@ __all__ = [
     "AltitudeDatum",
     "AltitudeWindow",
     "CandidateSummary",
+    "CompileOptions",
     "CompiledRoute",
     "ConfigStep",
     "ConfigStepKind",
@@ -388,6 +447,7 @@ __all__ = [
     "InitialState",
     "IntegratorKind",
     "LatLon",
+    "LegPathSpec",
     "LegType",
     "MarginRecord",
     "ModelOptions",
@@ -425,31 +485,47 @@ __all__ = [
     "VerticalMode",
     "DescentMode",
     "VerticalPlan",
+    "WeatherModel",
+    "WindLayer",
+    "auto_flap_detent",
     "baro_altitude",
     "cas_from_mach",
+    "compile_plan",
     "crossing_report",
+    "default_config_sequences",
     "describe_profile",
+    "distance_to_gate",
     "estimate_tod_station",
     "format_utc",
+    "geo",
     "isa_pressure",
     "load_scenario",
     "load_scenario_file",
+    "make_column_weather",
     "make_first_build_scenario",
+    "make_layered_weather",
     "margin_report",
     "optimization_report",
     "optimize",
     "optimize_many",
     "parse_scenario_json",
     "parse_utc",
+    "plan_fuel",
     "plan_vertical_profile",
     "pressure_altitude_of",
     "pressure_at_baro_altitude",
+    "remap_schedule",
     "replay",
+    "request_full_cpu_performance",
+    "restart_problem",
     "simulate",
     "simulate_many",
+    "splice_trajectory",
+    "station_at_distance_to_gate",
     "trajectory_json",
     "trajectory_summary",
     "units",
+    "wind_from",
 ]
 
 # EXPERIMENTAL sparse NLP: strangetide.nlp (raises NlpNotBuiltError in builds without it).

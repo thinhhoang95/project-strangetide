@@ -11,11 +11,13 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/make_iterator.h>
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/array.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/string_view.h>
+#include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
 #include <algorithm>
@@ -40,11 +42,13 @@
 #include "strangetide/geodesy.hpp"
 #include "strangetide/guidance.hpp"
 #include "strangetide/optimizer.hpp"
+#include "strangetide/platform.hpp"
 #include "strangetide/report.hpp"
 #include "strangetide/route.hpp"
 #include "strangetide/scenario.hpp"
 #include "strangetide/simulator.hpp"
 #include "strangetide/units.hpp"
+#include "strangetide/weather.hpp"
 
 namespace nb = nanobind;
 using namespace strangetide;
@@ -281,6 +285,8 @@ NB_MODULE(_core, m) {
     _fpreset();
 #endif
     m.doc() = "Native C++20 nanobind extension for strangetide 4D trajectory prediction and optimization.";
+    request_full_cpu_performance();
+    m.def("request_full_cpu_performance", &request_full_cpu_performance);
 
     // -----------------------------------------------------------------------
     // Constants / units
@@ -456,6 +462,72 @@ NB_MODULE(_core, m) {
             return "LatLon(lat_deg=" + std::to_string(p.lat_deg) + ", lon_deg=" + std::to_string(p.lon_deg) + ")";
         });
 
+    nb::module_ g = m.def_submodule("geo", "WGS-84 geodesics and local tangent plane");
+    nb::class_<geo::DirectResult>(g, "DirectResult")
+        .def_ro("point", &geo::DirectResult::point)
+        .def_ro("azi2_deg", &geo::DirectResult::azi2_deg);
+
+    nb::class_<geo::InverseResult>(g, "InverseResult")
+        .def_ro("distance", &geo::InverseResult::distance)
+        .def_ro("azi1_deg", &geo::InverseResult::azi1_deg)
+        .def_ro("azi2_deg", &geo::InverseResult::azi2_deg);
+
+    g.def("direct", &geo::direct, nb::arg("origin"), nb::arg("azi1_deg"), nb::arg("distance"));
+    g.def("inverse", &geo::inverse, nb::arg("a"), nb::arg("b"));
+    g.def("wrap180", &geo::wrap180, nb::arg("deg"));
+    g.def("wrap360", &geo::wrap360, nb::arg("deg"));
+
+    nb::class_<geo::LocalTangentPlane>(g, "LocalTangentPlane")
+        .def(nb::init<geo::LatLon>(), nb::arg("origin"))
+        .def_prop_ro("origin", &geo::LocalTangentPlane::origin)
+        .def("forward", [](const geo::LocalTangentPlane& ltp, geo::LatLon p) {
+            const auto en = ltp.forward(p);
+            return std::make_pair(en[0], en[1]);
+        }, nb::arg("point"))
+        .def("reverse", &geo::LocalTangentPlane::reverse, nb::arg("east"), nb::arg("north"))
+        .def("forward_many", [](const geo::LocalTangentPlane& ltp,
+                                nb::ndarray<const double, nb::ndim<1>, nb::c_contig, nb::device::cpu> lat_deg,
+                                nb::ndarray<const double, nb::ndim<1>, nb::c_contig, nb::device::cpu> lon_deg) {
+            const std::size_t n = lat_deg.shape(0);
+            if (lon_deg.shape(0) != n) throw std::invalid_argument("lat_deg and lon_deg must have equal length");
+            const double* lats = lat_deg.data();
+            const double* lons = lon_deg.data();
+            auto* east = new double[n];
+            auto* north = new double[n];
+            {
+                nb::gil_scoped_release release;
+                for (std::size_t i = 0; i < n; ++i) {
+                    const auto en = ltp.forward(geo::LatLon{lats[i], lons[i]});
+                    east[i] = en[0];
+                    north[i] = en[1];
+                }
+            }
+            nb::capsule e_own(east, [](void* p) noexcept { delete[] static_cast<double*>(p); });
+            nb::capsule n_own(north, [](void* p) noexcept { delete[] static_cast<double*>(p); });
+            return std::make_pair(ArrayF64(east, {n}, e_own), ArrayF64(north, {n}, n_own));
+        }, nb::arg("lat_deg"), nb::arg("lon_deg"))
+        .def("reverse_many", [](const geo::LocalTangentPlane& ltp,
+                                nb::ndarray<const double, nb::ndim<1>, nb::c_contig, nb::device::cpu> east_arr,
+                                nb::ndarray<const double, nb::ndim<1>, nb::c_contig, nb::device::cpu> north_arr) {
+            const std::size_t n = east_arr.shape(0);
+            if (north_arr.shape(0) != n) throw std::invalid_argument("east and north must have equal length");
+            const double* es = east_arr.data();
+            const double* ns = north_arr.data();
+            auto* lats = new double[n];
+            auto* lons = new double[n];
+            {
+                nb::gil_scoped_release release;
+                for (std::size_t i = 0; i < n; ++i) {
+                    const geo::LatLon p = ltp.reverse(es[i], ns[i]);
+                    lats[i] = p.lat_deg;
+                    lons[i] = p.lon_deg;
+                }
+            }
+            nb::capsule lat_own(lats, [](void* p) noexcept { delete[] static_cast<double*>(p); });
+            nb::capsule lon_own(lons, [](void* p) noexcept { delete[] static_cast<double*>(p); });
+            return std::make_pair(ArrayF64(lats, {n}, lat_own), ArrayF64(lons, {n}, lon_own));
+        }, nb::arg("east"), nb::arg("north"));
+
     nb::class_<AltitudeWindow>(m, "AltitudeWindow")
         .def(nb::init<>())
         .def_rw("lower", &AltitudeWindow::lower)
@@ -516,27 +588,49 @@ NB_MODULE(_core, m) {
         .def_rw("max_laps", &HoldSpec::max_laps)
         .def_rw("speed_limit", &HoldSpec::speed_limit);
 
+    nb::class_<LegPathSpec>(m, "LegPathSpec")
+        .def(nb::init<>())
+        .def_rw("course_deg", &LegPathSpec::course_deg)
+        .def_rw("published_course_deg", &LegPathSpec::published_course_deg)
+        .def_rw("magnetic_variation_deg", &LegPathSpec::magnetic_variation_deg)
+        .def_rw("navaid_ident", &LegPathSpec::navaid_ident)
+        .def_rw("navaid", &LegPathSpec::navaid)
+        .def_rw("dme_distance", &LegPathSpec::dme_distance)
+        .def_rw("radial_deg", &LegPathSpec::radial_deg)
+        .def_rw("leg_distance", &LegPathSpec::leg_distance)
+        .def_rw("pt_course_deg", &LegPathSpec::pt_course_deg)
+        .def_rw("pt_limit", &LegPathSpec::pt_limit)
+        .def_rw("resolved_length", &LegPathSpec::resolved_length)
+        .def_rw("manual_length", &LegPathSpec::manual_length)
+        .def_rw("manual_time", &LegPathSpec::manual_time)
+        .def_rw("drift_deg", &LegPathSpec::drift_deg)
+        .def_rw("termination_tolerance", &LegPathSpec::termination_tolerance);
+
     nb::class_<PlanLeg>(m, "PlanLeg")
         .def(nb::init<>())
-        .def_ro("id", &PlanLeg::id)
-        .def_ro("type", &PlanLeg::type)
-        .def_ro("fix_ident", &PlanLeg::fix_ident)
-        .def_ro("fix", &PlanLeg::fix)
-        .def_ro("fly_over", &PlanLeg::fly_over)
-        .def_ro("turn", &PlanLeg::turn)
-        .def_ro("arc_center_ident", &PlanLeg::arc_center_ident)
-        .def_ro("arc_center", &PlanLeg::arc_center)
-        .def_ro("arc_radius", &PlanLeg::arc_radius)
-        .def_ro("altitude", &PlanLeg::altitude)
-        .def_ro("speed", &PlanLeg::speed)
-        .def_ro("rta", &PlanLeg::rta)
-        .def_ro("extra_altitudes", &PlanLeg::extra_altitudes)
-        .def_ro("extra_speeds", &PlanLeg::extra_speeds)
-        .def_ro("hold", &PlanLeg::hold)
-        .def_ro("corridor_half_width", &PlanLeg::corridor_half_width)
-        .def_ro("clears_speed_limits", &PlanLeg::clears_speed_limits)
-        .def_ro("speed_persists", &PlanLeg::speed_persists)
-        .def_ro("source", &PlanLeg::source)
+        .def_rw("id", &PlanLeg::id)
+        .def_rw("type", &PlanLeg::type)
+        .def_rw("fix_ident", &PlanLeg::fix_ident)
+        .def_rw("fix", &PlanLeg::fix)
+        .def_rw("fly_over", &PlanLeg::fly_over)
+        .def_rw("turn", &PlanLeg::turn)
+        .def_rw("arc_center_ident", &PlanLeg::arc_center_ident)
+        .def_rw("arc_center", &PlanLeg::arc_center)
+        .def_rw("arc_radius", &PlanLeg::arc_radius)
+        .def_rw("altitude", &PlanLeg::altitude)
+        .def_rw("speed", &PlanLeg::speed)
+        .def_rw("rta", &PlanLeg::rta)
+        .def_rw("extra_altitudes", &PlanLeg::extra_altitudes)
+        .def_rw("extra_speeds", &PlanLeg::extra_speeds)
+        .def_rw("hold", &PlanLeg::hold)
+        .def_rw("path", &PlanLeg::path)
+        .def_rw("corridor_half_width", &PlanLeg::corridor_half_width)
+        .def_rw("design_ground_speed", &PlanLeg::design_ground_speed)
+        .def_rw("clears_speed_limits", &PlanLeg::clears_speed_limits)
+        .def_rw("speed_persists", &PlanLeg::speed_persists)
+        .def_rw("source", &PlanLeg::source)
+        .def_rw("vertical_angle", &PlanLeg::vertical_angle)
+        .def("copy", [](const PlanLeg& leg) { return PlanLeg(leg); })
         .def("altitude_windows", [](const PlanLeg& leg) {
             std::vector<AltitudeWindow> out;
             for (const AltitudeWindow* w : altitude_windows(leg)) out.push_back(*w);
@@ -553,8 +647,29 @@ NB_MODULE(_core, m) {
 
     nb::class_<FlightPlan>(m, "FlightPlan")
         .def(nb::init<>())
-        .def_ro("id", &FlightPlan::id)
-        .def_ro("legs", &FlightPlan::legs);
+        .def_rw("id", &FlightPlan::id)
+        .def_rw("legs", &FlightPlan::legs)
+        .def("copy", [](const FlightPlan& fp) { return FlightPlan(fp); });
+
+    nb::class_<CompileOptions>(m, "CompileOptions")
+        .def(nb::init<>())
+        .def_rw("design_ground_speed", &CompileOptions::design_ground_speed)
+        .def_rw("design_bank", &CompileOptions::design_bank)
+        .def_rw("flyover_intercept", &CompileOptions::flyover_intercept)
+        .def_rw("min_turn_deg", &CompileOptions::min_turn_deg)
+        .def_rw("max_flyby_turn_deg", &CompileOptions::max_flyby_turn_deg)
+        .def_rw("rf_radius_tolerance", &CompileOptions::rf_radius_tolerance)
+        .def_rw("joint_tolerance", &CompileOptions::joint_tolerance)
+        .def_rw("rf_tangent_tolerance_deg", &CompileOptions::rf_tangent_tolerance_deg)
+        .def_rw("intercept_angle_deg", &CompileOptions::intercept_angle_deg)
+        .def_rw("course_alignment_deg", &CompileOptions::course_alignment_deg)
+        .def_rw("af_radius_tolerance", &CompileOptions::af_radius_tolerance)
+        .def_rw("start_altitude_estimate", &CompileOptions::start_altitude_estimate)
+        .def_rw("climb_gradient_estimate", &CompileOptions::climb_gradient_estimate)
+        .def_rw("min_conditional_length", &CompileOptions::min_conditional_length)
+        .def_rw("manual_termination_distance", &CompileOptions::manual_termination_distance)
+        .def_rw("pi_leg_time", &CompileOptions::pi_leg_time)
+        .def_rw("max_intercept_range", &CompileOptions::max_intercept_range);
 
     nb::class_<RouteSegment>(m, "RouteSegment")
         .def_ro("kind", &RouteSegment::kind)
@@ -659,7 +774,32 @@ NB_MODULE(_core, m) {
         .def("ias_from_cas", &AircraftModel::ias_from_cas, nb::arg("cas"), nb::arg("flap_position") = 0.0);
 
     // -----------------------------------------------------------------------
-    // Problem, InitialState, GateSpec, ReserveSpec, SoftConstraintPolicy
+    // Weather, Problem, InitialState, GateSpec, ReserveSpec, SoftConstraintPolicy
+    nb::class_<WindLayer>(m, "WindLayer")
+        .def(nb::init<>())
+        .def(nb::init<double, double, double>(), nb::arg("h_msl"), nb::arg("east"), nb::arg("north"))
+        .def_rw("h_msl", &WindLayer::h_msl)
+        .def_rw("east", &WindLayer::east)
+        .def_rw("north", &WindLayer::north);
+
+    m.def("wind_from", &wind_from, nb::arg("h_msl"), nb::arg("from_deg"), nb::arg("speed"));
+
+    nb::class_<WeatherModel>(m, "WeatherModel")
+        .def_prop_ro("version", &WeatherModel::version);
+
+    m.def("make_column_weather", [](double msl_pressure, double isa_deviation, double geoid,
+                                    double from_deg, double speed_low, double speed_high) -> std::shared_ptr<const WeatherModel> {
+        return make_column_weather(msl_pressure, isa_deviation, geoid, from_deg, speed_low, speed_high);
+    }, nb::arg("msl_pressure") = 101325.0, nb::arg("isa_deviation") = 0.0, nb::arg("geoid") = 0.0,
+       nb::arg("from_deg") = 270.0, nb::arg("speed_low") = 0.0, nb::arg("speed_high") = 0.0);
+
+    m.def("make_layered_weather", [](double msl_pressure, double isa_deviation,
+                                     std::vector<WindLayer> profile, double geoid) -> std::shared_ptr<const WeatherModel> {
+        return std::make_shared<ColumnWeather>(
+            atmosphere::AtmosphereColumn(msl_pressure, isa_deviation), std::move(profile), geoid);
+    }, nb::arg("msl_pressure") = 101325.0, nb::arg("isa_deviation") = 0.0,
+       nb::arg("profile") = std::vector<WindLayer>{}, nb::arg("geoid") = 0.0);
+
     nb::class_<InitialState>(m, "InitialState")
         .def(nb::init<>())
         .def_rw("position", &InitialState::position)
@@ -676,7 +816,10 @@ NB_MODULE(_core, m) {
         .def_rw("flap_detent", &InitialState::flap_detent)
         .def_rw("gear_down", &InitialState::gear_down)
         .def_rw("speedbrake", &InitialState::speedbrake)
-        .def_rw("thrust", &InitialState::thrust);
+        .def_rw("thrust", &InitialState::thrust)
+        .def_rw("elapsed", &InitialState::elapsed)
+        .def_rw("descending", &InitialState::descending)
+        .def_rw("station_hint", &InitialState::station_hint);
 
     nb::class_<GateSpec>(m, "GateSpec")
         .def(nb::init<>())
@@ -718,16 +861,18 @@ NB_MODULE(_core, m) {
         .def_rw("detent", &ConfigStep::detent);
 
     nb::class_<Problem>(m, "Problem")
-        .def_ro("aircraft", &Problem::aircraft)
+        .def(nb::init<>())
+        .def_rw("aircraft", &Problem::aircraft)
         .def_prop_ro("aircraft_name", [](const Problem& p) { return p.aircraft.name; })
         .def_prop_ro("aircraft_id", [](const Problem& p) { return p.aircraft.id; })
-        .def_ro("route", &Problem::route)
+        .def_rw("weather", &Problem::weather)
+        .def_rw("route", &Problem::route)
         .def_rw("epoch_unix", &Problem::epoch_unix)
         .def_rw("qnh", &Problem::qnh)
         .def_rw("initial", &Problem::initial)
         .def_rw("gate", &Problem::gate)
         .def_rw("reserve", &Problem::reserve)
-        .def_ro("config_sequences", &Problem::config_sequences)
+        .def_rw("config_sequences", &Problem::config_sequences)
         .def_prop_ro("config_sequence_descriptions", [](const Problem& p) {
             std::vector<std::string> out;
             out.reserve(p.config_sequences.size());
@@ -890,6 +1035,7 @@ NB_MODULE(_core, m) {
         .def_ro("margins", &Trajectory::margins)
         .def_ro("diagnostics", &Trajectory::diagnostics)
         .def_ro("epoch_unix", &Trajectory::epoch_unix)
+        .def_ro("t_start", &Trajectory::t_start)
         .def_ro("t_end", &Trajectory::t_end)
         .def_ro("mass_start", &Trajectory::mass_start)
         .def_ro("mass_end", &Trajectory::mass_end)
@@ -1205,6 +1351,52 @@ NB_MODULE(_core, m) {
         }
         return nb::cast(std::move(out));
     }, nb::arg("jobs"), nb::arg("threads") = 0, nb::arg("summary_only") = false);
+
+    // -----------------------------------------------------------------------
+    // Route compilation, warm-start restart/splice, and scenario assembly
+    m.def("_compile_plan", [](const FlightPlan& plan, const CompileOptions& options) {
+        Diagnostics diags;
+        std::optional<CompiledRoute> route;
+        {
+            nb::gil_scoped_release release;
+            route = compile_plan(plan, options, diags);
+        }
+        return std::make_pair(std::move(route), std::move(diags));
+    }, nb::arg("plan"), nb::arg("options") = CompileOptions{});
+
+    m.def("_restart_problem", [](const Problem& to, const Trajectory& previous, double t_restart) {
+        Diagnostics diags;
+        std::optional<Problem> prob;
+        {
+            nb::gil_scoped_release release;
+            prob = restart_problem(to, previous, t_restart, diags);
+        }
+        return std::make_pair(std::move(prob), std::move(diags));
+    }, nb::arg("to"), nb::arg("previous"), nb::arg("t_restart"));
+
+    m.def("splice_trajectory", &splice_trajectory,
+          nb::arg("prefix"), nb::arg("suffix"), nb::arg("t_split"),
+          nb::arg("time_cost") = 0.0, nb::arg("soft") = SoftConstraintPolicy{},
+          nb::call_guard<nb::gil_scoped_release>());
+
+    m.def("remap_schedule", [](const ProfileParams& previous, const Problem& from, const Problem& to) {
+        std::string note;
+        return remap_schedule(previous, from, to, &note);
+    }, nb::arg("previous"), nb::arg("from_problem"), nb::arg("to_problem"));
+
+    m.def("distance_to_gate", &distance_to_gate, nb::arg("problem"), nb::arg("station"));
+    m.def("station_at_distance_to_gate", &station_at_distance_to_gate, nb::arg("problem"), nb::arg("distance"));
+    m.def("default_config_sequences", &default_config_sequences, nb::arg("aircraft"));
+    m.def("auto_flap_detent", &auto_flap_detent, nb::arg("problem"));
+    m.def("plan_fuel", [](const Problem& problem, const ProfileParams& baseline, const SimSettings& rollout) {
+        Diagnostics diags;
+        double fuel = 0.0;
+        {
+            nb::gil_scoped_release release;
+            fuel = plan_fuel(problem, baseline, rollout, &diags);
+        }
+        return fuel;
+    }, nb::arg("problem"), nb::arg("baseline") = ProfileParams{}, nb::arg("rollout") = SimSettings{});
 
     // -----------------------------------------------------------------------
     // Helpers & reporting
